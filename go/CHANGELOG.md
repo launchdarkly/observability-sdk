@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.4.1](https://github.com/launchdarkly/observability-sdk/compare/go/v1.4.0...go/v1.4.1) (2026-11-17)
+
+
+### Bug Fixes
+
+* **deps:** remediate all open high severity dependabot advisories ([#885](https://github.com/launchdarkly/observability-sdk/issues/885)) ([55eeab2](https://github.com/launchdarkly/observability-sdk/commit/55eeab2fa2711c21dde815249223476edc65ae11))
+* remediate next, react-server-dom-webpack, bouncycastle, anyio, handlebars and dependency advisories ([#757](https://github.com/launchdarkly/observability-sdk/issues/757)) ([08b8067](https://github.com/launchdarkly/observability-sdk/commit/08b8067e323012d3db934be5ddda2345aeb22d37))
+
+## [1.4.0](https://github.com/launchdarkly/observability-sdk/compare/go/v1.3.1...go/v1.4.0) (2026-11-03)
+
+
+### Features
+
+* **go:** add WithTelemetrySDKKey to attribute telemetry to a separate key ([#875](https://github.com/launchdarkly/observability-sdk/issues/875)) ([b11da65](https://github.com/launchdarkly/observability-sdk/commit/b11da657be56e1c27a6111879fe8f0b56ec477c6))
+
 ## [1.3.1](https://github.com/launchdarkly/observability-sdk/compare/go/v1.3.0...go/v1.3.1) (2026-10-20)
 
 

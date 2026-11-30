@@ -5,9 +5,11 @@ import {LDObserve} from '@launchdarkly/observability-react-native';
  * (projects/rn-fixes/rn-general-fixes-report.md), surfaced through the API
  * screen's span and log buttons:
  *
- *   #1 Attributes set once should be applied to every log, span, error and
- *      metric. `applyGlobalAttributes()` runs at startup; the span and log
- *      buttons report whether their row carries them.
+ *   #1 App-wide attributes (e.g. UTM parameters) on every span, log, error and
+ *      metric. `applyGlobalAttributes()` runs at startup, while the
+ *      observability SDK's async init is still in flight, so it also covers
+ *      attributes set before init. The span and log buttons print what to look
+ *      for on the resulting rows.
  *   #2 Telemetry recorded before the SDK finishes its async init. Logs are
  *      buffered and replayed, but `startSpan` returns a no-op span and is lost.
  *      (The web report is about `manualStart`; RN has no `manualStart`, so the
@@ -15,7 +17,6 @@ import {LDObserve} from '@launchdarkly/observability-react-native';
  *
  * Both must be called synchronously right after `new ReactNativeLDClient(...)`.
  */
-
 export const GLOBAL_ATTRIBUTES = {
   utm_campaign: 'spring_promo',
   utm_source: 'email',
@@ -25,20 +26,15 @@ export const REPRO_RUN_ID = Math.random().toString(36).slice(2, 10);
 
 const ZERO_TRACE_ID = '00000000000000000000000000000000';
 
-let globalAttributesApplied = false;
-
 export function applyGlobalAttributes() {
-  const setAttributes = (LDObserve as {setAttributes?: unknown}).setAttributes;
-  if (typeof setAttributes === 'function') {
-    setAttributes.call(LDObserve, GLOBAL_ATTRIBUTES);
-    globalAttributesApplied = true;
-  }
+  LDObserve.setAttributes(GLOBAL_ATTRIBUTES);
 }
 
 export const globalAttributesNote = () =>
-  globalAttributesApplied
-    ? `[#1] expect utm_campaign=${GLOBAL_ATTRIBUTES.utm_campaign} on this row`
-    : '[#1] BUG: LDObserve.setAttributes does not exist, so this row has no utm_campaign';
+  `[#1] expect utm_campaign=${GLOBAL_ATTRIBUTES.utm_campaign} on this row`;
+
+export const perCallOverrideNote = () =>
+  '[#1] expect utm_source=per_call (per-call wins over global)';
 
 export const isNoopSpan = (traceId: string) => traceId === ZERO_TRACE_ID;
 
