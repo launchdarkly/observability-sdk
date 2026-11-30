@@ -122,6 +122,16 @@ const client = new ReactNativeLDClient(MOBILE_KEY, AutoEnvAttributes.Enabled, {
 });
 const context = { kind: 'user', key: 'user-key-123abc' };
 
+// Same launch check as the Swift TestApp: evaluate a test flag once flags arrive and again whenever
+// it changes, so every launch reports a flag evaluation.
+const TEST_FLAG_KEY = 'feature1';
+
+function evaluateTestFlag(trigger: 'sync' | 'observe'): boolean {
+  const value = client.boolVariation(TEST_FLAG_KEY, false);
+  console.log(`[flag] ${trigger} ${TEST_FLAG_KEY} value=${value}`);
+  return value;
+}
+
 // The plugin above initialized native replay with recording off (isEnabled: false).
 // startSessionReplay() turns it on regardless of that setting, with no configure
 // round-trip, so the options and session id the plugin already applied stay intact.
@@ -179,9 +189,16 @@ type Tab = 'masking' | 'dialogs' | 'api' | 'tracing';
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('masking');
+  const [testFlag, setTestFlag] = useState<boolean>();
 
   useEffect(() => {
-    client.identify(context).catch((e: unknown) => console.log(e));
+    const onTestFlagChange = () => setTestFlag(evaluateTestFlag('observe'));
+    client.on(`change:${TEST_FLAG_KEY}`, onTestFlagChange);
+    client
+      .identify(context)
+      .then(() => setTestFlag(evaluateTestFlag('sync')))
+      .catch((e: unknown) => console.log(e));
+    return () => client.off(`change:${TEST_FLAG_KEY}`, onTestFlagChange);
   }, []);
 
   return (
@@ -200,7 +217,8 @@ export default function App() {
         </View>
         <View style={styles.actionBar}>
           <Text testID="safe" style={styles.actionLabel}>
-            JS load: {JS_LOAD_ID}
+            JS load: {JS_LOAD_ID} · {TEST_FLAG_KEY}:{' '}
+            {testFlag === undefined ? '…' : String(testFlag)}
           </Text>
           <TouchableOpacity
             testID="safe"
