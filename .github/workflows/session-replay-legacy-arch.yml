@@ -73,7 +73,7 @@ jobs:
 
     ios-legacy:
         name: iOS build (legacy arch, RN 0.78)
-        timeout-minutes: 45
+        timeout-minutes: 60
         runs-on: macos-15
         steps:
             - name: Checkout
@@ -125,3 +125,18 @@ jobs:
                     -destination 'generic/platform=iOS Simulator' \
                     CODE_SIGNING_ALLOWED=NO \
                     build)
+
+            # The adapter's XCTest suite (ios/Tests), built from the test spec the
+            # example's Podfile opts into. Hosted tests need a concrete simulator.
+            - name: Test iOS adapter (simulator)
+              working-directory: ${{ env.EXAMPLE_DIR }}/ios
+              shell: bash
+              run: |
+                  SIMULATOR_ID=$(xcrun simctl list devices available -j \
+                    | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+                  xcodebuild \
+                    -workspace SessionReplayLegacyExample.xcworkspace \
+                    -scheme SessionReplayReactNative-Unit-Tests \
+                    -destination "id=$SIMULATOR_ID" \
+                    CODE_SIGNING_ALLOWED=NO \
+                    test | xcbeautify

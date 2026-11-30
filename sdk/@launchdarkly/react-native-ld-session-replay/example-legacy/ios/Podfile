@@ -21,6 +21,10 @@ if linkage != nil
 end
 
 target 'SessionReplayLegacyExample' do
+  # Declared ahead of autolinking (which skips pods already declared) to build the adapter's
+  # native tests: the SessionReplayReactNative-Unit-Tests scheme.
+  pod 'SessionReplayReactNative', :path => '../..', :testspecs => ['Tests']
+
   config = use_native_modules!
 
   use_react_native!(
