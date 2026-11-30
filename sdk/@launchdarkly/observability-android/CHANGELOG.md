@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.70.1](https://github.com/launchdarkly/observability-sdk/compare/launchdarkly-observability-android-0.70.0...launchdarkly-observability-android-0.70.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **android:** run Session Replay on the primary environment only ([#895](https://github.com/launchdarkly/observability-sdk/issues/895)) ([742a98c](https://github.com/launchdarkly/observability-sdk/commit/742a98c2b88dc93d7f5e56805b6898c0934cfd3d))
+
+
+### Performance Improvements
+
+* **android:** keep replay image base64 as bytes until it is written to JSON ([#901](https://github.com/launchdarkly/observability-sdk/issues/901)) ([0aa316b](https://github.com/launchdarkly/observability-sdk/commit/0aa316bfefcb20bc8926fa64591fb44ee4f345db))
+
 ## [0.70.0](https://github.com/launchdarkly/observability-sdk/compare/launchdarkly-observability-android-0.69.1...launchdarkly-observability-android-0.70.0) (2026-11-06)
 
 
