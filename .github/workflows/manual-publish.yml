@@ -50,6 +50,10 @@ on:
                 description: 'The tag name for the ruby package. Should be set when publishing a ruby package.'
                 type: string
                 required: false
+            release_launchdarkly_swift:
+                description: 'Should release swift-launchdarkly-observability (mirror repository and CocoaPods).'
+                type: boolean
+                required: true
 
 permissions:
     id-token: write

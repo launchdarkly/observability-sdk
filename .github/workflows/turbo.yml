@@ -68,6 +68,7 @@ jobs:
                         - '!sdk/@launchdarkly/observability-java/**'
                         - '!sdk/@launchdarkly/observability-python/**'
                         - '!sdk/@launchdarkly/observability-ruby/**'
+                        - '!sdk/@launchdarkly/swift-launchdarkly-observability/**'
                         - '!e2e/android/**'
                         - '!e2e/java-plugin/**'
                         - '!e2e/java-plugin-spring-boot/**'
@@ -80,6 +81,10 @@ jobs:
                         - '!.github/workflows/java-plugin-e2e.yml'
                         - '!.github/workflows/python-plugin.yml'
                         - '!.github/workflows/ruby-plugin.yml'
+                        - '!.github/workflows/swift-observability.yml'
+                        - '!.github/workflows/swift-testapp-simulator-artifact.yml'
+                        - '!.github/workflows/swift-downstream.yml'
+                        - '!.github/actions/publish-swift-sdk/**'
 
     yarn-monorepo:
         name: Build Yarn Turborepo

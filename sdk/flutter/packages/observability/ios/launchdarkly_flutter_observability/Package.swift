@@ -16,13 +16,13 @@ let useLocalNativeSdk = isTruthy(ProcessInfo.processInfo.environment["LD_USE_LOC
 // Flutter's Swift Package Manager integration exposes this manifest to Xcode
 // through a symlink under `<app>/ios/Flutter/ephemeral/Packages/.packages`, and
 // SwiftPM resolves a relative dependency path against that symlink instead of
-// this directory. Resolve the manifest's real location first so the sibling
-// checkout is found however the package was reached.
+// this directory. Resolve the manifest's real location first so the in-repo
+// Swift SDK is found however the package was reached.
 let localSwiftObservabilityPath = ProcessInfo.processInfo.environment["LD_SWIFT_OBSERVABILITY_PATH"]
     ?? URL(fileURLWithPath: #filePath)
         .resolvingSymlinksInPath()
         .deletingLastPathComponent()
-        .appendingPathComponent("../../../../../../../swift-launchdarkly-observability")
+        .appendingPathComponent("../../../../../@launchdarkly/swift-launchdarkly-observability")
         .standardizedFileURL
         .path
 

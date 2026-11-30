@@ -13,5 +13,6 @@
 	"sdk/@launchdarkly/react-native-ld-session-replay": "0.25.2",
 	"sdk/@launchdarkly/session-replay": "1.2.8",
 	"sdk/highlight-run": "10.8.8",
-	"sdk/@launchdarkly/observability-ruby": "0.3.0"
+	"sdk/@launchdarkly/observability-ruby": "0.3.0",
+	"sdk/@launchdarkly/swift-launchdarkly-observability": "0.57.2"
 }

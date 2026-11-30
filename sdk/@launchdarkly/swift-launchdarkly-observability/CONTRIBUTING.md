@@ -8,6 +8,8 @@ The LaunchDarkly SDK team monitors the [issue tracker](https://github.com/launch
 
 ## Submitting pull requests
 
+This SDK lives in the [observability-sdk](https://github.com/launchdarkly/observability-sdk) monorepo under `sdk/@launchdarkly/swift-launchdarkly-observability`, so open pull requests there. The [swift-launchdarkly-observability](https://github.com/launchdarkly/swift-launchdarkly-observability) repository is a read-only mirror that each release publishes to, and pull requests against it can't be merged.
+
 We encourage pull requests and other contributions from the community. Before submitting pull requests, ensure that all temporary or unintended code is removed. Don't worry about adding reviewers to the pull request; the LaunchDarkly SDK team will add themselves. The SDK team will acknowledge all pull requests within two business days.
 
 ### Pull Request Title Format
@@ -61,9 +63,9 @@ BREAKING CHANGE: SessionOptions API has changed
 To install project dependencies:
 
 ```bash
-# Clone the repository
-git clone https://github.com/launchdarkly/swift-launchdarkly-observability.git
-cd swift-launchdarkly-observability
+# Clone the monorepo
+git clone https://github.com/launchdarkly/observability-sdk.git
+cd observability-sdk/sdk/@launchdarkly/swift-launchdarkly-observability
 
 # Open in Xcode
 open Package.swift
@@ -79,10 +81,10 @@ swift build
 
 ### Testing
 
-To run all unit tests:
+To run all unit tests on an iOS Simulator:
 
 ```bash
-swift test
+./test.sh
 ```
 
 Or use Xcode's test runner (⌘+U).

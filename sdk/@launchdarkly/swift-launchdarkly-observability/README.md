@@ -1,6 +1,13 @@
 # swift-launchdarkly-observability
 LaunchDarkly Observability SDK for Swift
 
+> [!NOTE]
+> This SDK is developed in the [observability-sdk](https://github.com/launchdarkly/observability-sdk)
+> monorepo under [`sdk/@launchdarkly/swift-launchdarkly-observability`](https://github.com/launchdarkly/observability-sdk/tree/main/sdk/@launchdarkly/swift-launchdarkly-observability).
+> [swift-launchdarkly-observability](https://github.com/launchdarkly/swift-launchdarkly-observability)
+> is a read-only mirror of that directory, published on each release, which Swift Package Manager
+> and CocoaPods install from. Open pull requests against observability-sdk.
+
 ## Early Access Preview️
 **NB: APIs are subject to change until a 1.x version is released.**
 
