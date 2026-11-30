@@ -56,11 +56,23 @@ export type ObserveOptions = CommonOptions & {
 	 */
 	enableLongtaskRecording?: boolean
 	/**
-	 * Specifies whether to subscribe to the browser Reporting API and emit
-	 * CSP/intervention reports as errors and deprecation reports as warn logs.
+	 * Specifies whether to subscribe to the browser Reporting API. Intervention
+	 * reports are emitted as errors; deprecation and Content Security Policy
+	 * violation reports are emitted as warn logs (see
+	 * `reportCspViolationsAsErrors`).
 	 * @default true
 	 */
 	enableReportingObserver?: boolean
+	/**
+	 * Specifies whether Content Security Policy violation reports from the
+	 * Reporting API are emitted as errors instead of warn logs. A violation
+	 * report describes a policy decision, often for a Report-Only policy that
+	 * blocked nothing, rather than an exception in the app, so by default it is
+	 * recorded as a warn log carrying the directive, disposition and blocked
+	 * URL. Ignored when `enableReportingObserver` is `false`.
+	 * @default false
+	 */
+	reportCspViolationsAsErrors?: boolean
 	/**
 	 * Specifies the environment your application is running in.
 	 * This is useful to distinguish whether your session was recorded on localhost or in production.
@@ -88,6 +100,22 @@ export type ObserveOptions = CommonOptions & {
 	 */
 	productAnalytics?: boolean | ProductAnalyticsEvents
 	/**
+	 * Specifies whether to emit a `feature_flag` exposure span for each
+	 * feature flag evaluation made by the LaunchDarkly client.
+	 *
+	 * Each evaluation span is ingested as a trace, so evaluation-heavy pages
+	 * can produce a large trace volume. Set to `false` to stop emitting
+	 * evaluation spans while keeping the rest of the plugin's telemetry (for
+	 * example web vitals, errors and logs). Other plugins' evaluation hooks
+	 * still run.
+	 *
+	 * When enabled, `flagExposureDedupeWindowMillis` can be used instead to
+	 * reduce the volume without turning the spans off entirely.
+	 *
+	 * @default true
+	 */
+	enableFlagEvaluationSpans?: boolean
+	/**
 	 * The time window, in milliseconds, during which repeated feature flag
 	 * evaluations that resolve to the same result are deduplicated, so that only
 	 * a single `feature_flag` exposure span is emitted per unique
@@ -110,6 +138,55 @@ export type ObserveOptions = CommonOptions & {
 	 * @default 2000
 	 */
 	flagExposureDedupeMaxSize?: number
+	/**
+	 * Query parameters to read from the page URL and add as attributes to all
+	 * telemetry, as if passed to `LDObserve.setAttributes`.
+	 *
+	 * When the SDK initializes, each listed parameter present in
+	 * `location.search` becomes an attribute named after the parameter (e.g.
+	 * `utm_campaign`) on every span (including document load, page view and
+	 * fetch/XHR spans), log, error and metric for the rest of the page load,
+	 * including after SPA navigation drops it from the URL.
+	 *
+	 * Last touch: when an SPA navigation lands on a URL with any listed
+	 * parameter, the captured values are replaced by that URL's values, and
+	 * previously captured keys missing from it are removed, so the set always
+	 * reflects one landing. A navigation without listed parameters keeps the
+	 * current values. Spans already started keep the values they had.
+	 *
+	 * Values are kept in memory only; nothing is written to storage or
+	 * cookies, so a later full page load captures again from its own URL.
+	 *
+	 * Only the listed keys are captured, so other query parameters (which may
+	 * hold personal data such as emails or tokens) are never recorded this
+	 * way. The default list contains UTM parameters only. A name ending in `*`
+	 * matches every parameter with that prefix (e.g. `'utm_*'`).
+	 *
+	 * Keys set with `setAttributes` win: capture never replaces or removes a
+	 * key the app set itself. `removeAttributes` removes a captured value
+	 * (a later landing with that parameter captures it again). Keys in the
+	 * namespaces the SDK sets itself (`highlight.*`, `launchdarkly.*`,
+	 * `session.*`, `context.contextKeys.*`) are ignored.
+	 *
+	 * A custom list replaces the default. Set to `false` or `[]` to turn
+	 * capture off.
+	 * @default ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content']
+	 * @example captureQueryParams: ['utm_source', 'utm_campaign', 'gclid']
+	 */
+	captureQueryParams?: string[] | false
+	/**
+	 * Specifies whether to record the page that linked to this one. When the
+	 * SDK initializes and `document.referrer` is a different origin, it is
+	 * added as the `landing.referrer` attribute to all telemetry for the rest
+	 * of the page load, as if passed to `LDObserve.setAttributes`.
+	 *
+	 * Only the origin and path are kept: the query string, fragment and any
+	 * credentials are stripped so tokens or personal data in the referrer URL
+	 * are not recorded. An empty or same-origin referrer sets nothing, and
+	 * the value is not updated on SPA navigation.
+	 * @default true
+	 */
+	captureReferrer?: boolean
 }
 
 export type ProductAnalyticsEvents = {
