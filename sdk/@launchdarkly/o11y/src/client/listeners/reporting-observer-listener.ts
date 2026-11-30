@@ -33,9 +33,13 @@ const BODY_URL_FIELDS = new Set([
 	'url',
 ])
 
-// CSP uses keywords such as `inline` and `eval` in place of a blocked URL.
+// Only hierarchical URLs (`https://...`, `//host/...`, `/path`) can carry
+// tokens or evaluation contexts. CSP keywords such as `inline` and `eval`
+// stand in for a blocked URL, and `about:blank`, `about:srcdoc` and `data:`
+// values have no `://`, which `sanitizeUrl` would treat as relative paths
+// and strip of their scheme.
 const looksLikeUrl = (value: string): boolean =>
-	value.startsWith('/') || /^[a-z][a-z0-9+.-]*:/i.test(value)
+	value.startsWith('/') || value.includes('://')
 
 const sanitizeReportUrl = <T>(value: T): T =>
 	typeof value === 'string' && looksLikeUrl(value)

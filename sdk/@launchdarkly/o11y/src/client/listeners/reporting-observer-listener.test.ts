@@ -161,6 +161,33 @@ describe('ReportingObserverListener', () => {
 		expect(reports[0].attributes['report.body.blockedURL']).toBe('inline')
 	})
 
+	it('keeps about: and data: URLs as they are', () => {
+		const { reports } = listen()
+
+		deliver?.([
+			{
+				type: 'csp-violation',
+				url: 'about:srcdoc',
+				body: new FakeCSPViolationReportBody({
+					effectiveDirective: 'img-src',
+					blockedURL: 'data:image/png;base64,iVBORw0KGgo=',
+				}),
+			},
+			{
+				type: 'deprecation',
+				url: 'about:blank',
+				body: { id: 'SomeFeature', message: 'deprecated' },
+			},
+		])
+
+		expect(reports[0].url).toBe('about:srcdoc')
+		expect(reports[0].attributes['report.url']).toBe('about:srcdoc')
+		expect(reports[0].attributes['report.body.blockedURL']).toBe(
+			'data:image/png;base64,iVBORw0KGgo=',
+		)
+		expect(reports[1].url).toBe('about:blank')
+	})
+
 	it('names a CSP violation after its directive', () => {
 		const { reports } = listen()
 
