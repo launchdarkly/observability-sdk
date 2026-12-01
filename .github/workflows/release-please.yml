@@ -26,6 +26,7 @@ jobs:
             flutter-plugin-tag-name: ${{ steps.release.outputs['sdk/flutter/packages/observability--tag_name'] }}
             java-plugin-released: ${{ steps.release.outputs['sdk/@launchdarkly/observability-java--release_created'] }}
             java-plugin-tag-name: ${{ steps.release.outputs['sdk/@launchdarkly/observability-java--tag_name'] }}
+            swift-sdk-released: ${{ steps.release.outputs['sdk/@launchdarkly/swift-launchdarkly-observability--release_created'] }}
         steps:
             # Normally a workflow cannot trigger another workflow. For this workflow we need to run required checks.
             # Github determines that something is created by a workflow/bot based on the token.
@@ -267,6 +268,25 @@ jobs:
                   GH_TOKEN: ${{ github.token }}
                   TAG_NAME: ${{ needs.release-package.outputs.ruby-plugin-tag-name }}
               run: gh release edit "$TAG_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+
+    # Swift Package Manager resolves packages from a repository root by plain
+    # semver tags, so the Swift SDK ships from launchdarkly/swift-launchdarkly-observability,
+    # which mirrors sdk/@launchdarkly/swift-launchdarkly-observability.
+    release-swift-sdk:
+        runs-on: macos-15
+        permissions:
+            id-token: write
+            contents: read
+        needs: ['release-package']
+        if: ${{ needs.release-package.outputs.swift-sdk-released == 'true' }}
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v4
+
+            - name: Publish Swift SDK
+              uses: ./.github/actions/publish-swift-sdk
+              with:
+                  aws-role-arn: ${{ vars.AWS_ROLE_ARN }}
 
     # NOTE: Flutter publishing is handled by .github/workflows/flutter-observability-publish.yml,
     # which is triggered by the git tag that release-please creates. This mirrors the

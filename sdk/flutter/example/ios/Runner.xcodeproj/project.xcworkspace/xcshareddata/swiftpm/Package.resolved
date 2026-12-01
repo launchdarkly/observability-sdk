@@ -5,8 +5,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/launchdarkly/ios-client-sdk.git",
       "state" : {
-        "revision" : "53598a805b5887692cc5748a4208df69e0cdc08d",
-        "version" : "11.6.2"
+        "revision" : "ed2bc3e523f27d357af5c66f645f0ccae02cb095",
+        "version" : "11.8.1"
       }
     },
     {
@@ -14,8 +14,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kstenerud/KSCrash.git",
       "state" : {
-        "revision" : "fb26b1b62eca4bbf71ae441b312d0126e6ce75cf",
-        "version" : "2.6.0-beta.3"
+        "revision" : "c3882b4db5e810a8ed4148b79cab29a173d4c5c5",
+        "version" : "2.6.1"
       }
     },
     {
@@ -23,8 +23,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/open-telemetry/opentelemetry-swift-core.git",
       "state" : {
-        "revision" : "240c8d5e36c3c7b774ed961325369f0b1f2c965f",
-        "version" : "2.3.0"
+        "revision" : "c6fcee77cfc21ba400366f12475217c7b6e1d605",
+        "version" : "2.6.0"
       }
     },
     {
@@ -41,8 +41,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/LaunchDarkly/swift-eventsource.git",
       "state" : {
-        "revision" : "c2791e4ecc92ed6b5440b51754e41b69fef9fc4f",
-        "version" : "3.3.1"
+        "revision" : "430a39e5ac704650f9b42913b9dfc2aebb67dcf1",
+        "version" : "3.4.0"
       }
     },
     {
@@ -50,8 +50,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/launchdarkly/swift-launchdarkly-observability.git",
       "state" : {
-        "revision" : "2cd60f2083042678e25690dfeb5146893d4a510f",
-        "version" : "0.55.0"
+        "revision" : "bd58177fd49cb072122caaf217aa90b6cbc60765",
+        "version" : "0.57.2"
       }
     }
   ],
