@@ -250,3 +250,19 @@ jobs:
             base64-subjects: '${{ needs.publish-ruby-sdk.outputs.package-hashes }}'
             upload-assets: true
             upload-tag-name: ${{ inputs.ruby_tag_name }}
+
+    publish-swift-sdk:
+        runs-on: macos-15
+        if: ${{ inputs.release_launchdarkly_swift == true }}
+        permissions:
+            id-token: write
+            contents: read
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v4
+
+            - name: Publish Swift SDK
+              uses: ./.github/actions/publish-swift-sdk
+              with:
+                  aws-role-arn: ${{ vars.AWS_ROLE_ARN }}
+                  dry-run: ${{ inputs.dry-run }}
