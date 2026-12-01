@@ -21,6 +21,10 @@ if linkage != nil
 end
 
 target 'SessionReplayLegacyExample' do
+  # Declared ahead of autolinking (which skips pods already declared) to build the adapter's
+  # native tests: the SessionReplayReactNative-Unit-Tests scheme.
+  pod 'SessionReplayReactNative', :path => '../..', :testspecs => ['Tests']
+
   # LD_USE_LOCAL_NATIVE builds against the in-repo iOS SDK instead of the published pods.
   # CocoaPods still enforces the version range the adapter's podspec pins.
   if %w[1 true yes].include?(ENV['LD_USE_LOCAL_NATIVE'].to_s.downcase)
