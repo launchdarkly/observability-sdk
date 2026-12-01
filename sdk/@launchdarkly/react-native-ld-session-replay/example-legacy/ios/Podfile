@@ -25,6 +25,14 @@ target 'SessionReplayLegacyExample' do
   # native tests: the SessionReplayReactNative-Unit-Tests scheme.
   pod 'SessionReplayReactNative', :path => '../..', :testspecs => ['Tests']
 
+  # LD_USE_LOCAL_NATIVE builds against the in-repo iOS SDK instead of the published pods.
+  # CocoaPods still enforces the version range the adapter's podspec pins.
+  if %w[1 true yes].include?(ENV['LD_USE_LOCAL_NATIVE'].to_s.downcase)
+    swift_sdk = '../../../swift-launchdarkly-observability'
+    pod 'LaunchDarklyObservability', :path => swift_sdk
+    pod 'LaunchDarklySessionReplay', :path => swift_sdk
+  end
+
   config = use_native_modules!
 
   use_react_native!(

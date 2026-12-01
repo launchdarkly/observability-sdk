@@ -3,13 +3,13 @@
 import Foundation
 import PackageDescription
 
-// The OTel-only `LaunchDarklyOtel` product is not published yet, so iOS builds it from a
-// checkout of swift-launchdarkly-observability that sits alongside this repository. Skip
-// copies this manifest into the Swift package it generates for Android, so the sibling
-// path is resolved to an absolute one here rather than left relative.
+// The OTel-only `LaunchDarklyOtel` product is not published yet, so iOS builds it from
+// the in-repo sdk/@launchdarkly/swift-launchdarkly-observability. Skip copies this
+// manifest into the Swift package it generates for Android, so the path is resolved to
+// an absolute one here rather than left relative.
 let observabilityPath = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent()
-    .appendingPathComponent("../../../swift-launchdarkly-observability")
+    .appendingPathComponent("../../sdk/@launchdarkly/swift-launchdarkly-observability")
     .standardized.path
 
 let package = Package(

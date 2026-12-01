@@ -1,6 +1,7 @@
 import Flutter
 import Foundation
 import LaunchDarkly
+import LaunchDarklyKSCrash
 import LaunchDarklyObservability
 import LaunchDarklySessionReplay
 
@@ -266,9 +267,8 @@ final class LDNativeApiImpl: NSObject, LDNativeApi {
             includeSpans: observability.traces?.includeSpans ?? true
         )
         let metricsApi: ObservabilityOptions.AppMetrics = metricsEnabled ? .enabled : .disabled
-        let crashReporting = ObservabilityOptions.CrashReporting(
-            source: crashReportingEnabled ? .KSCrash : .none
-        )
+        let crashReporting: ObservabilityOptions.CrashReporting =
+            crashReportingEnabled ? .ksCrash : .disabled
         let instrumentation = ObservabilityOptions.Instrumentation(
             urlSession: .disabled,
             userTaps: tapsEnabled ? .enabled : .disabled,

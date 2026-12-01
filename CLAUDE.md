@@ -53,7 +53,34 @@ yarn publish:highlight    # highlight.run + @highlight-run/* packages
 | `observability-python` | Python SDK |
 | `observability-dotnet` | .NET SDK |
 | `observability-android` | Android SDK |
+| `swift-launchdarkly-observability` | iOS SDK (Swift Package Manager + CocoaPods), see below |
+| `mobile-dotnet` | .NET MAUI SDK, wrapping the Android and iOS SDKs |
 | `observability-java` | Java SDK |
+
+Flutter lives in `sdk/flutter/packages/observability`.
+
+## Mobile SDKs
+
+The Android (`sdk/@launchdarkly/observability-android`) and iOS (`sdk/@launchdarkly/swift-launchdarkly-observability`) SDKs are the native implementations. Three SDKs wrap them through native bridges:
+
+| SDK | iOS bridge | Android bridge |
+|-----|------------|----------------|
+| React Native session replay | `sdk/@launchdarkly/react-native-ld-session-replay/ios` | `sdk/@launchdarkly/react-native-ld-session-replay/android` |
+| Flutter | `sdk/flutter/packages/observability/ios` | `sdk/flutter/packages/observability/android` |
+| .NET MAUI | `sdk/@launchdarkly/mobile-dotnet/macios/native/LDObserve` | `sdk/@launchdarkly/mobile-dotnet/android/native` |
+
+When working on mobile code:
+
+- A change to a native SDK's public API, defaults, or behavior needs a search of the bridges for the changed symbols, and the bridges updated in the same change.
+- A wrapper bug whose cause is in a native SDK gets fixed in the native SDK, not worked around in the bridge.
+- iOS and Android should behave the same; a behavior change in one usually needs the matching change in the other.
+- Published wrappers depend on released native versions, pinned in `SessionReplayReactNative.podspec`, Flutter's `launchdarkly_flutter_observability.podspec` and `ios/launchdarkly_flutter_observability/Package.swift` (these two must agree), and the Android Gradle files. Bump the pins after the native release ships.
+- To build a wrapper against the in-repo iOS SDK instead of the released one, set `LD_USE_LOCAL_NATIVE=1` (Flutter, and the React Native `example-legacy` Podfile). The .NET MAUI bridge always builds against the in-repo SDK.
+
+### iOS SDK
+
+- Tests run on an iOS Simulator through `./test.sh` in the SDK directory, not `swift test`; see its `AGENTS.md`. It isn't part of the Yarn/Turborepo build. CI is `.github/workflows/swift-observability.yml`.
+- Swift Package Manager needs `Package.swift` at a repository root and plain semver tags, so releases are published to [swift-launchdarkly-observability](https://github.com/launchdarkly/swift-launchdarkly-observability), a read-only mirror of the SDK directory, by `.github/actions/publish-swift-sdk`. Customers install from the mirror; changes are made here.
 
 ### Core packages
 
@@ -99,7 +126,7 @@ The main workflow is `.github/workflows/turbo.yml` (runs on push to main and PRs
 4. `yarn test` (which runs build -> lint -> enforce-size -> test)
 5. On main: publishes to npm
 
-Other workflows handle language-specific SDKs (Go, Python, .NET, Android, Java, Ruby, Rust, Elixir) and E2E tests.
+Other workflows handle language-specific SDKs (Go, Python, .NET, Android, Swift, Java, Ruby, Rust, Elixir) and E2E tests.
 
 Releases are managed by `release-please` - version bumps happen automatically via PR.
 
