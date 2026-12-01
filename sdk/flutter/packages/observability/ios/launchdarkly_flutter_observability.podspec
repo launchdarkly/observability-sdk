@@ -17,6 +17,7 @@ The LaunchDarkly Observability and Session Replay plugin for Flutter.
   # .NET MAUI bridge in sdk/@launchdarkly/mobile-dotnet).
   s.dependency 'LaunchDarklyObservability', '~> 0.57.0'
   s.dependency 'LaunchDarklySessionReplay', '~> 0.57.0'
+  s.dependency 'LaunchDarklyKSCrash', '~> 0.57.0'
 
   s.platform         = :ios, '15.0'
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }

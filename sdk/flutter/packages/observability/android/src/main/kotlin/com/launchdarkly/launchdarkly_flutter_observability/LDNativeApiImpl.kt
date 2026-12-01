@@ -108,8 +108,7 @@ internal class LDNativeApiImpl(
                 appLaunch = observability.analytics?.appLaunch ?: true,
             ),
             instrumentations = ObservabilityOptions.Instrumentations(
-                // Flutter reports errors from Dart (FlutterError.onError and the guarded zone).
-                crashReporting = false,
+                crashReporting = observability.instrumentation?.crashReporting ?: true,
                 launchTime = observability.instrumentation?.launchTimes ?: true,
                 // The Flutter API exposes a single `analytics.taps` flag, but natively taps need two
                 // switches: `instrumentation.userTaps` runs the tap-detection machinery (window

@@ -19,8 +19,7 @@ void main() {
       expect(wire.analytics?.trackEvents, isTrue);
       expect(wire.analytics?.appLifecycle, isTrue);
       expect(wire.analytics?.appLaunch, isTrue);
-      expect(wire.instrumentation?.launchTimes, isTrue);
-      expect(wire.instrumentation?.crashReporting, isNull);
+      expect(wire.instrumentation?.crashReporting, isTrue);
       // Null lets native report the host app's own version.
       expect(wire.serviceVersion, isNull);
     });
@@ -41,7 +40,7 @@ void main() {
           appLifecycle: false,
           appLaunch: false,
         ),
-        instrumentation: InstrumentationOptions(launchTimes: false),
+        instrumentation: InstrumentationOptions(crashReporting: false),
       ).toWire();
 
       expect(wire.isEnabled, isFalse);
@@ -57,7 +56,7 @@ void main() {
       expect(wire.analytics?.trackEvents, isFalse);
       expect(wire.analytics?.appLifecycle, isFalse);
       expect(wire.analytics?.appLaunch, isFalse);
-      expect(wire.instrumentation?.launchTimes, isFalse);
+      expect(wire.instrumentation?.crashReporting, isFalse);
     });
 
     test('maps a non-default log level to its OTel severity', () {

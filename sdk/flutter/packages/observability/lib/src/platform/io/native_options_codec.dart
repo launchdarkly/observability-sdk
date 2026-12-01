@@ -51,8 +51,10 @@ extension AnalyticsOptionsWire on AnalyticsOptions {
 /// Converts [InstrumentationOptions] to its pigeon wire representation.
 extension InstrumentationOptionsWire on InstrumentationOptions {
   /// Returns the equivalent `LDInstrumentationOptions` for the native bridge.
-  wire.LDInstrumentationOptions toWire() =>
-      wire.LDInstrumentationOptions(launchTimes: launchTimes);
+  wire.LDInstrumentationOptions toWire() => wire.LDInstrumentationOptions(
+    launchTimes: launchTimes,
+    crashReporting: crashReporting,
+  );
 }
 
 /// Converts [SessionReplayOptions] to its pigeon wire representation.

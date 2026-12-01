@@ -191,6 +191,7 @@ void main() {
     test('InstrumentationOptions', () {
       const options = InstrumentationOptions();
       expect(options.launchTimes, isTrue);
+      expect(options.crashReporting, isTrue);
       expect(options.debugPrint, same(DebugPrintSetting.releaseOnly()));
     });
 

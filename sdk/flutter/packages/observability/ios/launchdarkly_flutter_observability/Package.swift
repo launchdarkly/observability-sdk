@@ -55,6 +55,7 @@ let package = Package(
             name: "launchdarkly_flutter_observability",
             dependencies: [
                 .product(name: "FlutterFramework", package: "FlutterFramework"),
+                .product(name: "LaunchDarklyKSCrash", package: "swift-launchdarkly-observability"),
                 .product(name: "LaunchDarklyObservability", package: "swift-launchdarkly-observability"),
                 .product(name: "LaunchDarklySessionReplay", package: "swift-launchdarkly-observability"),
             ]

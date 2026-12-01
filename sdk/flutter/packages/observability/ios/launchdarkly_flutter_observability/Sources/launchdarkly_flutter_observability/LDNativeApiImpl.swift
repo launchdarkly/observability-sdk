@@ -1,6 +1,7 @@
 import Flutter
 import Foundation
 import LaunchDarkly
+import LaunchDarklyKSCrash
 import LaunchDarklyObservability
 import LaunchDarklySessionReplay
 
@@ -236,6 +237,7 @@ final class LDNativeApiImpl: NSObject, LDNativeApi {
         )
         config.startOnline = false
 
+        let crashReportingEnabled: Bool = observability.instrumentation?.crashReporting ?? true
         // The Flutter API exposes a single `analytics.taps` flag, but natively taps need two
         // switches: `instrumentation.userTaps` runs the tap-detection machinery, and
         // `analytics.taps` publishes each detected tap as a `click` span. We drive both from the
@@ -265,6 +267,8 @@ final class LDNativeApiImpl: NSObject, LDNativeApi {
             includeSpans: observability.traces?.includeSpans ?? true
         )
         let metricsApi: ObservabilityOptions.AppMetrics = metricsEnabled ? .enabled : .disabled
+        let crashReporting: ObservabilityOptions.CrashReporting =
+            crashReportingEnabled ? .ksCrash : .disabled
         let instrumentation = ObservabilityOptions.Instrumentation(
             urlSession: .disabled,
             userTaps: tapsEnabled ? .enabled : .disabled,
@@ -301,7 +305,7 @@ final class LDNativeApiImpl: NSObject, LDNativeApi {
             logsApiLevel: logsApiLevel,
             tracesApi: tracesApi,
             metricsApi: metricsApi,
-            crashReporting: .disabled,
+            crashReporting: crashReporting,
             instrumentation: instrumentation,
             analytics: analytics
         )

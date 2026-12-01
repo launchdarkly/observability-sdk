@@ -113,12 +113,10 @@ class InstrumentationOptions {
   /// Whether to instrument launch times (native bridge only).
   final bool launchTimes;
 
-  /// Has no effect. Native crash reporting is always off; report Dart errors
-  /// with `FlutterError.onError` and `runZonedGuarded`, as the README shows.
-  @Deprecated(
-    'Has no effect: native crash reporting is always off. Report Dart errors '
-    'with FlutterError.onError and runZonedGuarded.',
-  )
+  /// Whether to automatically report uncaught exceptions as errors. Mirrors
+  /// Android `Instrumentations.crashReporting` and iOS `CrashReporting`.
+  ///
+  /// Native-only. Defaults to `true` to match the native SDK defaults.
   final bool crashReporting;
 
   /// Controls instrumentation of `debugPrint` in the Dart OpenTelemetry

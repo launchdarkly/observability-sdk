@@ -125,9 +125,8 @@ While `ObservabilityOptions.isEnabled` is `true`, the SDK records the following.
 - **Screen views**: reported by `LDNavigatorObserver` or `LDObserve.trackScreenView`, and controlled by `AnalyticsOptions.views`. See [Screen views](#screen-views-navigation).
 - **App lifecycle**: a span on each Flutter `AppLifecycleState` change and, on iOS and Android, native foreground/background spans. Controlled by `AnalyticsOptions.appLifecycle`.
 - **App launch** (iOS and Android): an `app_launch` span per process launch, controlled by `AnalyticsOptions.appLaunch`. Launch-time measurement is controlled by `InstrumentationOptions.launchTimes`.
+- **Native crashes** (iOS and Android): controlled by `InstrumentationOptions.crashReporting`.
 - **Dart errors and `print` / `debugPrint` output**: only when your app runs inside the guarded zone shown below. `debugPrint` capture is controlled by `InstrumentationOptions.debugPrint`.
-
-> Native crash reporting is off on iOS and Android. The SDK doesn't install a native crash handler, so a crash in native code (a signal such as `SIGSEGV`, or an uncaught Swift or Kotlin exception) is not reported. Errors are reported from Dart, as shown below.
 
 > HTTP requests are not instrumented automatically. Flutter's HTTP clients go through `dart:io`, which native network instrumentation cannot see; wrap requests in `LDObserve.withSpan` to trace them.
 
@@ -167,8 +166,7 @@ On `ObservabilityOptions`:
   - `trackEvents` (`bool`): emit a span when a custom event is tracked. Supported on Android, iOS and web. Defaults to `true`.
   - `appLifecycle` (`bool`): emit app-lifecycle spans. On every platform, including web, this gates the Dart `device.app.lifecycle` span emitted on each Flutter `AppLifecycleState` change; on Android and iOS it also gates the native `app_foreground` / `app_background` spans. Defaults to `true`.
   - `appLaunch` (`bool`): emit an `app_launch` span (carrying the launch type — `install` / `update` / `relaunch` — and version fields) once per process launch. **Mobile-only** (Android, iOS; no-op on web). Defaults to `true`.
-- `instrumentation.launchTimes` (`bool`): measure app launch times. Defaults to `true`.
-- `instrumentation.crashReporting` (`bool`): deprecated and has no effect. Native crash reporting is always off; see [Automatic instrumentation](#automatic-instrumentation) for reporting errors from Dart.
+- `instrumentation.crashReporting` (`bool`): report uncaught exceptions as errors. Defaults to `true`.
 
 On `SessionReplayOptions`:
 
@@ -191,7 +189,7 @@ LDObserve.init(
     // appLifecycle: …, appLaunch: …) for fine-grained control.
     analytics: AnalyticsOptions.enabled,
     instrumentation: InstrumentationOptions(
-      launchTimes: true,
+      crashReporting: true,
     ),
   ),
   replay: const SessionReplayOptions(
@@ -253,8 +251,6 @@ try {
   LDObserve.recordException(e, stackTrace: stack);
 }
 ```
-
-Uncaught errors are reported only through the `FlutterError.onError` and `runZonedGuarded` handlers shown in [Automatic instrumentation](#automatic-instrumentation). An error in a spawned isolate reaches neither, so listen on the isolate's error port and pass the failure to `LDObserve.recordException`.
 
 ### Traces
 
