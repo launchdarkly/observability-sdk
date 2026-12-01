@@ -25,7 +25,7 @@ Pod::Spec.new do |s|
     "DEFINES_MODULE" => "YES"
   }
 
-  s.dependency 'LaunchDarklySessionReplay', '~> 0.56.2'
+  s.dependency 'LaunchDarklySessionReplay', '~> 0.57.2'
 
   install_modules_dependencies(s)
 
