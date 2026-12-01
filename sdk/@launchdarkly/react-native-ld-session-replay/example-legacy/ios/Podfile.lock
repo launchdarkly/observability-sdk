@@ -8,40 +8,40 @@ PODS:
   - hermes-engine (0.78.0):
     - hermes-engine/Pre-built (= 0.78.0)
   - hermes-engine/Pre-built (0.78.0)
-  - LaunchDarkly (11.7.0):
-    - LaunchDarkly/Core (= 11.7.0)
-  - LaunchDarkly/Core (11.7.0):
+  - LaunchDarkly (11.8.1):
+    - LaunchDarkly/Core (= 11.8.1)
+  - LaunchDarkly/Core (11.8.1):
     - LDSwiftEventSource (= 3.4.0)
-  - LaunchDarklyObservability (0.56.2):
-    - LaunchDarklyObservability/LaunchDarklyObservability (= 0.56.2)
-  - LaunchDarklyObservability/Common (0.56.2):
-    - LaunchDarkly (~> 11.5)
-  - LaunchDarklyObservability/JSONExporters (0.56.2):
+  - LaunchDarklyObservability (0.57.2):
+    - LaunchDarklyObservability/LaunchDarklyObservability (= 0.57.2)
+  - LaunchDarklyObservability/Common (0.57.2):
+    - LaunchDarkly (>= 11.8.1, ~> 11.8)
+  - LaunchDarklyObservability/JSONExporters (0.57.2):
     - OpenTelemetry-Swift-Api (~> 2.5)
     - OpenTelemetry-Swift-Sdk (~> 2.5)
-  - LaunchDarklyObservability/LaunchDarklyObservability (0.56.2):
-    - LaunchDarkly (~> 11.5)
+  - LaunchDarklyObservability/LaunchDarklyObservability (0.57.2):
+    - LaunchDarkly (>= 11.8.1, ~> 11.8)
     - LaunchDarklyObservability/Common
     - LaunchDarklyObservability/JSONExporters
     - LaunchDarklyObservability/OpenTelemetry
     - LaunchDarklyObservability/SDKResourceExtension
     - LaunchDarklyObservability/URLSessionInstrumentation
-  - LaunchDarklyObservability/NetworkStatus (0.56.2):
+  - LaunchDarklyObservability/NetworkStatus (0.57.2):
     - OpenTelemetry-Swift-Api (~> 2.5)
-  - LaunchDarklyObservability/OpenTelemetry (0.56.2):
+  - LaunchDarklyObservability/OpenTelemetry (0.57.2):
     - OpenTelemetry-Swift-Api (~> 2.5)
     - OpenTelemetry-Swift-Sdk (~> 2.5)
-  - LaunchDarklyObservability/SDKResourceExtension (0.56.2):
+  - LaunchDarklyObservability/SDKResourceExtension (0.57.2):
     - LaunchDarklyObservability/OpenTelemetry
-  - LaunchDarklyObservability/URLSessionInstrumentation (0.56.2):
+  - LaunchDarklyObservability/URLSessionInstrumentation (0.57.2):
     - LaunchDarklyObservability/NetworkStatus
     - OpenTelemetry-Swift-Sdk (~> 2.5)
-  - LaunchDarklySessionReplay (0.56.2):
-    - LaunchDarklySessionReplay/LaunchDarklySessionReplay (= 0.56.2)
-  - LaunchDarklySessionReplay/LaunchDarklySessionReplay (0.56.2):
+  - LaunchDarklySessionReplay (0.57.2):
+    - LaunchDarklySessionReplay/LaunchDarklySessionReplay (= 0.57.2)
+  - LaunchDarklySessionReplay/LaunchDarklySessionReplay (0.57.2):
     - LaunchDarklyObservability
     - LaunchDarklySessionReplay/SessionReplayC
-  - LaunchDarklySessionReplay/SessionReplayC (0.56.2)
+  - LaunchDarklySessionReplay/SessionReplayC (0.57.2)
   - LDSwiftEventSource (3.4.0)
   - OpenTelemetry-Swift-Api (2.6.0)
   - OpenTelemetry-Swift-Sdk (2.6.0):
@@ -1590,7 +1590,7 @@ PODS:
     - DoubleConversion
     - glog
     - hermes-engine
-    - LaunchDarklySessionReplay (~> 0.56.2)
+    - LaunchDarklySessionReplay (~> 0.57.2)
     - RCT-Folly (= 2024.11.18.00)
     - RCTRequired
     - RCTTypeSafety
@@ -1612,7 +1612,7 @@ PODS:
     - DoubleConversion
     - glog
     - hermes-engine
-    - LaunchDarklySessionReplay (~> 0.56.2)
+    - LaunchDarklySessionReplay (~> 0.57.2)
     - RCT-Folly (= 2024.11.18.00)
     - RCTRequired
     - RCTTypeSafety
@@ -1866,9 +1866,9 @@ SPEC CHECKSUMS:
   fmt: b85d977e8fe789fd71c77123f9f4920d88c4d170
   glog: 4d0897e15160938a2f597257740aff78251ee509
   hermes-engine: b3bd049767e1993c0e344ea63c8bc048ba7cfa22
-  LaunchDarkly: 588d2c650a9e50c6af9fbd1ca15f796cc5f0793d
-  LaunchDarklyObservability: 4cc6704ea1fc170dd8547f2b7cfd0378e42726a4
-  LaunchDarklySessionReplay: bb2d45553d85a25f85ec25a0bbded8978802a256
+  LaunchDarkly: 64ff37722c008bb122eba29cfdb8723be0311732
+  LaunchDarklyObservability: 51baca7852d34adf487828d574010aed153d37e6
+  LaunchDarklySessionReplay: 72805ed1e37e9d7d2ce36541ed2aa0698dd46d5f
   LDSwiftEventSource: b281dcf0d3c893930fa98a9db0b73b6c4a108b61
   OpenTelemetry-Swift-Api: bab2262e6e3af344c04126e21aec4b08cd30421b
   OpenTelemetry-Swift-Sdk: 9cc4f50f4301ba1800d2f4f77616bd71ec5c5a3f
@@ -1932,7 +1932,7 @@ SPEC CHECKSUMS:
   ReactCodegen: 008c319179d681a6a00966edfc67fda68f9fbb2e
   ReactCommon: 0c097b53f03d6bf166edbcd0915da32f3015dd90
   RNCAsyncStorage: b44e8a4e798c3e1f56bffccd0f591f674fb9198f
-  SessionReplayReactNative: 86bfa170e758db01a631725fa67a8736258a8b01
+  SessionReplayReactNative: 659385905ab2004b1038533752ad32a6dced9e25
   SocketRocket: d4aabe649be1e368d1318fdf28a022d714d65748
   Yoga: afd04ff05ebe0121a00c468a8a3c8080221cb14c
 
