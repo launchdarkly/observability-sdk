@@ -273,7 +273,7 @@ jobs:
     # semver tags, so the Swift SDK ships from launchdarkly/swift-launchdarkly-observability,
     # which mirrors sdk/@launchdarkly/swift-launchdarkly-observability.
     release-swift-sdk:
-        runs-on: macos-15
+        runs-on: ubuntu-latest
         permissions:
             id-token: write
             contents: read

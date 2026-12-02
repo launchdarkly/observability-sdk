@@ -7,7 +7,8 @@
 #
 # Re-running for a version the mirror already has succeeds if the tagged tree
 # matches and fails if it doesn't, so a release that got partway can be retried
-# but a published tag is never moved.
+# but a published tag is never moved. A dry run for such a version only warns,
+# and still checks that main can be pushed.
 
 set -euo pipefail
 
@@ -28,6 +29,7 @@ url="https://github.com/${MIRROR_REPOSITORY}.git"
 source_sha=$(git rev-parse HEAD)
 tree=$(git rev-parse "HEAD:${WORKSPACE_PATH}")
 
+push_tag=true
 existing_tag=$(mirror_git ls-remote --tags "$url" "refs/tags/${VERSION}" | head -1 | cut -f1)
 if [ -n "$existing_tag" ]; then
   mirror_git fetch --quiet --no-tags --depth=1 "$url" "refs/tags/${VERSION}"
@@ -35,8 +37,12 @@ if [ -n "$existing_tag" ]; then
     echo "::notice title=Already mirrored::${MIRROR_REPOSITORY} already has ${VERSION} with these contents."
     exit 0
   fi
-  echo "::error title=Mirror tag mismatch::${MIRROR_REPOSITORY} already has ${VERSION}, with contents that differ from ${WORKSPACE_PATH} at ${source_sha}."
-  exit 1
+  if [ "$dry_run" != "true" ]; then
+    echo "::error title=Mirror tag mismatch::${MIRROR_REPOSITORY} already has ${VERSION}, with contents that differ from ${WORKSPACE_PATH} at ${source_sha}."
+    exit 1
+  fi
+  echo "::warning title=Mirror tag mismatch::${MIRROR_REPOSITORY} already has ${VERSION}, with contents that differ from ${WORKSPACE_PATH} at ${source_sha}. A release of this version would fail; checking main only."
+  push_tag=false
 fi
 
 mirror_git fetch --quiet --no-tags --depth=1 "$url" main
@@ -62,10 +68,17 @@ else
     -m "Published from ${GITHUB_REPOSITORY}@${source_sha} (${WORKSPACE_PATH}).")
 fi
 
-push_args=(--atomic "$url" "${commit}:refs/heads/main" "${commit}:refs/tags/${VERSION}")
+push_args=(--atomic "$url" "${commit}:refs/heads/main")
+if [ "$push_tag" = "true" ]; then
+  push_args+=("${commit}:refs/tags/${VERSION}")
+fi
 if [ "$dry_run" = "true" ]; then
   mirror_git push --dry-run "${push_args[@]}"
-  echo "Dry run: would publish ${commit} to ${MIRROR_REPOSITORY} as main and ${VERSION}."
+  if [ "$push_tag" = "true" ]; then
+    echo "Dry run: would publish ${commit} to ${MIRROR_REPOSITORY} as main and ${VERSION}."
+  else
+    echo "Dry run: would publish ${commit} to ${MIRROR_REPOSITORY} as main."
+  fi
 else
   mirror_git push "${push_args[@]}"
   echo "Published ${commit} to ${MIRROR_REPOSITORY} as main and ${VERSION}."

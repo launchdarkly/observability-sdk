@@ -18,9 +18,12 @@ usually need the matching change there.
 
 ## Releases
 - This directory is published to `launchdarkly/swift-launchdarkly-observability`, the
-  repository Swift Package Manager and CocoaPods install from, by
+  repository Swift Package Manager installs from, by
   `.github/actions/publish-swift-sdk` at the monorepo root. Don't add a `.github`
   directory here; the mirror must not carry workflows.
+- Releases are not pushed to CocoaPods trunk, which stopped accepting new versions on
+  December 2, 2026; 0.57.2 is the last version there. The podspecs are still versioned
+  for apps that install the pods from the mirror's git tags.
 - release-please bumps `Sources/LaunchDarklyOtel/Version.swift` and the podspecs.
   Don't edit their versions by hand.
 

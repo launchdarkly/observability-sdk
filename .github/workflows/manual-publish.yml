@@ -51,7 +51,7 @@ on:
                 type: string
                 required: false
             release_launchdarkly_swift:
-                description: 'Should release swift-launchdarkly-observability (mirror repository and CocoaPods).'
+                description: 'Should release swift-launchdarkly-observability to its mirror repository.'
                 type: boolean
                 required: true
 
@@ -252,7 +252,7 @@ jobs:
             upload-tag-name: ${{ inputs.ruby_tag_name }}
 
     publish-swift-sdk:
-        runs-on: macos-15
+        runs-on: ubuntu-latest
         if: ${{ inputs.release_launchdarkly_swift == true }}
         permissions:
             id-token: write

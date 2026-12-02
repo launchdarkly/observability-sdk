@@ -1,5 +1,5 @@
 name: 'Publish Swift SDK'
-description: 'Publish the Swift SDK to its mirror repository for Swift Package Manager, then push its podspecs to CocoaPods trunk'
+description: 'Publish the Swift SDK to its mirror repository, which Swift Package Manager installs from'
 
 inputs:
     workspace-path:
@@ -7,7 +7,7 @@ inputs:
         required: false
         default: 'sdk/@launchdarkly/swift-launchdarkly-observability'
     mirror-repository:
-        description: 'Repository that Swift Package Manager and CocoaPods fetch the SDK from'
+        description: 'Repository that Swift Package Manager fetches the SDK from'
         required: false
         default: 'launchdarkly/swift-launchdarkly-observability'
     aws-role-arn:
@@ -44,11 +44,8 @@ runs:
           with:
               aws_assume_role: ${{ inputs.aws-role-arn }}
               ssm_parameter_pairs: |
-                  /production/common/releasing/o11y_gh_pat = GITHUB_PAT,
-                  /production/common/releasing/cocoapods/token = COCOAPODS_TRUNK_TOKEN
+                  /production/common/releasing/o11y_gh_pat = GITHUB_PAT
 
-        # CocoaPods validates each podspec against the mirror's tag, so the mirror
-        # has to be published before any pod is pushed.
         - name: Publish to the mirror repository
           shell: bash
           env:
@@ -79,34 +76,3 @@ runs:
 
               Released from [${source_tag}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${source_tag})."
               gh release create "$VERSION" --repo "$MIRROR_REPOSITORY" --verify-tag --title "$VERSION" --notes "$notes"
-
-        # LaunchDarklyOtel stands alone: LaunchDarklyObservability vendors the same sources
-        # rather than depending on the pod, so the two can be pushed independently.
-        - name: Push LaunchDarklyOtel to CocoaPods
-          if: ${{ inputs.dry-run != 'true' }}
-          shell: bash
-          working-directory: ${{ inputs.workspace-path }}
-          run: $GITHUB_ACTION_PATH/publish-pod.sh LaunchDarklyOtel.podspec
-
-        - name: Push LaunchDarklyObservability to CocoaPods
-          if: ${{ inputs.dry-run != 'true' }}
-          shell: bash
-          working-directory: ${{ inputs.workspace-path }}
-          run: $GITHUB_ACTION_PATH/publish-pod.sh LaunchDarklyObservability.podspec
-
-        - name: Push LaunchDarklySessionReplay to CocoaPods
-          if: ${{ inputs.dry-run != 'true' }}
-          shell: bash
-          working-directory: ${{ inputs.workspace-path }}
-          run: $GITHUB_ACTION_PATH/publish-pod.sh LaunchDarklySessionReplay.podspec
-
-        - name: Push LaunchDarklyKSCrash to CocoaPods
-          if: ${{ inputs.dry-run != 'true' }}
-          shell: bash
-          working-directory: ${{ inputs.workspace-path }}
-          run: $GITHUB_ACTION_PATH/publish-pod.sh LaunchDarklyKSCrash.podspec
-
-        - name: Dry Run Publish Pods
-          if: ${{ inputs.dry-run == 'true' }}
-          shell: bash
-          run: echo "Dry run. Not publishing pods."
