@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.3](https://github.com/launchdarkly/observability-sdk/compare/session-replay-react-native-0.25.2...session-replay-react-native-0.25.3) (2026-12-01)
+
+
+### Bug Fixes
+
+* **react-native:** start iOS session replay on the JS session id ([#902](https://github.com/launchdarkly/observability-sdk/issues/902)) ([89ff43d](https://github.com/launchdarkly/observability-sdk/commit/89ff43d44a76c99706a7ee223302c4f92213e614))
+
 ## [0.25.2](https://github.com/launchdarkly/observability-sdk/compare/session-replay-react-native-0.25.1...session-replay-react-native-0.25.2) (2026-11-17)
 
 

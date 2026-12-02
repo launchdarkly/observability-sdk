@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.58.0](https://github.com/launchdarkly/observability-sdk/compare/swift-launchdarkly-observability-0.57.2...swift-launchdarkly-observability-0.58.0) (2026-12-01)
+
+
+### Features
+
+* **@launchdarkly/session-replay-react-native:** use cocoapods for native session replay ([#434](https://github.com/launchdarkly/observability-sdk/issues/434)) ([41988e1](https://github.com/launchdarkly/observability-sdk/commit/41988e196b02901964efdad0e25f892d5ba55fc4))
+
 ## [0.57.2](https://github.com/launchdarkly/swift-launchdarkly-observability/compare/0.57.1...0.57.2) (2026-11-30)
 
 
