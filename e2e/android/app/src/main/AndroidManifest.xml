@@ -31,6 +31,14 @@
             android:exported="false"
             android:theme="@style/Theme.AndroidObservability" />
         <activity
+            android:name=".smoothie.SmoothieDetailActivity"
+            android:exported="false"
+            android:theme="@style/Theme.AndroidObservability" />
+        <activity
+            android:name=".smoothie.SmoothiePurchaseActivity"
+            android:exported="false"
+            android:theme="@style/Theme.AndroidObservability" />
+        <activity
             android:name=".masking.XMLWebActivity"
             android:exported="false" />
         <activity
