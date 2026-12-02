@@ -4,9 +4,30 @@ session replay for react native
 
 ## Installation
 
+Session replay depends on an exact version of
+`@launchdarkly/observability-react-native`. To keep a single copy of the
+observability plugin in your app, install it at that same version:
+
 ```sh
-npm install session-replay-react-native
+npm install @launchdarkly/session-replay-react-native
+npm install @launchdarkly/observability-react-native@$(npm view @launchdarkly/session-replay-react-native 'dependencies.@launchdarkly/observability-react-native')
 ```
+
+With Yarn:
+
+```sh
+yarn add @launchdarkly/session-replay-react-native
+yarn add @launchdarkly/observability-react-native@$(npm view @launchdarkly/session-replay-react-native 'dependencies.@launchdarkly/observability-react-native')
+yarn dedupe
+```
+
+Then install the iOS pods:
+
+```sh
+cd ios && pod install
+```
+
+When you upgrade session replay, run these commands again.
 
 ## Supported React Native versions
 
@@ -28,7 +49,7 @@ import {
   ReactNativeLDClient,
   AutoEnvAttributes,
 } from '@launchdarkly/react-native-client-sdk';
-import { createSessionReplayPlugin } from 'session-replay-react-native';
+import { createSessionReplayPlugin } from '@launchdarkly/session-replay-react-native';
 
 const plugin = createSessionReplayPlugin({
   isEnabled: true,
@@ -52,7 +73,7 @@ import {
   configureSessionReplay,
   startSessionReplay,
   stopSessionReplay,
-} from 'session-replay-react-native';
+} from '@launchdarkly/session-replay-react-native';
 
 await configureSessionReplay('YOUR_LAUNCHDARKLY_MOBILE_KEY', {
   isEnabled: true,
