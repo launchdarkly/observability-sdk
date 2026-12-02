@@ -18,7 +18,7 @@ gem 'minitest', '~> 5.0'
 # Rails 7.2 still calls JSON.parse/generate with `quirks_mode: true`, which
 # json 3.x rejects with an ArgumentError. launchdarkly-server-sdk allows
 # json >= 2.3, < 4, so pin the 2.19 line this Rails release can use.
-gem 'json', '~> 2.19.9'
+gem 'json', '~> 3.2.0'
 
 # The original asset pipeline for Rails [https://github.com/rails/sprockets-rails]
 gem 'sprockets-rails'
