@@ -6,7 +6,7 @@ LaunchDarkly Observability SDK for Swift
 > monorepo under [`sdk/@launchdarkly/swift-launchdarkly-observability`](https://github.com/launchdarkly/observability-sdk/tree/main/sdk/@launchdarkly/swift-launchdarkly-observability).
 > [swift-launchdarkly-observability](https://github.com/launchdarkly/swift-launchdarkly-observability)
 > is a read-only mirror of that directory, published on each release, which Swift Package Manager
-> and CocoaPods install from. Open pull requests against observability-sdk.
+> installs from. Open pull requests against observability-sdk.
 
 ## Early Access Preview️
 **NB: APIs are subject to change until a 1.x version is released.**
@@ -63,6 +63,10 @@ Add the Swift Package dependency in Xcode or add it to your `Package.swift`:
 Then add the products you use to your target: `LaunchDarklyObservability`, plus `LaunchDarklySessionReplay` for Session Replay and `LaunchDarklyKSCrash` for KSCrash crash reporting.
 
 ### CocoaPods
+
+> [!IMPORTANT]
+> CocoaPods trunk stopped accepting new versions on December 2, 2026, so 0.57.2 is the last
+> version available from trunk. Newer versions are released for Swift Package Manager only.
 
 Add the pods to your `Podfile`:
 
