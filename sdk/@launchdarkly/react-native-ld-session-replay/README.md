@@ -4,24 +4,15 @@ session replay for react native
 
 ## Installation
 
-Session replay depends on an exact version of
-`@launchdarkly/observability-react-native`. To keep a single copy of the
-observability plugin in your app, install it at that same version:
-
 ```sh
-npm install @launchdarkly/session-replay-react-native
-npm install @launchdarkly/observability-react-native@$(npm view @launchdarkly/session-replay-react-native 'dependencies.@launchdarkly/observability-react-native')
+npm install @launchdarkly/observability-react-native @launchdarkly/session-replay-react-native
 ```
 
 With Yarn:
 
 ```sh
-yarn add @launchdarkly/session-replay-react-native
-yarn add @launchdarkly/observability-react-native@$(npm view @launchdarkly/session-replay-react-native 'dependencies.@launchdarkly/observability-react-native')
-yarn dedupe @launchdarkly/react-native-client-sdk
+yarn add @launchdarkly/observability-react-native @launchdarkly/session-replay-react-native
 ```
-
-When you upgrade session replay, run these commands again.
 
 ## Supported React Native versions
 
