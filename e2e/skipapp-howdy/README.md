@@ -104,11 +104,10 @@ The sample pins Android client SDK `5.15.0` and observability `0.65.1`. Both pla
 wrap the forwarding hook in their SDK-provided `DedupingHook`; the sample does not
 maintain its own exposure cache.
 
-`LaunchDarklyOtel` is not published yet, so iOS builds it from a checkout of
-swift-launchdarkly-observability. `Package.swift` expects it at
-`~/flutter/swift-launchdarkly-observability`; export `LD_SWIFT_OBSERVABILITY_PATH` to
-point somewhere else. An absolute path is required because Skip copies this manifest into
-the Swift package it generates for Android.
+`LaunchDarklyOtel` is not published yet, so iOS builds it from the in-repo
+`sdk/@launchdarkly/swift-launchdarkly-observability`. `Package.swift` resolves that path to
+an absolute one because Skip copies this manifest into the Swift package it generates for
+Android.
 
 ### Configuration
 

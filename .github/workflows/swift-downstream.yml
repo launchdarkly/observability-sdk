@@ -1,0 +1,73 @@
+name: 'Swift SDK Downstream'
+
+# Builds the SDKs that wrap the iOS SDK against the in-repo
+# sdk/@launchdarkly/swift-launchdarkly-observability instead of its released
+# version, so a Swift change that breaks a wrapper's bridge fails in the same pull
+# request. The wrappers' own workflows build against the released versions they pin.
+
+on:
+    push:
+        branches: ['main']
+        paths:
+            - 'sdk/@launchdarkly/swift-launchdarkly-observability/Package.swift'
+            - 'sdk/@launchdarkly/swift-launchdarkly-observability/Sources/**'
+            - 'sdk/@launchdarkly/swift-launchdarkly-observability/Frameworks/**'
+            - 'sdk/flutter/packages/observability/ios/**'
+            - 'sdk/@launchdarkly/mobile-dotnet/macios/native/**'
+            - '.github/workflows/swift-downstream.yml'
+    pull_request:
+        types: [opened, synchronize]
+        paths:
+            - 'sdk/@launchdarkly/swift-launchdarkly-observability/Package.swift'
+            - 'sdk/@launchdarkly/swift-launchdarkly-observability/Sources/**'
+            - 'sdk/@launchdarkly/swift-launchdarkly-observability/Frameworks/**'
+            - 'sdk/flutter/packages/observability/ios/**'
+            - 'sdk/@launchdarkly/mobile-dotnet/macios/native/**'
+            - '.github/workflows/swift-downstream.yml'
+
+permissions:
+    contents: read
+
+concurrency: ${{ github.workflow }}-${{ github.ref }}
+
+env:
+    # Kept in step with flutter-observability.yml.
+    FLUTTER_VERSION: '3.47.9'
+
+jobs:
+    flutter-ios:
+        name: Flutter Example (iOS, in-repo Swift SDK)
+        runs-on: macos-latest
+        defaults:
+            run:
+                working-directory: ./sdk/flutter/example
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: Install Flutter
+              uses: subosito/flutter-action@0ca7a949e71ae44c8e688a51c5e7e93b2c87e295 # v2
+              with:
+                  channel: 'stable'
+                  flutter-version: ${{ env.FLUTTER_VERSION }}
+                  cache: true
+
+            - name: Enable Swift Package Manager
+              run: flutter config --enable-swift-package-manager
+
+            - name: Install dependencies
+              run: flutter pub get
+
+            - name: Build for device
+              env:
+                  LD_USE_LOCAL_NATIVE: 'true'
+              run: flutter build ios --debug --no-codesign
+
+    dotnet-maui-ios:
+        name: .NET MAUI Bridge (iOS, in-repo Swift SDK)
+        runs-on: macos-15
+        steps:
+            - uses: actions/checkout@v4
+
+            # The bridge's Xcode project always references the in-repo package.
+            - name: Build LDObserveBridge.xcframework
+              run: bash sdk/@launchdarkly/mobile-dotnet/scripts/build_xcframework.sh

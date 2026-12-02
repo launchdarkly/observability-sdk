@@ -1,6 +1,6 @@
 {
   "name": "@launchdarkly/session-replay-react-native",
-  "version": "0.25.2",
+  "version": "0.25.3",
   "description": "session replay for react native",
   "main": "./lib/module/index.js",
   "types": "./lib/typescript/src/index.d.ts",
@@ -21,6 +21,7 @@
     "*.podspec",
     "react-native.config.js",
     "!ios/build",
+    "!ios/Tests",
     "!android/build",
     "!android/gradle",
     "!android/gradlew",

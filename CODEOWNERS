@@ -1,2 +1,5 @@
 # Repository Maintainers
 * @launchdarkly/team-observability
+
+# iOS SDK
+/sdk/@launchdarkly/swift-launchdarkly-observability/ @launchdarkly/team-observability @abelonogov-ld @mario-launchdarkly
