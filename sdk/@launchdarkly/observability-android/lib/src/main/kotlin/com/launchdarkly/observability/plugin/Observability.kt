@@ -53,7 +53,7 @@ import java.util.Collections
  *   instance share a single `session.id` with another LaunchDarkly SDK on the device (e.g. the
  *   JavaScript SDK in a React Native app). When null, a session id is generated automatically.
  */
-class Observability(
+class Observability @JvmOverloads constructor(
     private val application: Application,
     private val mobileKey: String,
     private val options: ObservabilityOptions = ObservabilityOptions(), // new instance has reasonable defaults
