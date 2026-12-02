@@ -18,7 +18,7 @@ With Yarn:
 ```sh
 yarn add @launchdarkly/session-replay-react-native
 yarn add @launchdarkly/observability-react-native@$(npm view @launchdarkly/session-replay-react-native 'dependencies.@launchdarkly/observability-react-native')
-yarn dedupe
+yarn dedupe @launchdarkly/react-native-client-sdk
 ```
 
 Then install the iOS pods:
