@@ -21,12 +21,6 @@ yarn add @launchdarkly/observability-react-native@$(npm view @launchdarkly/sessi
 yarn dedupe @launchdarkly/react-native-client-sdk
 ```
 
-Then install the iOS pods:
-
-```sh
-cd ios && pod install
-```
-
 When you upgrade session replay, run these commands again.
 
 ## Supported React Native versions
