@@ -5,7 +5,9 @@ import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.HashMap;
@@ -138,7 +140,7 @@ final class FrameEncoder {
 
   /** The image as a JPEG, base64 encoded into ASCII bytes. */
   byte[] jpeg(BufferedImage image) {
-    ByteArrayOutputStream bytes = new ByteArrayOutputStream(Math.max(1024, image.getWidth() * image.getHeight() / 8));
+    JpegBuffer bytes = new JpegBuffer(Math.max(1024, image.getWidth() * image.getHeight() / 8));
     ImageWriteParam param = writer.getDefaultWriteParam();
     param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
     param.setCompressionQuality(quality);
@@ -150,7 +152,23 @@ final class FrameEncoder {
     } finally {
       writer.reset();
     }
-    return Base64.getEncoder().encode(bytes.toByteArray());
+    // Encoded straight from the buffer: toByteArray() would copy the whole JPEG first.
+    ByteBuffer encoded = Base64.getEncoder().encode(bytes.contents());
+    byte[] out = encoded.array();
+    return encoded.arrayOffset() == 0 && encoded.remaining() == out.length
+        ? out
+        : Arrays.copyOfRange(out, encoded.arrayOffset(), encoded.arrayOffset() + encoded.remaining());
+  }
+
+  /** A ByteArrayOutputStream that lends out what it holds instead of copying it. */
+  private static final class JpegBuffer extends ByteArrayOutputStream {
+    JpegBuffer(int size) {
+      super(size);
+    }
+
+    ByteBuffer contents() {
+      return ByteBuffer.wrap(buf, 0, count);
+    }
   }
 
   void dispose() {
