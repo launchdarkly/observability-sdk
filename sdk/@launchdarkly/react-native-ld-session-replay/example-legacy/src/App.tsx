@@ -30,6 +30,7 @@ import DialogsScreen from './DialogsScreen';
 import MaskingScreen from './MaskingScreen';
 import TracingScreen from './TracingScreen';
 import ApiScreen from './ApiScreen';
+import {applyGlobalAttributes, recordEarlyTelemetry} from './repro';
 
 // Pick the LaunchDarkly instance once for the client-side URLs (they must stay
 // paired with the mobile key, or identify fails with a 401). The observability
@@ -102,7 +103,21 @@ const client = new ReactNativeLDClient(MOBILE_KEY, AutoEnvAttributes.Enabled, {
   baseUri: endpoints.baseUri,
   eventsUri: endpoints.eventsUri,
 });
+// Must run synchronously here: the plugin has registered but the observability
+// SDK's async init has not finished yet (see repro.ts).
+applyGlobalAttributes();
+recordEarlyTelemetry();
 const context = {kind: 'user', key: 'user-key-123abc'};
+
+// Same launch check as the Swift TestApp: evaluate a test flag once flags arrive and again whenever
+// it changes, so every launch reports a flag evaluation.
+const TEST_FLAG_KEY = 'feature1';
+
+function evaluateTestFlag(trigger: 'sync' | 'observe'): boolean {
+  const value = client.boolVariation(TEST_FLAG_KEY, false);
+  console.log(`[flag] ${trigger} ${TEST_FLAG_KEY} value=${value}`);
+  return value;
+}
 
 // Emulates an OTA "soft reload": restarts only the JS runtime, leaving the native
 // process (and the SR singleton) alive. Sampling is intentionally NOT re-rolled —
@@ -149,15 +164,22 @@ type Tab = 'masking' | 'dialogs' | 'api' | 'tracing';
 export default function App() {
   const [tab, setTab] = useState<Tab>('masking');
   const [status, setStatus] = useState('identifying…');
+  const [testFlag, setTestFlag] = useState<boolean>();
 
   useEffect(() => {
+    const onTestFlagChange = () => setTestFlag(evaluateTestFlag('observe'));
+    client.on(`change:${TEST_FLAG_KEY}`, onTestFlagChange);
     client
       .identify(context)
-      .then(() => setStatus('identified — session replay active'))
+      .then(() => {
+        setStatus('identified — session replay active');
+        setTestFlag(evaluateTestFlag('sync'));
+      })
       .catch((e: unknown) => {
         console.log(e);
         setStatus(`identify failed: ${String(e)}`);
       });
+    return () => client.off(`change:${TEST_FLAG_KEY}`, onTestFlagChange);
   }, []);
 
   return (
@@ -175,6 +197,9 @@ export default function App() {
         </View>
         <Text testID="safe" style={styles.status}>
           {status}
+        </Text>
+        <Text testID="safe" style={styles.status}>
+          {TEST_FLAG_KEY}: {testFlag === undefined ? '…' : String(testFlag)}
         </Text>
         <View style={styles.actionBar}>
           <Text testID="safe" style={styles.actionLabel}>

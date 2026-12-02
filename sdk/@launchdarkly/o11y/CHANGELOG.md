@@ -1,5 +1,58 @@
 # Changelog
 
+## [1.7.1](https://github.com/launchdarkly/observability-sdk/compare/o11y-1.7.0...o11y-1.7.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **o11y:** record CSP violation reports as warn logs, and keep their fields ([#899](https://github.com/launchdarkly/observability-sdk/issues/899)) ([389f997](https://github.com/launchdarkly/observability-sdk/commit/389f997e539f3130d35e36bb45345b5cd1b3ec6a))
+
+## [1.7.0](https://github.com/launchdarkly/observability-sdk/compare/o11y-1.6.0...o11y-1.7.0) (2026-11-17)
+
+
+### Features
+
+* **o11y:** add enableFlagEvaluationSpans option to disable flag evaluation spans ([#886](https://github.com/launchdarkly/observability-sdk/issues/886)) ([ad375b8](https://github.com/launchdarkly/observability-sdk/commit/ad375b81487d5b0999c9b9666d23233bc254e10b))
+
+
+### Bug Fixes
+
+* **deps:** remediate all open high severity dependabot advisories ([#885](https://github.com/launchdarkly/observability-sdk/issues/885)) ([55eeab2](https://github.com/launchdarkly/observability-sdk/commit/55eeab2fa2711c21dde815249223476edc65ae11))
+* remediate next, react-server-dom-webpack, bouncycastle, anyio, handlebars and dependency advisories ([#757](https://github.com/launchdarkly/observability-sdk/issues/757)) ([08b8067](https://github.com/launchdarkly/observability-sdk/commit/08b8067e323012d3db934be5ddda2345aeb22d37))
+
+## [1.6.0](https://github.com/launchdarkly/observability-sdk/compare/o11y-1.5.0...o11y-1.6.0) (2026-11-06)
+
+
+### Features
+
+* **o11y:** capture UTM query parameters and landing referrer as attributes ([#877](https://github.com/launchdarkly/observability-sdk/issues/877)) ([f32637b](https://github.com/launchdarkly/observability-sdk/commit/f32637baafaf0da635c5bb50696164d548169515))
+
+
+### Bug Fixes
+
+* **o11y:** report @launchdarkly/o11y as telemetry.distro.name ([#879](https://github.com/launchdarkly/observability-sdk/issues/879)) ([7f339e1](https://github.com/launchdarkly/observability-sdk/commit/7f339e18bf8db720cb9ee4fe2d271f45c65d2a7a))
+
+## [1.5.0](https://github.com/launchdarkly/observability-sdk/compare/o11y-1.4.1...o11y-1.5.0) (2026-11-03)
+
+
+### Features
+
+* **o11y:** add otel.onHttpRequestSpan hook for auto fetch/XHR spans ([#872](https://github.com/launchdarkly/observability-sdk/issues/872)) ([4387ead](https://github.com/launchdarkly/observability-sdk/commit/4387eadbeddfbdd6f2449d81c906b63f42c1736d))
+* **o11y:** add setAttributes/removeAttributes and stamp context keys on every span ([#855](https://github.com/launchdarkly/observability-sdk/issues/855)) ([c086c84](https://github.com/launchdarkly/observability-sdk/commit/c086c846eb1ea0832f4337885c0064004a2c2de4))
+* **o11y:** link a new browser session to the one it replaces ([#857](https://github.com/launchdarkly/observability-sdk/issues/857)) ([cf5ccbe](https://github.com/launchdarkly/observability-sdk/commit/cf5ccbe5374983262a9b42783bef791cec9b1497))
+
+
+### Bug Fixes
+
+* **o11y:** don't count a full snapshot's bytes toward the next snapshot ([#874](https://github.com/launchdarkly/observability-sdk/issues/874)) ([0ca2e72](https://github.com/launchdarkly/observability-sdk/commit/0ca2e72da05567fa1b53205a5406b9a6dc4de733))
+
+## [1.4.1](https://github.com/launchdarkly/observability-sdk/compare/o11y-1.4.0...o11y-1.4.1) (2026-10-29)
+
+
+### Bug Fixes
+
+* **o11y:** keep once listeners re-addable when user-interaction throttles ([#867](https://github.com/launchdarkly/observability-sdk/issues/867)) ([38aa3cf](https://github.com/launchdarkly/observability-sdk/commit/38aa3cff6baed05351950b89325002b02ef4ef3a))
+
 ## [1.4.0](https://github.com/launchdarkly/observability-sdk/compare/o11y-1.3.1...o11y-1.4.0) (2026-10-28)
 
 

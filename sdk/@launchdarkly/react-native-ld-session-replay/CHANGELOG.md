@@ -1,5 +1,50 @@
 # Changelog
 
+## [0.25.3](https://github.com/launchdarkly/observability-sdk/compare/session-replay-react-native-0.25.2...session-replay-react-native-0.25.3) (2026-12-01)
+
+
+### Bug Fixes
+
+* **react-native:** start iOS session replay on the JS session id ([#902](https://github.com/launchdarkly/observability-sdk/issues/902)) ([89ff43d](https://github.com/launchdarkly/observability-sdk/commit/89ff43d44a76c99706a7ee223302c4f92213e614))
+
+## [0.25.2](https://github.com/launchdarkly/observability-sdk/compare/session-replay-react-native-0.25.1...session-replay-react-native-0.25.2) (2026-11-17)
+
+
+### Bug Fixes
+
+* **deps:** move the React Native e2e apps to Expo SDK 58 (Metro 0.87) ([#890](https://github.com/launchdarkly/observability-sdk/issues/890)) ([6913230](https://github.com/launchdarkly/observability-sdk/commit/691323060fa117b50a8dfb311bdaf8df412b54fd))
+* remediate next, react-server-dom-webpack, bouncycastle, anyio, handlebars and dependency advisories ([#757](https://github.com/launchdarkly/observability-sdk/issues/757)) ([08b8067](https://github.com/launchdarkly/observability-sdk/commit/08b8067e323012d3db934be5ddda2345aeb22d37))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @launchdarkly/observability-react-native bumped to 0.21.1
+
+## [0.25.1](https://github.com/launchdarkly/observability-sdk/compare/session-replay-react-native-0.25.0...session-replay-react-native-0.25.1) (2026-11-03)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @launchdarkly/observability-react-native bumped to 0.21.0
+
+## [0.25.0](https://github.com/launchdarkly/observability-sdk/compare/session-replay-react-native-0.24.3...session-replay-react-native-0.25.0) (2026-10-29)
+
+
+### Features
+
+* **react-native:** add setAttributes and removeAttributes ([#856](https://github.com/launchdarkly/observability-sdk/issues/856)) ([c0e35a0](https://github.com/launchdarkly/observability-sdk/commit/c0e35a04bc8416ad3e067e25d2e74df2a1055fc9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @launchdarkly/observability-react-native bumped to 0.20.0
+
 ## [0.24.3](https://github.com/launchdarkly/observability-sdk/compare/session-replay-react-native-0.24.2...session-replay-react-native-0.24.3) (2026-10-28)
 
 

@@ -1,5 +1,50 @@
 # highlight.run
 
+## [10.8.8](https://github.com/launchdarkly/observability-sdk/compare/highlight.run-10.8.7...highlight.run-10.8.8) (2026-11-30)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @launchdarkly/o11y bumped to 1.7.1
+
+## [10.8.7](https://github.com/launchdarkly/observability-sdk/compare/highlight.run-10.8.6...highlight.run-10.8.7) (2026-11-17)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @launchdarkly/o11y bumped to 1.7.0
+
+## [10.8.6](https://github.com/launchdarkly/observability-sdk/compare/highlight.run-10.8.5...highlight.run-10.8.6) (2026-11-06)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @launchdarkly/o11y bumped to 1.6.0
+
+## [10.8.5](https://github.com/launchdarkly/observability-sdk/compare/highlight.run-10.8.4...highlight.run-10.8.5) (2026-11-03)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @launchdarkly/o11y bumped to 1.5.0
+
+## [10.8.4](https://github.com/launchdarkly/observability-sdk/compare/highlight.run-10.8.3...highlight.run-10.8.4) (2026-10-29)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @launchdarkly/o11y bumped to 1.4.1
+
 ## [10.8.3](https://github.com/launchdarkly/observability-sdk/compare/highlight.run-10.8.2...highlight.run-10.8.3) (2026-10-28)
 
 

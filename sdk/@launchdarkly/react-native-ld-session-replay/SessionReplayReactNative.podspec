@@ -14,6 +14,7 @@ Pod::Spec.new do |s|
   s.source       = { :git => "https://github.com/launchdarkly/swift-launchdarkly-observability.git", :tag => "#{s.version}" }
 
   s.source_files = "ios/**/*.{h,m,mm,swift,cpp}"
+  s.exclude_files = "ios/Tests/**/*"
   s.private_header_files = "ios/**/*.h"
 
   # Mixing Swift and Objective-C++ in one pod requires the pod to define its own
@@ -24,7 +25,14 @@ Pod::Spec.new do |s|
     "DEFINES_MODULE" => "YES"
   }
 
-  s.dependency 'LaunchDarklySessionReplay', '~> 0.56.2'
+  s.dependency 'LaunchDarklySessionReplay', '~> 0.57.2'
 
   install_modules_dependencies(s)
+
+  # Run from example-legacy, which opts in with `:testspecs => ['Tests']`. Hosted because the
+  # native session replay plugin needs a running UIApplication.
+  s.test_spec 'Tests' do |test_spec|
+    test_spec.source_files = "ios/Tests/**/*.swift"
+    test_spec.requires_app_host = true
+  end
 end

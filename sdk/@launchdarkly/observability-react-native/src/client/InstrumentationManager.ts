@@ -1,5 +1,6 @@
 import {
 	Attributes,
+	AttributeValue,
 	Context,
 	context,
 	Counter,
@@ -17,7 +18,7 @@ import { metrics } from '@opentelemetry/api'
 import { registerInstrumentations } from '@opentelemetry/instrumentation'
 import { FetchInstrumentation } from '@opentelemetry/instrumentation-fetch'
 import { XMLHttpRequestInstrumentation } from '@opentelemetry/instrumentation-xml-http-request'
-import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http'
+import { createMetricExporter } from '../otel/createMetricExporter'
 import {
 	SpanProcessor,
 	WebTracerProvider,
@@ -58,6 +59,8 @@ import {
 import { CustomBatchSpanProcessor } from '../otel/CustomBatchSpanProcessor'
 import { CustomTraceExporter } from '../otel/CustomTraceExporter'
 import { CustomLogExporter } from '../otel/CustomLogExporter'
+import { GlobalAttributesSpanProcessor } from '../otel/GlobalAttributesSpanProcessor'
+import { GlobalAttributesLogRecordProcessor } from '../otel/GlobalAttributesLogRecordProcessor'
 import {
 	DEFAULT_EXPORT_TIMEOUT_MILLIS,
 	DEFAULT_MAX_EXPORT_BATCH_SIZE,
@@ -69,6 +72,22 @@ export type InstrumentationManagerOptions = Required<ReactNativeOptions> & {
 
 // Span name for custom track events, matching the iOS/Android SDKs (`track`).
 const TRACK_SPAN_NAME = 'track'
+
+// Prefix for LaunchDarkly context keys, matching the web SDK.
+const CONTEXT_KEYS_ATTRIBUTE_PREFIX = 'context.contextKeys.'
+
+// Attribute namespaces the SDK sets itself; `setAttributes` ignores them.
+const RESERVED_ATTRIBUTE_PREFIXES = [
+	'highlight.',
+	CONTEXT_KEYS_ATTRIBUTE_PREFIX,
+	'launchdarkly.',
+	'session.',
+]
+
+const EMPTY_ATTRIBUTES: Attributes = Object.freeze({})
+
+const isReservedAttribute = (key: string) =>
+	RESERVED_ATTRIBUTE_PREFIXES.some((prefix) => key.startsWith(prefix))
 
 export class InstrumentationManager {
 	private traceProvider?: WebTracerProvider
@@ -93,6 +112,14 @@ export class InstrumentationManager {
 		string,
 		UpDownCounter
 	>()
+	// Attributes from `setAttributes`, kept in memory for the life of the JS
+	// process only (never persisted).
+	private readonly _globalAttributes: Map<string, AttributeValue> = new Map()
+	// Frozen snapshot of `_globalAttributes`, rebuilt on change so the telemetry
+	// hot path doesn't allocate.
+	private _globalAttributesSnapshot: Attributes = EMPTY_ATTRIBUTES
+	// Keys of the current LaunchDarkly context, replaced on each identify.
+	private _contextKeyAttributes: Attributes = EMPTY_ATTRIBUTES
 
 	constructor(
 		private options: Required<ReactNativeOptions> & {
@@ -129,6 +156,82 @@ export class InstrumentationManager {
 		this.sessionManager = sessionManager
 	}
 
+	public setAttributes(
+		attributes: Record<string, AttributeValue | null | undefined>,
+	): void {
+		let changed = false
+		for (const [key, value] of Object.entries(attributes ?? {})) {
+			if (isReservedAttribute(key)) {
+				this._warn(`ignoring reserved attribute "${key}"`)
+				continue
+			}
+			if (value === null || value === undefined) {
+				changed = this._globalAttributes.delete(key) || changed
+			} else {
+				this._globalAttributes.set(key, value)
+				changed = true
+			}
+		}
+		if (changed) this.updateGlobalAttributesSnapshot()
+	}
+
+	public removeAttributes(keys: string[]): void {
+		let changed = false
+		for (const key of keys ?? []) {
+			changed = this._globalAttributes.delete(key) || changed
+		}
+		if (changed) this.updateGlobalAttributesSnapshot()
+	}
+
+	public getGlobalAttributes(): Attributes {
+		return this._globalAttributesSnapshot
+	}
+
+	// Replaces the context key attributes with `context.contextKeys.<kind>`
+	// for each kind in `contextKeys` (e.g. `{ user: 'u1', device: 'd1' }`).
+	public setContextKeyAttributes(
+		contextKeys: Record<string, AttributeValue | undefined>,
+	): void {
+		const entries = Object.entries(contextKeys ?? {}).filter(
+			([, key]) => key !== undefined && key !== null,
+		)
+		this._contextKeyAttributes = entries.length
+			? Object.freeze(
+					Object.fromEntries(
+						entries.map(([kind, key]) => [
+							`${CONTEXT_KEYS_ATTRIBUTE_PREFIX}${kind}`,
+							key,
+						]),
+					),
+				)
+			: EMPTY_ATTRIBUTES
+	}
+
+	// LaunchDarkly context key attributes (`context.contextKeys.*`) for every
+	// span, log and metric.
+	public getContextKeyAttributes(): Attributes {
+		return this._contextKeyAttributes
+	}
+
+	// Attributes stamped on all telemetry by the processors and metric calls.
+	private getSharedAttributes(): Attributes {
+		const contextKeys = this.getContextKeyAttributes()
+		if (contextKeys === EMPTY_ATTRIBUTES) {
+			return this._globalAttributesSnapshot
+		}
+		return { ...this._globalAttributesSnapshot, ...contextKeys }
+	}
+
+	private updateGlobalAttributesSnapshot() {
+		this._globalAttributesSnapshot = Object.freeze(
+			Object.fromEntries(this._globalAttributes),
+		)
+	}
+
+	private withSharedAttributes(attributes?: Attributes): Attributes {
+		return { ...this.getSharedAttributes(), ...attributes }
+	}
+
 	private initializeTracing() {
 		const compositePropagator = new CompositePropagator({
 			propagators: [
@@ -157,6 +260,7 @@ export class InstrumentationManager {
 		)
 
 		const processors: SpanProcessor[] = [
+			new GlobalAttributesSpanProcessor(() => this.getSharedAttributes()),
 			new CustomBatchSpanProcessor(exporter, {
 				maxQueueSize: this.options.maxBufferSize,
 				scheduledDelayMillis: this.options.uploadIntervalMillis,
@@ -225,6 +329,9 @@ export class InstrumentationManager {
 		this.loggerProvider = new LoggerProvider({
 			resource: this.resource,
 			processors: [
+				new GlobalAttributesLogRecordProcessor(() =>
+					this.getSharedAttributes(),
+				),
 				new BatchLogRecordProcessor(logExporter, {
 					maxQueueSize: this.options.maxBufferSize,
 					scheduledDelayMillis: this.options.uploadIntervalMillis,
@@ -242,10 +349,10 @@ export class InstrumentationManager {
 	private initializeMetrics() {
 		if (this.options.disableMetrics) return
 
-		const metricExporter = new OTLPMetricExporter({
-			headers: this.headers,
-			url: `${this.options.otlpEndpoint}/v1/metrics`,
-		})
+		const metricExporter = createMetricExporter(
+			this.headers,
+			`${this.options.otlpEndpoint}/v1/metrics`,
+		)
 
 		const readers = [
 			new PeriodicExportingMetricReader({
@@ -313,7 +420,10 @@ export class InstrumentationManager {
 				)
 				this._gauges.set(metric.name, gauge)
 			}
-			gauge.record(metric.value, metric.attributes)
+			gauge.record(
+				metric.value,
+				this.withSharedAttributes(metric.attributes),
+			)
 		} catch (e) {
 			console.error('Failed to record metric:', e)
 		}
@@ -330,7 +440,10 @@ export class InstrumentationManager {
 				)
 				this._counters.set(metric.name, counter)
 			}
-			counter.add(metric.value, metric.attributes)
+			counter.add(
+				metric.value,
+				this.withSharedAttributes(metric.attributes),
+			)
 		} catch (e) {
 			console.error('Failed to record count:', e)
 		}
@@ -352,7 +465,10 @@ export class InstrumentationManager {
 				)
 				this._histograms.set(metric.name, histogram)
 			}
-			histogram.record(metric.value, metric.attributes)
+			histogram.record(
+				metric.value,
+				this.withSharedAttributes(metric.attributes),
+			)
 		} catch (e) {
 			console.error('Failed to record histogram:', e)
 		}
@@ -369,7 +485,10 @@ export class InstrumentationManager {
 				)
 				this._upDownCounters.set(metric.name, upDownCounter)
 			}
-			upDownCounter.add(metric.value, metric.attributes)
+			upDownCounter.add(
+				metric.value,
+				this.withSharedAttributes(metric.attributes),
+			)
 		} catch (e) {
 			console.error('Failed to record up/down counter:', e)
 		}
@@ -577,6 +696,12 @@ export class InstrumentationManager {
 	private _log(...data: any[]): void {
 		if (this.options.debug) {
 			console.log('[InstrumentationManager]', ...data)
+		}
+	}
+
+	private _warn(...data: any[]): void {
+		if (this.options.debug) {
+			console.warn('[InstrumentationManager]', ...data)
 		}
 	}
 }

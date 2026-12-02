@@ -3,7 +3,6 @@
 import { InstrumentationBase, isWrapped } from '@opentelemetry/instrumentation'
 
 import * as api from '@opentelemetry/api'
-import { Attributes } from '@opentelemetry/api'
 import { hrTime } from '@opentelemetry/core'
 import {
 	EventName,
@@ -20,7 +19,6 @@ const EVENT_NAVIGATION_NAME = 'Navigation:'
 
 export type UserInteractionConfig = UserInteractionInstrumentationConfig & {
 	productAnalyticsEvents?: ProductAnalyticsEvents
-	getLDContextKeyAttributes?: () => Attributes | undefined
 }
 
 function defaultShouldPreventSpanCreation() {
@@ -49,9 +47,6 @@ export class UserInteractionInstrumentation extends InstrumentationBase {
 	>()
 	private _eventNames: Set<EventName>
 	private _shouldPreventSpanCreation: ShouldPreventSpanCreation
-	private _getLDContextKeyAttributes:
-		| (() => Attributes | undefined)
-		| undefined
 
 	constructor(config: UserInteractionConfig = {}) {
 		super(
@@ -60,7 +55,6 @@ export class UserInteractionInstrumentation extends InstrumentationBase {
 			config,
 		)
 
-		this._getLDContextKeyAttributes = config.getLDContextKeyAttributes
 		this._eventNames = new Set((config?.eventNames ?? []) as EventName[])
 		if (config.productAnalyticsEvents?.clicks !== false) {
 			this._eventNames.add('click')
@@ -168,11 +162,6 @@ export class UserInteractionInstrumentation extends InstrumentationBase {
 					span.setAttribute('event.scrollX', window.scrollX)
 					span.setAttribute('event.scrollY', window.scrollY)
 				}
-			}
-
-			const contextKeys = this._getLDContextKeyAttributes?.()
-			if (contextKeys) {
-				span.setAttributes(contextKeys)
 			}
 
 			if (
@@ -334,6 +323,13 @@ export class UserInteractionInstrumentation extends InstrumentationBase {
 					this: HTMLElement,
 					...args: any[]
 				) {
+					// The browser removes a once listener when it runs, so drop our
+					// record first: the early returns below must not skip it, or
+					// re-adding the same listener is treated as a duplicate.
+					if (once) {
+						plugin.removePatchedListener(this, type, listener)
+					}
+
 					let parentSpan: api.Span | undefined
 					const event: Event | undefined = args[0]
 
@@ -354,9 +350,6 @@ export class UserInteractionInstrumentation extends InstrumentationBase {
 
 					if (event) {
 						parentSpan = plugin._eventsSpanMap.get(event)
-					}
-					if (once) {
-						plugin.removePatchedListener(this, type, listener)
 					}
 					const span = plugin._createSpan(event, parentSpan)
 					if (span) {

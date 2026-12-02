@@ -16,13 +16,13 @@ let useLocalNativeSdk = isTruthy(ProcessInfo.processInfo.environment["LD_USE_LOC
 // Flutter's Swift Package Manager integration exposes this manifest to Xcode
 // through a symlink under `<app>/ios/Flutter/ephemeral/Packages/.packages`, and
 // SwiftPM resolves a relative dependency path against that symlink instead of
-// this directory. Resolve the manifest's real location first so the sibling
-// checkout is found however the package was reached.
+// this directory. Resolve the manifest's real location first so the in-repo
+// Swift SDK is found however the package was reached.
 let localSwiftObservabilityPath = ProcessInfo.processInfo.environment["LD_SWIFT_OBSERVABILITY_PATH"]
     ?? URL(fileURLWithPath: #filePath)
         .resolvingSymlinksInPath()
         .deletingLastPathComponent()
-        .appendingPathComponent("../../../../../../../swift-launchdarkly-observability")
+        .appendingPathComponent("../../../../../@launchdarkly/swift-launchdarkly-observability")
         .standardizedFileURL
         .path
 
@@ -31,7 +31,7 @@ let swiftObservabilityDependency: Package.Dependency = if useLocalNativeSdk {
 } else {
     .package(
         url: "https://github.com/launchdarkly/swift-launchdarkly-observability.git",
-        .upToNextMinor(from: "0.55.0")
+        .upToNextMinor(from: "0.57.0")
     )
 }
 
@@ -55,6 +55,7 @@ let package = Package(
             name: "launchdarkly_flutter_observability",
             dependencies: [
                 .product(name: "FlutterFramework", package: "FlutterFramework"),
+                .product(name: "LaunchDarklyKSCrash", package: "swift-launchdarkly-observability"),
                 .product(name: "LaunchDarklyObservability", package: "swift-launchdarkly-observability"),
                 .product(name: "LaunchDarklySessionReplay", package: "swift-launchdarkly-observability"),
             ]
