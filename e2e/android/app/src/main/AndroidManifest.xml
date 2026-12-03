@@ -39,6 +39,10 @@
             android:exported="false"
             android:theme="@style/Theme.AndroidObservability" />
         <activity
+            android:name=".masking.XMLTweenPushActivity"
+            android:exported="false"
+            android:theme="@style/Theme.AndroidObservability" />
+        <activity
             android:name=".masking.XMLWebActivity"
             android:exported="false" />
         <activity
