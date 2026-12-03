@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.70.2](https://github.com/launchdarkly/observability-sdk/compare/launchdarkly-observability-android-0.70.1...launchdarkly-observability-android-0.70.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **android:** position session replay masks under legacy view tweens ([#910](https://github.com/launchdarkly/observability-sdk/issues/910)) ([a65e726](https://github.com/launchdarkly/observability-sdk/commit/a65e7264fba69534a033d02440b6146f1e8bfcdc))
+* **android:** restore Java overloads for Observability and LDObserve.init, and match the Flutter smoothie flow in the e2e app ([#909](https://github.com/launchdarkly/observability-sdk/issues/909)) ([ecd52f7](https://github.com/launchdarkly/observability-sdk/commit/ecd52f741cc816a4ef6bc6a3d8a5c0eed7116d97))
+
 ## [0.70.1](https://github.com/launchdarkly/observability-sdk/compare/launchdarkly-observability-android-0.70.0...launchdarkly-observability-android-0.70.1) (2026-11-30)
 
 
