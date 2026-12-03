@@ -56,6 +56,7 @@ yarn publish:highlight    # highlight.run + @highlight-run/* packages
 | `swift-launchdarkly-observability` | iOS SDK (Swift Package Manager; CocoaPods trunk frozen at 0.57.2), see below |
 | `mobile-dotnet` | .NET MAUI SDK, wrapping the Android and iOS SDKs |
 | `observability-java` | Java SDK |
+| `launchdarkly-java-client` | Client-side Java SDK (desktop): plugin with session replay, and a demo app |
 
 Flutter lives in `sdk/flutter/packages/observability`.
 
