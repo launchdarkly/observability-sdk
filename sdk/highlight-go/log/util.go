@@ -3,7 +3,6 @@ package hlog
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -53,9 +52,7 @@ func (l *Log) GetMessageMap() map[string]string {
 	result := make(map[string]string)
 	if m, ok := l.Message.(map[string]interface{}); ok {
 		for k, v := range m {
-			for kp, vp := range FormatAttributes(k, v) {
-				result[kp] = vp
-			}
+			FormatAttributesInto(result, k, v)
 		}
 	}
 	return result
@@ -248,61 +245,66 @@ var jsonExpansionAllowlist = map[string]bool{
 	"url.query_params": true,
 }
 
-func formatAttributes(k string, v interface{}, depth uint8) map[string]string {
+// formatAttributes writes the flattened v into dst under prefix+k. Only k is
+// normalized, so each nesting level is normalized independently of its prefix.
+func formatAttributes(dst map[string]string, prefix, k string, v interface{}, depth uint8) {
 	if depth >= MaxLogAttributesDepth {
-		return nil
+		return
 	}
 	if strings.Contains(k, "(") {
 		k = parenKeySyntax.ReplaceAllString(k, "$1.$2")
 	}
 	k = strings.ReplaceAll(k, " ", "_")
-	if vStr, ok := v.(string); ok {
-		if len(vStr) <= LogAttributeValueLengthLimit && jsonExpansionAllowlist[k] && looksLikeJSONObjectOrArray(vStr) {
+	switch val := v.(type) {
+	case string:
+		if len(val) <= LogAttributeValueLengthLimit && jsonExpansionAllowlist[k] && looksLikeJSONObjectOrArray(val) {
 			var parsed interface{}
-			if err := json.Unmarshal([]byte(vStr), &parsed); err == nil {
-				if expanded := formatAttributes(k, parsed, depth+1); len(expanded) > 0 {
-					return expanded
+			if err := json.Unmarshal([]byte(val), &parsed); err == nil {
+				expanded := make(map[string]string)
+				formatAttributes(expanded, prefix, k, parsed, depth+1)
+				if len(expanded) > 0 {
+					for ek, ev := range expanded {
+						dst[ek] = ev
+					}
+					return
 				}
 			}
 		}
-		if len(vStr) > LogAttributeValueLengthLimit {
-			vStr = vStr[:LogAttributeValueLengthLimit] + "..."
+		if len(val) > LogAttributeValueLengthLimit {
+			val = val[:LogAttributeValueLengthLimit] + "..."
 		}
-		return map[string]string{k: vStr}
-	}
-	if vInt, ok := v.(int64); ok {
-		return map[string]string{k: strconv.FormatInt(vInt, 10)}
-	}
-	if vBool, ok := v.(bool); ok {
-		return map[string]string{k: strconv.FormatBool(vBool)}
-	}
-	if vFlt, ok := v.(float64); ok {
-		return map[string]string{k: strconv.FormatFloat(vFlt, 'f', -1, 64)}
-	}
-	if vSlice, ok := v.([]interface{}); ok && len(vSlice) > 0 {
-		m := make(map[string]string)
-		for idx, sliceV := range vSlice {
-			sliceKey := fmt.Sprintf("%s.%d", k, idx)
-			for k2, v2 := range formatAttributes(sliceKey, sliceV, depth+1) {
-				m[k2] = v2
-			}
+		dst[prefix+k] = val
+	case int64:
+		dst[prefix+k] = strconv.FormatInt(val, 10)
+	case bool:
+		dst[prefix+k] = strconv.FormatBool(val)
+	case float64:
+		dst[prefix+k] = strconv.FormatFloat(val, 'f', -1, 64)
+	case []interface{}:
+		for idx, sliceV := range val {
+			formatAttributes(dst, prefix, k+"."+strconv.Itoa(idx), sliceV, depth+1)
 		}
-		return m
-	}
-	if vMap, ok := v.(map[string]interface{}); ok && len(vMap) > 0 {
-		m := make(map[string]string)
-		for mapKey, mapV := range vMap {
-			for k2, v2 := range formatAttributes(mapKey, mapV, depth+1) {
-				m[fmt.Sprintf("%s.%s", k, k2)] = v2
-			}
+	case map[string]interface{}:
+		childPrefix := prefix + k + "."
+		for mapKey, mapV := range val {
+			formatAttributes(dst, childPrefix, mapKey, mapV, depth+1)
 		}
-		return m
 	}
-	return nil
 }
 
+// FormatAttributes flattens v into dot-separated string attributes under k.
 func FormatAttributes(k string, v interface{}) map[string]string {
-	return formatAttributes(k, v, 0)
+	m := make(map[string]string)
+	formatAttributes(m, "", k, v, 0)
+	if len(m) == 0 {
+		return nil
+	}
+	return m
+}
+
+// FormatAttributesInto is FormatAttributes writing into a non-nil dst.
+func FormatAttributesInto(dst map[string]string, k string, v interface{}) {
+	formatAttributes(dst, "", k, v, 0)
 }
 
 func looksLikeJSONObjectOrArray(s string) bool {
