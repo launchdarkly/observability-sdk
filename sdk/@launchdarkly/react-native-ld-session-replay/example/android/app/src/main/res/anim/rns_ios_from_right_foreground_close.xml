@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Overrides react-native-screens' ios_from_right pop: slide out to the right while fading out. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="@integer/push_duration"
+    android:interpolator="@android:interpolator/decelerate_cubic">
+    <translate
+        android:fromXDelta="0%"
+        android:toXDelta="100%" />
+    <alpha
+        android:fromAlpha="1.0"
+        android:toAlpha="0.3" />
+</set>
