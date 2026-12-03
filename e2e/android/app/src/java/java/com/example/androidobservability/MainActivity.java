@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModelProvider;
 
 import com.example.androidobservability.masking.XMLMaskingActivity;
 import com.example.androidobservability.masking.XMLNestedMaskingActivity;
+import com.example.androidobservability.masking.XMLTweenPushActivity;
 import com.example.androidobservability.masking.XMLUserFormActivity;
 import com.example.androidobservability.masking.XMLWebActivity;
 import com.example.androidobservability.smoothie.SmoothieListActivity;
@@ -48,11 +49,12 @@ public class MainActivity extends AppCompatActivity {
         } catch (ClassNotFoundException e) {
             isComposeAvailable = false;
         }
+        String keyLabel = MobileKeyLabel.of(BaseApplication.LAUNCHDARKLY_MOBILE_KEY);
         if (isComposeAvailable) {
-            toolbar.setSubtitle("Compose Detected");
+            toolbar.setSubtitle("Compose Detected · " + keyLabel);
             toolbar.setSubtitleTextColor(Color.parseColor("#FFFFAB40"));
         } else {
-            toolbar.setSubtitle("XML Views (Java)");
+            toolbar.setSubtitle("XML Views (Java) · " + keyLabel);
             toolbar.setSubtitleTextColor(Color.parseColor("#FF4CAF50"));
         }
     }
@@ -60,6 +62,7 @@ public class MainActivity extends AppCompatActivity {
     private void setupMaskingButtons() {
         bindActivityButton(R.id.btn_user_form_xml, XMLUserFormActivity.class);
         bindActivityButton(R.id.btn_smoothies_xml, SmoothieListActivity.class);
+        bindActivityButton(R.id.btn_tween_push_xml, XMLTweenPushActivity.class);
         bindActivityButton(R.id.btn_check_xml, XMLMaskingActivity.class);
         bindActivityButton(R.id.btn_webviews_xml, XMLWebActivity.class);
         bindActivityButton(R.id.btn_nested_masking_xml, XMLNestedMaskingActivity.class);

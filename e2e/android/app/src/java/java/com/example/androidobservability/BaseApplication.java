@@ -92,7 +92,7 @@ public class BaseApplication extends Application {
                         .addMaskView(MaskViewRef.ofClass(ImageView.class))
                         .addMaskXMLViewId("smoothieTitle")
                         .build())
-                .frameRate(1.0)
+                .frameRate(2.0)
                 .build();
     }
 
