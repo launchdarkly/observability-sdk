@@ -206,6 +206,17 @@ public class CaptureTest {
   }
 
   @Test
+  public void screenImageIgnoresBacktracking() {
+    FrameEncoder encoder = new FrameEncoder(0.3f, true, 15, true);
+    BufferedImage screen = image(64, 64, 0xffffff);
+    encoder.encode(screen, 0, "s");
+    encoder.encode(paint(copy(screen), 0, 0, 2, 2, 0x0000ff), 1, "s");
+    ExportFrame back = encoder.encode(copy(screen), 2, "s");
+    assertEquals("unsigned, so there is nothing to go back to: drawn again", 1, back.addImages.size());
+    assertThat(back.removeImages, empty());
+  }
+
+  @Test
   public void overlayTilesWithNoLayersSendsEveryFrameWhole() {
     FrameEncoder encoder = new FrameEncoder(0.3f, false, 0, true);
     BufferedImage screen = image(64, 64, 0xffffff);

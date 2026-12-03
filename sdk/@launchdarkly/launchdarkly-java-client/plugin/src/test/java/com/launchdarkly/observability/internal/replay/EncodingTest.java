@@ -116,6 +116,28 @@ public class EncodingTest {
   }
 
   @Test
+  public void writesTheSmallestLong() {
+    assertEquals("[-9223372036854775808]", new JsonByteWriter().beginArray().value(Long.MIN_VALUE).endArray().toString());
+  }
+
+  @Test
+  public void loneSurrogatesAnywhereBecomeQuestionMarks() {
+    String s = "high\uD800then low\uDC00end";
+    byte[] bytes = new JsonByteWriter().value(s).toByteArray();
+    assertEquals("\"high?then low?end\"", new String(bytes, StandardCharsets.UTF_8));
+    assertTrue(Arrays.equals(("\"" + s + "\"").getBytes(StandardCharsets.UTF_8), bytes));
+  }
+
+  @Test
+  public void aCopyOfAFullBufferStaysAsItWas() {
+    byte[] sixteen = ascii("[1,2,3,4,5,6,7]0");
+    JsonByteWriter w = new JsonByteWriter(16).raw(sixteen);
+    byte[] copy = w.toByteArray();
+    w.raw("1");
+    assertTrue(Arrays.equals(sixteen, copy));
+  }
+
+  @Test
   public void growsPastItsFirstGuessAndGzipsWhatItHolds() throws Exception {
     JsonByteWriter w = new JsonByteWriter(16).beginArray();
     StringBuilder expected = new StringBuilder("[");
