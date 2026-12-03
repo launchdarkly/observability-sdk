@@ -3,7 +3,7 @@
 	"sdk/@launchdarkly/o11y": "1.7.1",
 	"sdk/@launchdarkly/observability": "1.5.2",
 	"sdk/@launchdarkly/observability-next": "0.3.8",
-	"sdk/@launchdarkly/observability-android": "0.70.1",
+	"sdk/@launchdarkly/observability-android": "0.70.2",
 	"sdk/@launchdarkly/observability-java": "0.2.0",
 	"sdk/flutter/packages/observability": "1.0.3",
 	"sdk/@launchdarkly/observability-dotnet": "1.2.1",
