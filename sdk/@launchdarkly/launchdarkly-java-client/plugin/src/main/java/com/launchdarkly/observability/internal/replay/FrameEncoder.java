@@ -7,7 +7,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.HashMap;
@@ -152,12 +151,9 @@ final class FrameEncoder {
     } finally {
       writer.reset();
     }
-    // Encoded straight from the buffer: toByteArray() would copy the whole JPEG first.
-    ByteBuffer encoded = Base64.getEncoder().encode(bytes.contents());
-    byte[] out = encoded.array();
-    return encoded.arrayOffset() == 0 && encoded.remaining() == out.length
-        ? out
-        : Arrays.copyOfRange(out, encoded.arrayOffset(), encoded.arrayOffset() + encoded.remaining());
+    // Encoded straight from the buffer: toByteArray() would copy the whole JPEG first. The basic
+    // encoder returns a new buffer over an array of exactly the encoded length, so its array is it.
+    return Base64.getEncoder().encode(bytes.contents()).array();
   }
 
   /** A ByteArrayOutputStream that lends out what it holds instead of copying it. */
