@@ -54,6 +54,11 @@ data class NativeMaskTarget(
             return null
         }
 
+        if (context.tweens.isActive) {
+            val points = context.tweens.toRoot(view).mapCorners(view.width.toFloat(), view.height.toFloat())
+            return Mask(boundsOf(points), view.id, points)
+        }
+
         val points = points(context)
         val location = IntArray(2)
         view.getLocationInWindow(location)

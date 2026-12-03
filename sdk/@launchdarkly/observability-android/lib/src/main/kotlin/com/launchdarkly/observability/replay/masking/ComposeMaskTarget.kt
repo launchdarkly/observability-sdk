@@ -1,5 +1,6 @@
 package com.launchdarkly.observability.replay.masking
 
+import android.graphics.RectF
 import android.os.Build
 import android.view.View
 import androidx.compose.ui.geometry.Offset
@@ -81,6 +82,13 @@ data class ComposeMaskTarget(
             return null
         }
 
+        if (context.tweens.isActive) {
+            context.tweens.composeCorrection(view)?.let { correction ->
+                val drawn = correction.mapPoints(points(context) ?: rect.corners())
+                return Mask(boundsOf(drawn), view.id, drawn)
+            }
+        }
+
         val points: FloatArray? = points(context)
         return Mask(boundsInWindow.toAndroidRectF(), view.id, points)
     }
@@ -110,6 +118,8 @@ data class ComposeMaskTarget(
 
         return hasSensitiveDescription
     }
+
+    private fun RectF.corners() = floatArrayOf(left, top, right, top, right, bottom, left, bottom)
 
     // return 4 points of polygon under transformations
     private fun points(context: MaskContext): FloatArray? {
