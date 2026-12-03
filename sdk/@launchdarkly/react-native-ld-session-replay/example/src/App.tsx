@@ -13,6 +13,8 @@ import {
   AutoEnvAttributes,
 } from '@launchdarkly/react-native-client-sdk';
 import { useEffect, useState } from 'react';
+import { DarkTheme, NavigationContainer } from '@react-navigation/native';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import {
   createSessionReplayPlugin,
   startSessionReplay,
@@ -34,6 +36,10 @@ import DialogsScreen from './DialogsScreen';
 import MaskingScreen from './MaskingScreen';
 import TracingScreen from './TracingScreen';
 import ApiScreen from './ApiScreen';
+import CreditCardScreen from './CreditCardScreen';
+import type { RootStackParamList } from './navigation';
+
+const Stack = createNativeStackNavigator<RootStackParamList>();
 
 // Pick the LaunchDarkly instance once for the client-side URLs (they must stay
 // paired with the mobile key, or identify fails with a 401). The observability
@@ -100,6 +106,12 @@ const observability = new Observability({
 // against your chosen environment.
 const MOBILE_KEY =
   LAUNCHDARKLY_MOBILE_KEY ?? 'YOUR_LAUNCHDARKLY_MOBILE_KEY_HERE';
+
+// Shown on the launch screen so it's clear which key the build uses, without
+// revealing all of it.
+const KEY_LABEL = MOBILE_KEY.startsWith('mob-')
+  ? `Key: mob-${MOBILE_KEY.slice(4, 12)}…`
+  : 'Key: not set';
 
 console.log(
   `[env] LaunchDarkly env = ${LD_ENV}, mobile key prefix = ${MOBILE_KEY.slice(
@@ -188,6 +200,27 @@ const ARCH_LABEL = `${
 type Tab = 'masking' | 'dialogs' | 'api' | 'tracing';
 
 export default function App() {
+  return (
+    <LDProvider client={client}>
+      <NavigationContainer theme={DarkTheme}>
+        <Stack.Navigator>
+          <Stack.Screen
+            name="Home"
+            component={HomeScreen}
+            options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="CreditCard"
+            component={CreditCardScreen}
+            options={{ title: 'Credit Card', animation: 'ios_from_right' }}
+          />
+        </Stack.Navigator>
+      </NavigationContainer>
+    </LDProvider>
+  );
+}
+
+function HomeScreen() {
   const [tab, setTab] = useState<Tab>('masking');
   const [testFlag, setTestFlag] = useState<boolean>();
 
@@ -202,75 +235,76 @@ export default function App() {
   }, []);
 
   return (
-    <LDProvider client={client}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: '#000' }}>
-        <View
+    <SafeAreaView style={{ flex: 1, backgroundColor: '#000' }}>
+      <View
+        testID="safe"
+        style={[
+          styles.archBanner,
+          IS_NEW_ARCH ? styles.archBannerNew : styles.archBannerLegacy,
+        ]}
+      >
+        <Text testID="safe" style={styles.archBannerText}>
+          {ARCH_LABEL}
+        </Text>
+        <Text testID="safe" style={styles.archBannerKey}>
+          {KEY_LABEL}
+        </Text>
+      </View>
+      <View style={styles.actionBar}>
+        <Text testID="safe" style={styles.actionLabel}>
+          JS load: {JS_LOAD_ID} · {TEST_FLAG_KEY}:{' '}
+          {testFlag === undefined ? '…' : String(testFlag)}
+        </Text>
+        <TouchableOpacity
           testID="safe"
-          style={[
-            styles.archBanner,
-            IS_NEW_ARCH ? styles.archBannerNew : styles.archBannerLegacy,
-          ]}
+          style={styles.actionButton}
+          onPress={() => {
+            beginSessionReplay().catch((e: unknown) =>
+              console.warn('[deferred-start] failed to start', e)
+            );
+          }}
         >
-          <Text testID="safe" style={styles.archBannerText}>
-            {ARCH_LABEL}
+          <Text testID="safe" style={styles.actionButtonText}>
+            Start replay
           </Text>
-        </View>
-        <View style={styles.actionBar}>
-          <Text testID="safe" style={styles.actionLabel}>
-            JS load: {JS_LOAD_ID} · {TEST_FLAG_KEY}:{' '}
-            {testFlag === undefined ? '…' : String(testFlag)}
+        </TouchableOpacity>
+        <TouchableOpacity
+          testID="safe"
+          style={styles.actionButton}
+          onPress={softReload}
+        >
+          <Text testID="safe" style={styles.actionButtonText}>
+            Soft reload
           </Text>
-          <TouchableOpacity
-            testID="safe"
-            style={styles.actionButton}
-            onPress={() => {
-              beginSessionReplay().catch((e: unknown) =>
-                console.warn('[deferred-start] failed to start', e)
-              );
-            }}
-          >
-            <Text testID="safe" style={styles.actionButtonText}>
-              Start replay
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            testID="safe"
-            style={styles.actionButton}
-            onPress={softReload}
-          >
-            <Text testID="safe" style={styles.actionButtonText}>
-              Soft reload
-            </Text>
-          </TouchableOpacity>
-        </View>
-        <View style={styles.tabBar}>
-          <TabButton
-            label="Masking"
-            active={tab === 'masking'}
-            onPress={() => setTab('masking')}
-          />
-          <TabButton
-            label="Dialogs"
-            active={tab === 'dialogs'}
-            onPress={() => setTab('dialogs')}
-          />
-          <TabButton
-            label="API"
-            active={tab === 'api'}
-            onPress={() => setTab('api')}
-          />
-          <TabButton
-            label="Tracing"
-            active={tab === 'tracing'}
-            onPress={() => setTab('tracing')}
-          />
-        </View>
-        {tab === 'masking' && <MaskingScreen />}
-        {tab === 'dialogs' && <DialogsScreen />}
-        {tab === 'api' && <ApiScreen />}
-        {tab === 'tracing' && <TracingScreen />}
-      </SafeAreaView>
-    </LDProvider>
+        </TouchableOpacity>
+      </View>
+      <View style={styles.tabBar}>
+        <TabButton
+          label="Masking"
+          active={tab === 'masking'}
+          onPress={() => setTab('masking')}
+        />
+        <TabButton
+          label="Dialogs"
+          active={tab === 'dialogs'}
+          onPress={() => setTab('dialogs')}
+        />
+        <TabButton
+          label="API"
+          active={tab === 'api'}
+          onPress={() => setTab('api')}
+        />
+        <TabButton
+          label="Tracing"
+          active={tab === 'tracing'}
+          onPress={() => setTab('tracing')}
+        />
+      </View>
+      {tab === 'masking' && <MaskingScreen />}
+      {tab === 'dialogs' && <DialogsScreen />}
+      {tab === 'api' && <ApiScreen />}
+      {tab === 'tracing' && <TracingScreen />}
+    </SafeAreaView>
   );
 }
 
@@ -314,6 +348,11 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 13,
     fontWeight: '700',
+  },
+  archBannerKey: {
+    color: '#fff',
+    fontSize: 11,
+    fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }),
   },
   actionBar: {
     flexDirection: 'row',

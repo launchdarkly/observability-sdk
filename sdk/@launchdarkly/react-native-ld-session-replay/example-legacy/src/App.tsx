@@ -87,6 +87,12 @@ const observability = new Observability({
 const MOBILE_KEY =
   LAUNCHDARKLY_MOBILE_KEY ?? 'YOUR_LAUNCHDARKLY_MOBILE_KEY_HERE';
 
+// Shown on the launch screen so it's clear which key the build uses, without
+// revealing all of it.
+const KEY_LABEL = MOBILE_KEY.startsWith('mob-')
+  ? `Key: mob-${MOBILE_KEY.slice(4, 12)}…`
+  : 'Key: not set';
+
 console.log(
   `[env] LaunchDarkly env = ${LD_ENV}, mobile key prefix = ${MOBILE_KEY.slice(
     0,
@@ -194,6 +200,9 @@ export default function App() {
           <Text testID="safe" style={styles.archBannerText}>
             {ARCH_LABEL}
           </Text>
+          <Text testID="safe" style={styles.archBannerKey}>
+            {KEY_LABEL}
+          </Text>
         </View>
         <Text testID="safe" style={styles.status}>
           {status}
@@ -282,6 +291,11 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 13,
     fontWeight: '700',
+  },
+  archBannerKey: {
+    color: '#fff',
+    fontSize: 11,
+    fontFamily: Platform.select({ios: 'Menlo', default: 'monospace'}),
   },
   status: {
     color: '#9c9',
