@@ -16,6 +16,7 @@ on:
 
 permissions:
     contents: read
+    id-token: write # gets a token for java-client-sdk's repository from the labs OctoSTS
 
 concurrency: ${{ github.workflow }}-${{ github.ref }}
 jobs:
@@ -43,6 +44,27 @@ jobs:
                       ${{ matrix.java }}
                       17
                   cache: 'gradle'
+
+            # The SDK is not on Maven Central yet, and its repository is internal, which the default
+            # token cannot read. The labs OctoSTS issues a read-only token for it, under the trust
+            # policy .github/launchdarkly/observability-sdk.sts.yaml in java-client-sdk.
+            - uses: launchdarkly/octosts-action@1ba849f9a0f1f62f1ea0d0e9dce19a5d4a06525c # v1.5.0
+              id: sdk-token
+              with:
+                  domain: octosts-labs.shd.ldinfra.net
+                  scope: launchdarkly-labs/java-client-sdk
+                  identity: observability-sdk
+
+            - uses: actions/checkout@v4
+              with:
+                  repository: launchdarkly-labs/java-client-sdk
+                  ref: main
+                  token: ${{ steps.sdk-token.outputs.token }}
+                  path: java-client-sdk
+
+            - name: Install the SDK into Maven local
+              working-directory: ./java-client-sdk
+              run: ./gradlew :launchdarkly-java-client-sdk:publishToMavenLocal --no-daemon --console=plain
 
             # check runs the unit, Compose and SWT tests, the coverage gate,
             # and the guards on what is published: the plugin's POM depends
@@ -89,6 +111,29 @@ jobs:
                       17
                       21
                   cache: 'gradle'
+
+            # The SDK is not on Maven Central yet, and its repository is internal, which the default
+            # token cannot read. The labs OctoSTS issues a read-only token for it, under the trust
+            # policy .github/launchdarkly/observability-sdk.sts.yaml in java-client-sdk.
+            - uses: launchdarkly/octosts-action@1ba849f9a0f1f62f1ea0d0e9dce19a5d4a06525c # v1.5.0
+              id: sdk-token
+              with:
+                  domain: octosts-labs.shd.ldinfra.net
+                  scope: launchdarkly-labs/java-client-sdk
+                  identity: observability-sdk
+
+            - uses: actions/checkout@v4
+              with:
+                  repository: launchdarkly-labs/java-client-sdk
+                  ref: main
+                  token: ${{ steps.sdk-token.outputs.token }}
+                  path: java-client-sdk
+
+            - name: Install the SDK into Maven local
+              working-directory: ./java-client-sdk
+              env:
+                  JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
+              run: ./gradlew :launchdarkly-java-client-sdk:publishToMavenLocal --no-daemon --console=plain
 
             - name: Build
               run: ./gradlew build --no-daemon --console=plain
