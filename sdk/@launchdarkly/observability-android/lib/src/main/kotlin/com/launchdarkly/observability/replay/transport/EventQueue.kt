@@ -1,8 +1,16 @@
 package com.launchdarkly.observability.replay.transport
 
+import com.launchdarkly.observability.persistence.EventStore
+
+/**
+ * @param store keeps a copy of admitted items on disk until they are removed, for a later launch to deliver what this
+ *   one could not. Store calls are made under the queue's lock, so that the store sees an item staged before it sees
+ *   it released.
+ */
 internal class EventQueue(
     private val totalCostLimit: Int = DEFAULT_TOTAL_COST_LIMIT,
     private val exporterCostLimit: Int = DEFAULT_EXPORTER_COST_LIMIT,
+    private val store: EventStore? = null,
 ) {
     data class EarliestItemsResult(
         val exporterClass: Class<out EventExporting>,
@@ -18,6 +26,7 @@ internal class EventQueue(
     private val storage = mutableMapOf<Class<out EventExporting>, ArrayDeque<EventQueueItem>>()
     private val currentExporterCosts = mutableMapOf<Class<out EventExporting>, ExporterState>()
     private var currentCost = 0
+    private var lastStoreId = 0L
 
     fun isFull(): Boolean = synchronized(lock) {
         currentCost >= totalCostLimit
@@ -32,6 +41,17 @@ internal class EventQueue(
     fun send(payloads: List<EventQueueItemPayload>) {
         synchronized(lock) {
             payloads.forEach { sendLocked(EventQueueItem(it)) }
+        }
+    }
+
+    /**
+     * Puts back what earlier launches left undelivered, behind what is already queued: the items at the front may be
+     * in flight, and are removed by count once delivered. What no longer fits is dropped.
+     */
+    fun restore(items: List<EventQueueItem>) {
+        synchronized(lock) {
+            val dropped = items.filterNot { admitLocked(it) }.map { it.storeId }
+            store?.release(dropped)
         }
     }
 
@@ -95,9 +115,13 @@ internal class EventQueue(
 
             val removeCount = minOf(count, items.size)
             var removedCost = 0
+            val removedStoreIds = ArrayList<Long>()
             repeat(removeCount) {
-                removedCost += items.removeFirst().cost
+                val item = items.removeFirst()
+                removedCost += item.cost
+                if (item.storeId != 0L) removedStoreIds.add(item.storeId)
             }
+            store?.release(removedStoreIds)
 
             currentCost = (currentCost - removedCost).coerceAtLeast(0)
             val state = currentExporterCosts.getOrPut(exporterClass) { ExporterState() }
@@ -118,14 +142,27 @@ internal class EventQueue(
      * @param item The event item to add to the queue.
      */
     private fun sendLocked(item: EventQueueItem) {
-        if (currentCost != 0 && currentCost + item.cost > totalCostLimit) return
+        if (store == null || !store.handles(item.payload)) {
+            admitLocked(item)
+            return
+        }
+        item.storeId = ++lastStoreId
+        if (admitLocked(item)) {
+            store.stage(item.storeId, item.payload)
+        }
+    }
+
+    /** @return whether the item fit. Must be called within a `synchronized(lock)` block. */
+    private fun admitLocked(item: EventQueueItem): Boolean {
+        if (currentCost != 0 && currentCost + item.cost > totalCostLimit) return false
 
         val state = currentExporterCosts.getOrPut(item.exporterClass) { ExporterState() }
-        if (state.cost != 0 && state.cost + item.cost > exporterCostLimit) return
+        if (state.cost != 0 && state.cost + item.cost > exporterCostLimit) return false
 
         storage.getOrPut(item.exporterClass) { ArrayDeque() }.addLast(item)
         currentCost += item.cost
         state.cost += item.cost
+        return true
     }
 
     private fun takeFirstItems(
