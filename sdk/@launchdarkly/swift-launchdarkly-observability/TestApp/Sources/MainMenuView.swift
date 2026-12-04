@@ -30,6 +30,7 @@ struct MainMenuView: View {
     @State private var isNumberPadPresented = false
     @State private var numberPadOpacity: Double = 1
     @State private var isSessionReplayEnabled: Bool = true
+    @AppStorage(TestAppSettings.eventPersistenceKey) private var isEventPersistenceEnabled = true
     @State private var selectedScenario: CrashScenario = .throwingError
 
     @ViewBuilder
@@ -63,6 +64,7 @@ struct MainMenuView: View {
             List {
                 sessionReplaySection
                 observabilitySection
+                EventStorageSection()
             }
             .environment(\.defaultMinListRowHeight, 0)
             #if !os(tvOS)
@@ -195,6 +197,17 @@ struct MainMenuView: View {
 
     private var observabilitySection: some View {
         Section("Observability") {
+            Toggle(isOn: $isEventPersistenceEnabled) {
+                VStack(alignment: .leading) {
+                    Text("Persistence")
+                        .fontWeight(.bold)
+                    Text("Takes effect at next launch")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityIdentifier("observability.persistence_toggle")
+
             Text("Identify")
                 .fontWeight(.bold)
 
@@ -381,6 +394,14 @@ struct MainMenuView: View {
                 .buttonStyle(.borderedProminent)
                 .ldClick("traces.nested_spans")
             }
+            Button("Fill 3 segments") { viewModel.fillSegments() }
+                .buttonStyle(.borderedProminent)
+                .tint(.orange)
+                .accessibilityIdentifier("traces.fill_segments_button")
+            Text("\(MainMenuViewModel.fillSegmentsSpans) spans × "
+                 + "\(MainMenuViewModel.fillSegmentsPaddingCharacters / 1024) KiB: 512 KiB segments, kept on disk if undelivered for a second")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -440,6 +461,55 @@ private struct MaskingGridRow: View {
                 .frame(maxWidth: .infinity)
                 .buttonStyle(.borderedProminent)
         }
+    }
+}
+
+private struct EventStorageSection: View {
+    @StateObject private var inspector = EventStorageInspector()
+
+    var body: some View {
+        Section {
+            Text(inspector.summary)
+                .font(.callout)
+                .accessibilityIdentifier("storage_summary")
+            ForEach(inspector.entries) { entry in
+                HStack(spacing: 6) {
+                    Image(systemName: entry.isSegment ? (entry.isEmpty ? "tray" : "shippingbox") : "doc")
+                        .foregroundStyle(entry.isSegment && !entry.isEmpty ? Color.accentColor : .secondary)
+                    Text(entry.name)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 4)
+                    Text(describe(entry))
+                        .foregroundStyle(.secondary)
+                }
+                .font(.caption.monospaced())
+            }
+        } header: {
+            Text("Event storage")
+        } footer: {
+            #if os(tvOS)
+            Text(inspector.directory.path)
+            #else
+            Text(inspector.directory.path)
+                .textSelection(.enabled)
+            #endif
+        }
+        .onAppear { inspector.startWatching() }
+        .onDisappear { inspector.stopWatching() }
+    }
+
+    private func describe(_ entry: EventStorageInspector.Entry) -> String {
+        var parts: [String] = []
+        if entry.isEmpty {
+            parts.append("empty")
+        } else {
+            parts.append(ByteCountFormatter.string(fromByteCount: Int64(entry.bytes), countStyle: .file))
+        }
+        if let modified = entry.modified ?? entry.opened {
+            parts.append(modified.formatted(date: .omitted, time: .shortened))
+        }
+        return parts.joined(separator: " · ")
     }
 }
 

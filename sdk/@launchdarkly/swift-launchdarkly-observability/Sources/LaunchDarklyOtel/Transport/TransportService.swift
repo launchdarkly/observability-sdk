@@ -13,6 +13,7 @@ public protocol TransportServicing {
 
 final class TransportService: TransportServicing {
     public let eventQueue: EventQueue
+    private let eventStore: EventStore?
     private let sessionManager: SessionManaging
     private var isRunning: Bool = false
     public var batchWorker: BatchWorker
@@ -20,19 +21,30 @@ final class TransportService: TransportServicing {
     private var cancellables = Set<AnyCancellable>()
     
     init(eventQueue: EventQueue,
+         eventStore: EventStore? = nil,
          batchWorker: BatchWorker,
          sessionManager: SessionManaging,
          appLifecycleManager: AppLifecycleManaging) {
         self.eventQueue = eventQueue
+        self.eventStore = eventStore
         self.batchWorker = batchWorker
         self.sessionManager = sessionManager
         self.appLifecycleManager = appLifecycleManager
         
-        
+        // Received where the notification is posted, so that the store's write at termination lands before the
+        // process ends.
         appLifecycleManager
             .publisher()
-            .receive(on: DispatchQueue.global(qos: .background))
             .sink { [weak self] event in
+                guard let self else { return }
+                switch event {
+                case .willTerminate:
+                    eventStore?.commitAndWait()
+                case .willResignActive, .didEnterBackground:
+                    eventStore?.commit()
+                default:
+                    break
+                }
                 if event == .willResignActive || event == .willTerminate {
                     Task { [weak self] in
                         await self?.batchWorker.flush()
