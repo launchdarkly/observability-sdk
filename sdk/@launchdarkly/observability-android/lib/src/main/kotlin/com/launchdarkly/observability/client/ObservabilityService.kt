@@ -30,6 +30,7 @@ import com.launchdarkly.observability.plugin.ObservabilityHookExporter
 import com.launchdarkly.observability.plugin.TrackEmitting
 import com.launchdarkly.observability.replay.transport.BatchWorker
 import com.launchdarkly.observability.replay.transport.EventQueue
+import com.launchdarkly.observability.persistence.EventStore
 import com.launchdarkly.observability.sampling.CustomSampler
 import com.launchdarkly.observability.sampling.SamplingConfig
 import com.launchdarkly.observability.sampling.SamplingLogProcessor
@@ -129,7 +130,16 @@ class ObservabilityService(
     private val samplingApiService = SamplingApiService(graphqlClient)
     private val telemetryInspector: TelemetryInspector? = observabilityOptions.telemetryInspector
     private val otlpConfiguration = OtlpConfiguration(headers = observabilityOptions.customHeaders)
-    private val eventQueue = EventQueue()
+    private val eventStore: EventStore? = observabilityOptions.persistence
+        .takeIf { observabilityOptions.enabled && it.enabled }
+        ?.let {
+            EventStore(
+                directory = EventStore.defaultDirectory(application.noBackupFilesDir),
+                maxBytes = it.maxBytes,
+                logger = logger,
+            )
+        }
+    private val eventQueue = EventQueue(store = eventStore)
     private val batchWorker = BatchWorker(eventQueue = eventQueue, logger = logger)
     private var metricsReader: PeriodicMetricReader? = null
     private val gaugeCache = ConcurrentHashMap<String, DoubleGauge>()
@@ -361,6 +371,9 @@ class ObservabilityService(
         if (observabilityOptions.enabled) {
             batchWorker.start()
         }
+        eventStore?.let { store ->
+            scope.launch { eventQueue.restore(store.recover()) }
+        }
     }
 
     /**
@@ -499,7 +512,7 @@ class ObservabilityService(
         if (!observabilityOptions.enabled) return sdkLoggerProviderBuilder
 
         val delegates = buildList<LogRecordProcessor> {
-            add(EventLogRecordProcessor(eventQueue = eventQueue, batchWorker = batchWorker))
+            add(EventLogRecordProcessor(eventQueue = eventQueue, batchWorker = batchWorker, eventStore = eventStore))
             if (observabilityOptions.debug) {
                 add(SimpleLogRecordProcessor.create(DebugLogExporter(logger)))
             }
@@ -880,7 +893,11 @@ class ObservabilityService(
         // Drive the session manager's background-inactivity timeout from the same lifecycle source.
         when (signal.kind) {
             AppLifecycleSignal.Kind.FOREGROUND -> ldSessionManager.onApplicationForegrounded()
-            AppLifecycleSignal.Kind.BACKGROUND -> ldSessionManager.onApplicationBackgrounded()
+            AppLifecycleSignal.Kind.BACKGROUND -> {
+                ldSessionManager.onApplicationBackgrounded()
+                // A backgrounded process may be killed without another callback.
+                eventStore?.commit()
+            }
         }
 
         // Broadcast so Session Replay can emit a breadcrumb independent of the span flags below.
