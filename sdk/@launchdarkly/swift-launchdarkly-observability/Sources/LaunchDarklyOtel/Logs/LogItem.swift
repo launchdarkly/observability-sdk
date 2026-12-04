@@ -21,3 +21,15 @@ public struct LogItem: EventQueueItemPayload {
         log.timestamp.timeIntervalSince1970
     }
 }
+
+extension LogItem: PersistableEventPayload {
+    static let persistedKind: UInt16 = 1
+
+    func persistedData() throws -> Data {
+        try PersistedCoding.encode(log)
+    }
+
+    init(persistedData: Data) throws {
+        self.init(log: try PersistedCoding.decode(ReadableLogRecord.self, from: persistedData))
+    }
+}

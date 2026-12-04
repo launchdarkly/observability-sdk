@@ -8,6 +8,8 @@ public struct EventQueueItem {
     public var payload: EventQueueItemPayload
     public var cost: Int
     public var exporterTypeId: ObjectIdentifier
+    /// Names the item to the event store; zero where the store does not hold it.
+    var storeId: UInt64 = 0
     
     public init(payload: EventQueueItemPayload) {
         let type = payload.exporterClass
@@ -64,10 +66,17 @@ public actor EventQueue: EventQueuing {
     private var currentSize = 0    
     private var currentSizes = [ObjectIdentifier: EventExporterState]()
     private let subject = PassthroughSubject<EventNotifyStatus, Never>()
+    private let store: EventStore?
+    private var lastStoreId: UInt64 = 0
     
     public init(limitSize: Int = 5_000_000 /* 5 mb */, exporterLimitSize: Int = 2_500_000) {
+        self.init(limitSize: limitSize, exporterLimitSize: exporterLimitSize, store: nil)
+    }
+
+    init(limitSize: Int = 5_000_000, exporterLimitSize: Int = 2_500_000, store: EventStore?) {
         self.limitSize = limitSize
         self.exporterLimitSize = exporterLimitSize
+        self.store = store
     }
     
     public func isFull() -> Bool {
@@ -99,6 +108,33 @@ public actor EventQueue: EventQueuing {
     }
     
     private func send(_ item: EventQueueItem) -> SendResult {
+        guard let store, let payload = item.payload as? PersistableEventPayload
+        else { return admit(item) }
+
+        var item = item
+        lastStoreId += 1
+        item.storeId = lastStoreId
+        let result = admit(item)
+        if case .success = result {
+            store.stage(id: item.storeId, payload: payload)
+        }
+        return result
+    }
+
+    /// Puts back what earlier launches left undelivered, behind what is already queued: the items at the front may be
+    /// in flight, and are removed by count once delivered. What no longer fits is dropped.
+    func restore(_ items: [EventQueueItem]) {
+        var dropped = [UInt64]()
+        for item in items {
+            if case .success = admit(item) {
+                continue
+            }
+            dropped.append(item.storeId)
+        }
+        store?.release(dropped)
+    }
+
+    private func admit(_ item: EventQueueItem) -> SendResult {
         guard currentSize == 0 || currentSize + item.cost <= limitSize else {
             var exporterState = currentSizes[item.exporterTypeId, default: EventExporterState()]
             notifyOverflowIfNeeded(typeId: item.exporterTypeId, exporterState)
@@ -170,9 +206,14 @@ public actor EventQueue: EventQueuing {
         
         let removeCount = min(count, items.count)
         var removedCost = 0
+        var removedStoreIds = [UInt64]()
         for i in 0..<removeCount {
             removedCost += items[i].cost
+            if items[i].storeId != 0 {
+                removedStoreIds.append(items[i].storeId)
+            }
         }
+        store?.release(removedStoreIds)
         currentSize -= removedCost
         var exporterState = currentSizes[id, default: EventExporterState()]
         exporterState.size -= removedCost

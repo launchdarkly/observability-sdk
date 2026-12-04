@@ -144,6 +144,27 @@ public struct ObservabilityOptions {
             self.source = source
         }
     }
+    /// Whether logs, traces and metrics not yet delivered are kept on disk, so that a later launch delivers them
+    /// after the app is terminated, crashes, or runs out of network.
+    public struct Persistence {
+        public static var enabled: Self {
+            .init()
+        }
+
+        public static var disabled: Self {
+            .init(isEnabled: false)
+        }
+
+        public let isEnabled: Bool
+        /// The most the stored events may take on disk, in bytes. Events past it are still delivered, from memory
+        /// only. Zero or less means the default, 5 MB.
+        public let maxBytes: Int
+
+        public init(isEnabled: Bool = true, maxBytes: Int = 5_000_000) {
+            self.isEnabled = isEnabled
+            self.maxBytes = maxBytes
+        }
+    }
     public enum FeatureFlag {
         case enabled
         case disabled
@@ -284,6 +305,7 @@ public struct ObservabilityOptions {
     public var crashReporting: CrashReporting
     public var instrumentation: Instrumentation
     public var analytics: Analytics
+    public var persistence: Persistence
     
     /// Creates a configuration for the Observability plugin.
     ///
@@ -331,6 +353,8 @@ public struct ObservabilityOptions {
     ///     Automatic screen detection (`screens`), which is enabled.
     ///   - analytics: Toggles for analytics telemetry (taps, track events).
     ///     Defaults to taps enabled and track events enabled.
+    ///   - persistence: Whether logs, traces and metrics not yet delivered are kept on disk for a
+    ///     later launch to deliver. Defaults to ``Persistence/enabled``, up to 5 MB.
     public init(
         isEnabled: Bool = true,
         serviceName: String = "observability-swift",
@@ -350,7 +374,8 @@ public struct ObservabilityOptions {
         log: OSLog = OSLog(subsystem: "com.launchdarkly", category: "LaunchDarklyObservabilityPlugin"),
         crashReporting: CrashReporting = .disabled,
         instrumentation: Instrumentation = .init(),
-        analytics: Analytics = .init()
+        analytics: Analytics = .init(),
+        persistence: Persistence = .enabled
     ) {
         self.serviceName = serviceName
         self.serviceVersion = serviceVersion
@@ -370,6 +395,7 @@ public struct ObservabilityOptions {
         self.crashReporting = crashReporting
         self.instrumentation = instrumentation
         self.analytics = analytics
+        self.persistence = persistence
         self.isEnabled = isEnabled
     }
 }

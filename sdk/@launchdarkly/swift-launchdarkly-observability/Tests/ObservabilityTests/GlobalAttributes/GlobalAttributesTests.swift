@@ -49,7 +49,8 @@ struct GlobalAttributesTests {
         LDObserve().setAttributes([key: .string("early")])
 
         let service = try ObservabilityService(
-            options: ObservabilityOptions(otlpEndpoint: "http://127.0.0.1:1", backendUrl: "http://127.0.0.1:1"),
+            // Without persistence, so that spans an earlier test run stored are not restored alongside this one.
+            options: ObservabilityOptions(otlpEndpoint: "http://127.0.0.1:1", backendUrl: "http://127.0.0.1:1", persistence: .disabled),
             mobileKey: "test-key",
             sessionAttributes: [:]
         )
