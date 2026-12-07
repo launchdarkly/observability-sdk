@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.2](https://github.com/launchdarkly/observability-sdk/compare/observability-react-native-0.21.1...observability-react-native-0.21.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **react-native:** fix mask drift during tween pushes. bump Android SDK to 0.70.2, support Metro 0.83+ ([#913](https://github.com/launchdarkly/observability-sdk/issues/913)) ([a9dbd3f](https://github.com/launchdarkly/observability-sdk/commit/a9dbd3f7dcbf04aaaf68501ad0bf4b5446bb0a82))
+
 ## [0.21.1](https://github.com/launchdarkly/observability-sdk/compare/observability-react-native-0.21.0...observability-react-native-0.21.1) (2026-11-17)
 
 

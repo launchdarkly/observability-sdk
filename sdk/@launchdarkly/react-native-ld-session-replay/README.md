@@ -5,7 +5,13 @@ session replay for react native
 ## Installation
 
 ```sh
-npm install session-replay-react-native
+npm install @launchdarkly/observability-react-native @launchdarkly/session-replay-react-native
+```
+
+With Yarn:
+
+```sh
+yarn add @launchdarkly/observability-react-native @launchdarkly/session-replay-react-native
 ```
 
 ## Supported React Native versions
@@ -28,7 +34,7 @@ import {
   ReactNativeLDClient,
   AutoEnvAttributes,
 } from '@launchdarkly/react-native-client-sdk';
-import { createSessionReplayPlugin } from 'session-replay-react-native';
+import { createSessionReplayPlugin } from '@launchdarkly/session-replay-react-native';
 
 const plugin = createSessionReplayPlugin({
   isEnabled: true,
@@ -52,7 +58,7 @@ import {
   configureSessionReplay,
   startSessionReplay,
   stopSessionReplay,
-} from 'session-replay-react-native';
+} from '@launchdarkly/session-replay-react-native';
 
 await configureSessionReplay('YOUR_LAUNCHDARKLY_MOBILE_KEY', {
   isEnabled: true,

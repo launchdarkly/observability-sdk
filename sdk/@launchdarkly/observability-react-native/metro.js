@@ -92,18 +92,41 @@ function resolveMetroExport(mod, namedKey) {
 	)
 }
 
+// requireMetroInternal loads a module from Metro's `src` tree. Metro 0.83+
+// restricts its package `exports` to `metro/private/*` (an alias of `src/*`), so
+// `metro/src/*` no longer resolves there; older versions have no exports map and
+// only `metro/src/*` does. The project is searched first so the internals come
+// from the Metro running the build, not from a copy installed next to this plugin.
+function requireMetroInternal(
+	subpath,
+	searchPaths = [process.cwd(), __dirname],
+) {
+	let lastError
+	for (const request of [
+		`metro/private/${subpath}`,
+		`metro/src/${subpath}`,
+	]) {
+		try {
+			return require(require.resolve(request, { paths: searchPaths }))
+		} catch (err) {
+			lastError = err
+		}
+	}
+	throw lastError
+}
+
 // defaultSerialize reproduces Metro's built-in bundle+map output for the case
 // where the project has no existing customSerializer. Uses Metro internals the
 // same way other RN symbols-id tools do; guarded by the caller's try/catch.
 function defaultSerialize(entryPoint, preModules, graph, options) {
 	const baseJSBundle = resolveMetroExport(
-		require('metro/src/DeltaBundler/Serializers/baseJSBundle'),
+		requireMetroInternal('DeltaBundler/Serializers/baseJSBundle'),
 	)
 	const bundleToString = resolveMetroExport(
-		require('metro/src/lib/bundleToString'),
+		requireMetroInternal('lib/bundleToString'),
 	)
 	const sourceMapString = resolveMetroExport(
-		require('metro/src/DeltaBundler/Serializers/sourceMapString'),
+		requireMetroInternal('DeltaBundler/Serializers/sourceMapString'),
 		'sourceMapString',
 	)
 
@@ -234,6 +257,7 @@ function withLaunchDarklySymbolsId(config) {
 module.exports = {
 	withLaunchDarklySymbolsId,
 	computeHtlhash,
+	requireMetroInternal,
 	SYMBOLS_ID_PLACEHOLDER,
 	SYMBOLS_ID_GLOBAL,
 }

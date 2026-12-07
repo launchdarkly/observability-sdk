@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>mobileKey</key>
+	<string>$(mobileKey)</string>
+	<key>otlpEndpoint</key>
+	<string>$(otlpEndpoint)</string>
+	<key>backendUrl</key>
+	<string>$(backendUrl)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Used to present the system camera UI to reproduce the CameraUI.ModeLoupeLayer Session Replay crash.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Used by the system camera UI when capturing video.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Used by the system camera UI to save or pick captured media.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+</dict>
+</plist>

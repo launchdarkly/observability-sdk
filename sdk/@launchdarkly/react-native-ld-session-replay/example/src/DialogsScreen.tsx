@@ -14,6 +14,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import type { RootStackNavigation } from './navigation';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -93,6 +95,7 @@ function SheetContent({
 // ---------------------------------------------------------------------------
 
 export default function DialogsScreen() {
+  const navigation = useNavigation<RootStackNavigation>();
   const [delayText, setDelayText] = useState('0');
 
   // -- Slide-up sheet (in the normal view tree) --
@@ -316,6 +319,15 @@ export default function DialogsScreen() {
   };
 
   // ---------------------------------------------------------------------------
+  // Navigation
+  // ---------------------------------------------------------------------------
+
+  const onCreditCardViewer = async () => {
+    await waitForDelay();
+    navigation.navigate('CreditCard');
+  };
+
+  // ---------------------------------------------------------------------------
   // Tooltip
   // ---------------------------------------------------------------------------
 
@@ -384,6 +396,12 @@ export default function DialogsScreen() {
           <Btn label="Centered Popup Card" onPress={showPopupCard} />
           <Btn label="Modal Overlay Sheet" onPress={onModalSheet} />
           <Btn label="Modal + Slide-up Sheet" onPress={onModalSlideSheet} />
+        </View>
+
+        {/* Navigation */}
+        <SectionHeader title="Navigation" topSpacing />
+        <View style={styles.col}>
+          <Btn label="Credit Card Viewer (push)" onPress={onCreditCardViewer} />
         </View>
 
         {/* Tooltip */}

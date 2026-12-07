@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Overrides react-native-screens' ios_from_right push: slide in from the right while fading in. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="@integer/push_duration"
+    android:interpolator="@android:interpolator/decelerate_cubic">
+    <translate
+        android:fromXDelta="100%"
+        android:toXDelta="0%" />
+    <alpha
+        android:fromAlpha="0.3"
+        android:toAlpha="1.0" />
+</set>

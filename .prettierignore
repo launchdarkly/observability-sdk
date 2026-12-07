@@ -26,4 +26,5 @@ sdk/highlight-php
 sdk/@launchdarkly/observability-dotnet
 sdk/flutter
 sdk/@launchdarkly/mobile-dotnet
+sdk/@launchdarkly/swift-launchdarkly-observability
 e2e/skipapp-howdy

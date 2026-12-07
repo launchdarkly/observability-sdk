@@ -136,9 +136,14 @@ public class SessionReplayClientAdapter: NSObject {
     if let serviceVersion = self.serviceVersion {
       observabilityOptions.serviceVersion = serviceVersion
     }
+    // Replay must not start with the plugin: it initializes its backend session with whatever id
+    // the session manager holds at that moment, which is still a placeholder until observability
+    // starts. start() enables recording once the real session id is in place.
+    var replayOptions = options
+    replayOptions.isEnabled = false
     config.plugins = [
       Observability(options: observabilityOptions),
-      SessionReplay(options: options)
+      SessionReplay(options: replayOptions)
     ]
     /// we set the LDClient offline to stop communication with the LaunchDarkly servers.
     /// The React Native LDClient will be in charge of communicating with the LaunchDarkly servers.
@@ -176,6 +181,24 @@ public class SessionReplayClientAdapter: NSObject {
     return context
   }
 
+  /// Waits (bounded) until the session manager has moved off `placeholderSessionId`, the id it holds
+  /// before observability starts.
+  @MainActor
+  private func waitForSessionChange(from placeholderSessionId: String?) async {
+    guard let placeholderSessionId else { return }
+    let deadline = Date().addingTimeInterval(Self.sessionStartTimeout)
+    while LDObserve.shared.context?.sessionManager.sessionInfo.id == placeholderSessionId {
+      guard Date() < deadline else {
+        NSLog("%@ start: observability session not started after %.1fs; replay may report a different session.id", Self.logPrefix, Self.sessionStartTimeout)
+        return
+      }
+      try? await Task.sleep(nanoseconds: 10_000_000)
+    }
+    NSLog("%@ start: observability session.id=%@ is active", Self.logPrefix, LDObserve.shared.context?.sessionManager.sessionInfo.id ?? "<none>")
+  }
+
+  private static let sessionStartTimeout: TimeInterval = 2
+
   /// Initializes session replay if needed and enables recording.
   ///
   /// - Parameter forceEnable: `true` for an explicit `startSessionReplay()`, which records
@@ -209,6 +232,7 @@ public class SessionReplayClientAdapter: NSObject {
         // was forwarded from the JS observability SDK, adopt it so native spans
         // (e.g. `click`) share the same `session.id`; otherwise start with a
         // generated session.
+        let placeholderSessionId = LDObserve.shared.context?.sessionManager.sessionInfo.id
         if let customSessionId {
           NSLog("%@ start: starting observability with forwarded JS session.id=%@", Self.logPrefix, customSessionId)
           LDObserve.shared.start(sessionId: customSessionId)
@@ -216,14 +240,18 @@ public class SessionReplayClientAdapter: NSObject {
           NSLog("%@ start: starting observability with a native-generated session.id", Self.logPrefix)
           LDObserve.shared.start()
         }
+        // LDObserve.start applies the session id asynchronously. Replay snapshots the id when it
+        // initializes its backend session, so wait for it before recording can start.
+        await self.waitForSessionChange(from: placeholderSessionId)
         self.initialized = true
       } else {
         NSLog("%@ start: already initialized, forceEnable=%@", Self.logPrefix, forceEnable ? "true" : "false")
       }
-      // Only ever enables. On the first start the SessionReplay plugin has already applied the
-      // configured `isEnabled`, so this covers an explicit start and a start after stop(). Writing
-      // `false` here instead would make `startSessionReplay()` a no-op for a deferred start, and
-      // would silently stop a recording that an earlier explicit start had begun.
+      // Only ever enables. The SessionReplay plugin is registered disabled (see makeConfig), so this
+      // applies the configured `isEnabled` on the first start, and covers an explicit start and a
+      // start after stop(). Writing `false` here instead would make `startSessionReplay()` a no-op
+      // for a deferred start, and would silently stop a recording that an earlier explicit start had
+      // begun.
       guard forceEnable || sessionReplayOptions.isEnabled else {
         NSLog("%@ start: leaving recording off (isEnabled=false)", Self.logPrefix)
         completion(true, nil)
