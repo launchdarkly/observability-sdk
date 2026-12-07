@@ -69,13 +69,13 @@ describe('ExposureDeduper', () => {
 		expect(deduper.shouldRecord('a', 100)).toBe(true)
 	})
 
-	it('defaults to deduplication disabled (window 0)', () => {
-		expect(DEFAULT_FLAG_EXPOSURE_DEDUPE_WINDOW_MILLIS).toBe(0)
+	it('defaults to a 5-minute deduplication window', () => {
+		expect(DEFAULT_FLAG_EXPOSURE_DEDUPE_WINDOW_MILLIS).toBe(300_000)
 		const deduper = new ExposureDeduper()
 		deduper.markRecorded('a', 0)
-		// With the default window, nothing is ever deduplicated.
-		expect(deduper.shouldRecord('a', 0)).toBe(true)
-		expect(deduper.shouldRecord('a', 1)).toBe(true)
+		expect(deduper.shouldRecord('a', 0)).toBe(false)
+		expect(deduper.shouldRecord('a', 299_999)).toBe(false)
+		expect(deduper.shouldRecord('a', 300_000)).toBe(true)
 	})
 
 	it('evicts least recently recorded keys past the max size', () => {
