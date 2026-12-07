@@ -67,10 +67,12 @@ jobs:
                       ios/launchdarkly_flutter_observability.podspec)
                   replay=$(sed -nE "s/.*dependency 'LaunchDarklySessionReplay', '~> ([0-9.]+)'.*/\1/p" \
                       ios/launchdarkly_flutter_observability.podspec)
+                  kscrash=$(sed -nE "s/.*dependency 'LaunchDarklyKSCrash', '~> ([0-9.]+)'.*/\1/p" \
+                      ios/launchdarkly_flutter_observability.podspec)
                   spm=$(sed -nE 's/.*upToNextMinor\(from: "([0-9.]+)"\).*/\1/p' \
                       ios/launchdarkly_flutter_observability/Package.swift)
-                  echo "podspec observability: $podspec, podspec session replay: $replay, SPM: $spm"
-                  if [ "$podspec" != "$spm" ] || [ "$replay" != "$spm" ]; then
+                  echo "podspec observability: $podspec, podspec session replay: $replay, podspec KSCrash: $kscrash, SPM: $spm"
+                  if [ "$podspec" != "$spm" ] || [ "$replay" != "$spm" ] || [ "$kscrash" != "$spm" ]; then
                       echo "::error::podspec and Package.swift pin different native versions"
                       exit 1
                   fi

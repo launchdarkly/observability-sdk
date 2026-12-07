@@ -1,0 +1,78 @@
+name: 'Publish Swift SDK'
+description: 'Publish the Swift SDK to its mirror repository, which Swift Package Manager installs from'
+
+inputs:
+    workspace-path:
+        description: 'Path to the Swift SDK workspace'
+        required: false
+        default: 'sdk/@launchdarkly/swift-launchdarkly-observability'
+    mirror-repository:
+        description: 'Repository that Swift Package Manager fetches the SDK from'
+        required: false
+        default: 'launchdarkly/swift-launchdarkly-observability'
+    aws-role-arn:
+        description: 'AWS role ARN for accessing secrets'
+        required: true
+    dry-run:
+        description: 'Whether to run the publish in dry-run mode'
+        required: false
+        default: 'false'
+
+runs:
+    using: 'composite'
+    steps:
+        # The podspecs and Version.swift are all bumped by release-please; a
+        # mismatch means one was left out of its extra-files.
+        - name: Read the version
+          id: version
+          shell: bash
+          working-directory: ${{ inputs.workspace-path }}
+          run: |
+              set -euo pipefail
+              version=$(sed -nE 's/.*sdkVersion = "([^"]+)".*/\1/p' Sources/LaunchDarklyOtel/Version.swift)
+              for podspec in *.podspec; do
+                podspec_version=$(sed -nE 's/.*s\.version *= *"([^"]+)".*/\1/p' "$podspec")
+                if [ "$podspec_version" != "$version" ]; then
+                  echo "::error title=Version mismatch::${podspec} is ${podspec_version}, Version.swift is ${version}."
+                  exit 1
+                fi
+              done
+              echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+        - uses: launchdarkly/gh-actions/actions/release-secrets@release-secrets-v1.2.0
+          name: Get secrets
+          with:
+              aws_assume_role: ${{ inputs.aws-role-arn }}
+              ssm_parameter_pairs: |
+                  /production/common/releasing/o11y_gh_pat = GITHUB_PAT
+
+        - name: Publish to the mirror repository
+          shell: bash
+          env:
+              WORKSPACE_PATH: ${{ inputs.workspace-path }}
+              VERSION: ${{ steps.version.outputs.version }}
+              MIRROR_REPOSITORY: ${{ inputs.mirror-repository }}
+              GH_TOKEN: ${{ env.GITHUB_PAT }}
+              DRY_RUN: ${{ inputs.dry-run }}
+          run: $GITHUB_ACTION_PATH/mirror.sh
+
+        - name: Create the mirror's GitHub release
+          if: ${{ inputs.dry-run != 'true' }}
+          shell: bash
+          env:
+              VERSION: ${{ steps.version.outputs.version }}
+              MIRROR_REPOSITORY: ${{ inputs.mirror-repository }}
+              GH_TOKEN: ${{ env.GITHUB_PAT }}
+              SOURCE_TOKEN: ${{ github.token }}
+          run: |
+              set -euo pipefail
+              if gh release view "$VERSION" --repo "$MIRROR_REPOSITORY" >/dev/null 2>&1; then
+                echo "::notice title=Release exists::${MIRROR_REPOSITORY} already has a ${VERSION} release."
+                exit 0
+              fi
+              source_tag="swift-launchdarkly-observability-${VERSION}"
+              notes=$(GH_TOKEN="$SOURCE_TOKEN" gh release view "$source_tag" --repo "$GITHUB_REPOSITORY" --json body --jq .body 2>/dev/null || true)
+              notes="${notes}
+
+              Released from [${source_tag}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${source_tag})."
+              gh release create "$VERSION" --repo "$MIRROR_REPOSITORY" --verify-tag --title "$VERSION" --notes "$notes"

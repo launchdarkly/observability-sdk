@@ -1,4 +1,11 @@
 <resources>
     <string name="app_name">AndroidObservability</string>
     <string name="title_activity_secondary">SecondaryActivity</string>
+    <string name="smoothie_list_title">Smoothies</string>
+    <string name="smoothie_description">Fresh fruit, blended to order. This large image makes replay capture and deep view-hierarchy behavior easy to inspect.</string>
+    <string name="smoothie_purchase_button">Purchase %1$s</string>
+    <string name="smoothie_purchase_title">Purchase</string>
+    <string name="smoothie_price">$7.50</string>
+    <string name="smoothie_confirm_purchase">Confirm purchase</string>
+    <string name="smoothie_being_prepared">%1$s is being prepared.</string>
 </resources>

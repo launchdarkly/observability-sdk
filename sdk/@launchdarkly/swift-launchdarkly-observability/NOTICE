@@ -1,0 +1,7 @@
+NOTICE
+
+This project includes code from the OpenTelemetry Swift project
+(https://github.com/open-telemetry/opentelemetry-swift, https://github.com/mw99/DataCompression)
+licensed under the Apache License, Version 2.0.
+
+

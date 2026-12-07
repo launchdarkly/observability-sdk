@@ -180,6 +180,7 @@ class LDObserve(private val client: Observe) : Observe {
          *                      instance can share a single `session.id` with another LaunchDarkly
          *                      SDK on the device. When null, a session id is generated automatically.
          */
+        @JvmOverloads
         fun init(
             application: Application,
             mobileKey: String,

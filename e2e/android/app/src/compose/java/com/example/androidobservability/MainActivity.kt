@@ -54,6 +54,7 @@ import com.example.androidobservability.masking.ComposeWebActivity
 import com.example.androidobservability.masking.XMLUserFormActivity
 import com.example.androidobservability.masking.XMLMaskingActivity
 import com.example.androidobservability.masking.XMLNestedMaskingActivity
+import com.example.androidobservability.masking.XMLTweenPushActivity
 import com.example.androidobservability.masking.XMLWebActivity
 import com.example.androidobservability.smoothie.SmoothieListActivity
 import com.example.androidobservability.ui.theme.AndroidObservabilityTheme
@@ -81,10 +82,14 @@ class MainActivity : ComponentActivity() {
                     topBar = {
                         TopAppBar(
                             title = {
-                                Text(
-                                    "Android Observability",
-                                    modifier = Modifier.padding(start = 8.dp)
-                                )
+                                Column(modifier = Modifier.padding(start = 8.dp)) {
+                                    Text("Android Observability")
+                                    Text(
+                                        MobileKeyLabel.of(BaseApplication.LAUNCHDARKLY_MOBILE_KEY),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color(0xFFFFAB40)
+                                    )
+                                }
                             },
                             navigationIcon = {
                                 Icon(
@@ -321,6 +326,13 @@ private fun MaskingButtons() {
         name = "Smoothies",
         ctx = context,
         activity1 = SmoothieListActivity::class.java,
+        activity2 = null
+    )
+
+    MaskingRow(
+        name = "Tween Push",
+        ctx = context,
+        activity1 = XMLTweenPushActivity::class.java,
         activity2 = null
     )
 

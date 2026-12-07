@@ -6,6 +6,7 @@ import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.AnimationUtils
 import com.launchdarkly.observability.context.ObserveLogger
 import kotlin.collections.plusAssign
 import com.launchdarkly.observability.replay.utils.locationOnScreen
@@ -38,6 +39,7 @@ private val abstractComposeViewClass: Class<*>? by lazy {
  * @param globalMaskMatchers matchers whose match applies only to the matched view itself; they do
  *     not propagate to descendants and do not override an explicit unmask.
  * @param minimumAlpha opacity threshold below which a view (and its subtree) is pruned as invisible.
+ * @param tweens running tweens seen by this traversal; masks under one are positioned through it.
  */
 data class MaskContext(
     val matrix: Matrix,
@@ -47,6 +49,7 @@ data class MaskContext(
     val explicitUnmaskMatchers: List<MaskMatcher>,
     val globalMaskMatchers: List<MaskMatcher>,
     val minimumAlpha: Float = 0.02f,
+    val tweens: TweenTransforms = TweenTransforms.none(),
 )
 /**
  * Collects sensitive screen areas that should be masked in session replay.
@@ -73,6 +76,8 @@ data class MaskContext(
 class MaskCollector internal constructor(
     private val logger: ObserveLogger,
     private val nativeStretchOf: (View) -> StretchDisplacement?,
+    private val tweenOf: (View, Long) -> TweenSample? = LegacyAnimationSampler::sample,
+    private val frameTimeMs: () -> Long = AnimationUtils::currentAnimationTimeMillis,
 ) {
     constructor(logger: ObserveLogger) : this(logger, StretchOverscroll::displacementIn)
 
@@ -107,6 +112,7 @@ class MaskCollector internal constructor(
             explicitUnmaskMatchers = explicitUnmaskMatchers,
             globalMaskMatchers = globalMaskMatchers,
             minimumAlpha = minimumAlpha,
+            tweens = TweenTransforms(frameTimeMs, tweenOf),
         )
 
         traverse(root, inherited = null, context, resultMasks)
@@ -131,16 +137,32 @@ class MaskCollector internal constructor(
         // descend. `isShown` only covers VISIBLE/GONE + attachment, not alpha, so
         // this is a complementary prune mirroring iOS's `opacity < minimumAlpha`
         // skip. The `<= 0f` keeps fully-transparent views pruned even if the
-        // configured threshold is 0.
-        if (view.alpha <= 0f || view.alpha < context.minimumAlpha) return
+        // configured threshold is 0. A tween's alpha fades the view on top of its own.
+        val tween = context.tweens.sampleOf(view)
+        val alpha = view.alpha * (tween?.alpha ?: 1f)
+        if (alpha <= 0f || alpha < context.minimumAlpha) return
 
+        if (tween == null) {
+            visit(view, inherited, context, masks)
+            return
+        }
+        context.tweens.activeDepth++
+        try {
+            visit(view, inherited, context, masks)
+        } finally {
+            context.tweens.activeDepth--
+        }
+    }
+
+    /** Collects [view]'s masks once [traverse] has decided it is visible. */
+    private fun visit(view: View, inherited: Boolean?, context: MaskContext, masks: MutableList<Mask>) {
         // Occlusion culling: if this view paints a solid, fully-opaque rectangle,
         // drop any already-collected masks it fully covers — that content isn't
         // visible in the captured frame, so masking it is redundant. Runs before
         // descending so the view's own children (painted on top of its fill) are
         // unaffected. Mirrors the iOS/Flutter "opaque container absorbs covered
         // masks" pass.
-        cullCoveredMasks(view, masks)
+        cullCoveredMasks(view, masks, context)
 
         // A stretch overscroll distorts the pixels this container already recorded without moving
         // anything in the tree, so the masks its subtree is about to emit describe an undistorted
@@ -395,9 +417,9 @@ class MaskCollector internal constructor(
      * @param view the candidate occluder being visited.
      * @param masks output list collected so far (entries painted beneath [view]).
      */
-    private fun cullCoveredMasks(view: View, masks: MutableList<Mask>) {
+    private fun cullCoveredMasks(view: View, masks: MutableList<Mask>, context: MaskContext) {
         if (masks.isEmpty()) return
-        val cover = opaqueCoverRect(view) ?: return
+        val cover = opaqueCoverRect(view, context) ?: return
         masks.removeAll { it.points == null && covers(cover, it.rect) }
     }
 
@@ -405,13 +427,22 @@ class MaskCollector internal constructor(
      * The window-space rectangle [view] paints fully opaque, or `null` when it
      * isn't a solid opaque fill. Requires a fully-opaque [ColorDrawable] background
      * and a fully-opaque view alpha, mirroring the iOS/Flutter opacity heuristic.
+     * Under a running tween the cover must also be fully opaque after the tweens'
+     * alpha and stay axis-aligned, and is placed where the tweens draw it.
      */
-    private fun opaqueCoverRect(view: View): RectF? {
+    private fun opaqueCoverRect(view: View, context: MaskContext): RectF? {
         if (view.alpha < 1f) return null
         if (view.width <= 0 || view.height <= 0) return null
         val background = view.background as? ColorDrawable ?: return null
         if (background.alpha != 255) return null
         if (Color.alpha(background.color) != 255) return null
+
+        if (context.tweens.isActive) {
+            if (context.tweens.alphaOf(view) < 1f) return null
+            val transform = context.tweens.toRoot(view)
+            if (!transform.keepsRectsAligned) return null
+            return boundsOf(transform.mapCorners(view.width.toFloat(), view.height.toFloat()))
+        }
 
         val location = IntArray(2)
         view.getLocationInWindow(location)

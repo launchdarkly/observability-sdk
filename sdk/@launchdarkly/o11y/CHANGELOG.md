@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.1](https://github.com/launchdarkly/observability-sdk/compare/o11y-1.7.0...o11y-1.7.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **o11y:** record CSP violation reports as warn logs, and keep their fields ([#899](https://github.com/launchdarkly/observability-sdk/issues/899)) ([389f997](https://github.com/launchdarkly/observability-sdk/commit/389f997e539f3130d35e36bb45345b5cd1b3ec6a))
+
 ## [1.7.0](https://github.com/launchdarkly/observability-sdk/compare/o11y-1.6.0...o11y-1.7.0) (2026-11-17)
 
 

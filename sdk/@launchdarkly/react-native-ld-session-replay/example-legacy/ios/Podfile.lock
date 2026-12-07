@@ -8,69 +8,44 @@ PODS:
   - hermes-engine (0.78.0):
     - hermes-engine/Pre-built (= 0.78.0)
   - hermes-engine/Pre-built (0.78.0)
-  - KSCrash (2.5.1):
-    - KSCrash/Installations (= 2.5.1)
-  - KSCrash/Core (2.5.1)
-  - KSCrash/DemangleFilter (2.5.1):
-    - KSCrash/Recording
-  - KSCrash/Filters (2.5.1):
-    - KSCrash/Recording
-    - KSCrash/RecordingCore
-    - KSCrash/ReportingCore
-  - KSCrash/Installations (2.5.1):
-    - KSCrash/DemangleFilter
-    - KSCrash/Filters
-    - KSCrash/Recording
-    - KSCrash/Sinks
-  - KSCrash/Recording (2.5.1):
-    - KSCrash/RecordingCore
-  - KSCrash/RecordingCore (2.5.1):
-    - KSCrash/Core
-  - KSCrash/ReportingCore (2.5.1):
-    - KSCrash/Core
-  - KSCrash/Sinks (2.5.1):
-    - KSCrash/Filters
-    - KSCrash/Recording
-  - LaunchDarkly (11.2.0):
-    - LaunchDarkly/Core (= 11.2.0)
-  - LaunchDarkly/Core (11.2.0):
-    - LDSwiftEventSource (= 3.3.0)
-  - LaunchDarklyObservability (0.46.1):
-    - LaunchDarklyObservability/LaunchDarklyObservability (= 0.46.1)
-  - LaunchDarklyObservability/Common (0.46.1):
-    - LaunchDarkly (~> 11.2)
-  - LaunchDarklyObservability/JSONExporters (0.46.1):
-    - OpenTelemetry-Swift-Api (~> 2.3.0)
-    - OpenTelemetry-Swift-Sdk (~> 2.3.0)
-  - LaunchDarklyObservability/LaunchDarklyObservability (0.46.1):
+  - LaunchDarkly (11.8.1):
+    - LaunchDarkly/Core (= 11.8.1)
+  - LaunchDarkly/Core (11.8.1):
+    - LDSwiftEventSource (= 3.4.0)
+  - LaunchDarklyObservability (0.57.2):
+    - LaunchDarklyObservability/LaunchDarklyObservability (= 0.57.2)
+  - LaunchDarklyObservability/Common (0.57.2):
+    - LaunchDarkly (>= 11.8.1, ~> 11.8)
+  - LaunchDarklyObservability/JSONExporters (0.57.2):
+    - OpenTelemetry-Swift-Api (~> 2.5)
+    - OpenTelemetry-Swift-Sdk (~> 2.5)
+  - LaunchDarklyObservability/LaunchDarklyObservability (0.57.2):
+    - LaunchDarkly (>= 11.8.1, ~> 11.8)
     - LaunchDarklyObservability/Common
     - LaunchDarklyObservability/JSONExporters
-    - LaunchDarklyObservability/Misc
     - LaunchDarklyObservability/OpenTelemetry
     - LaunchDarklyObservability/SDKResourceExtension
     - LaunchDarklyObservability/URLSessionInstrumentation
-  - LaunchDarklyObservability/Misc (0.46.1):
-    - KSCrash
-  - LaunchDarklyObservability/NetworkStatus (0.46.1):
-    - OpenTelemetry-Swift-Api (~> 2.3.0)
-  - LaunchDarklyObservability/OpenTelemetry (0.46.1):
-    - OpenTelemetry-Swift-Api (~> 2.3.0)
-    - OpenTelemetry-Swift-Sdk (~> 2.3.0)
-  - LaunchDarklyObservability/SDKResourceExtension (0.46.1):
+  - LaunchDarklyObservability/NetworkStatus (0.57.2):
+    - OpenTelemetry-Swift-Api (~> 2.5)
+  - LaunchDarklyObservability/OpenTelemetry (0.57.2):
+    - OpenTelemetry-Swift-Api (~> 2.5)
+    - OpenTelemetry-Swift-Sdk (~> 2.5)
+  - LaunchDarklyObservability/SDKResourceExtension (0.57.2):
     - LaunchDarklyObservability/OpenTelemetry
-  - LaunchDarklyObservability/URLSessionInstrumentation (0.46.1):
+  - LaunchDarklyObservability/URLSessionInstrumentation (0.57.2):
     - LaunchDarklyObservability/NetworkStatus
-    - OpenTelemetry-Swift-Sdk (~> 2.3.0)
-  - LaunchDarklySessionReplay (0.46.1):
-    - LaunchDarklySessionReplay/LaunchDarklySessionReplay (= 0.46.1)
-  - LaunchDarklySessionReplay/LaunchDarklySessionReplay (0.46.1):
+    - OpenTelemetry-Swift-Sdk (~> 2.5)
+  - LaunchDarklySessionReplay (0.57.2):
+    - LaunchDarklySessionReplay/LaunchDarklySessionReplay (= 0.57.2)
+  - LaunchDarklySessionReplay/LaunchDarklySessionReplay (0.57.2):
     - LaunchDarklyObservability
     - LaunchDarklySessionReplay/SessionReplayC
-  - LaunchDarklySessionReplay/SessionReplayC (0.46.1)
-  - LDSwiftEventSource (3.3.0)
-  - OpenTelemetry-Swift-Api (2.3.0)
-  - OpenTelemetry-Swift-Sdk (2.3.0):
-    - OpenTelemetry-Swift-Api (= 2.3.0)
+  - LaunchDarklySessionReplay/SessionReplayC (0.57.2)
+  - LDSwiftEventSource (3.4.0)
+  - OpenTelemetry-Swift-Api (2.6.0)
+  - OpenTelemetry-Swift-Sdk (2.6.0):
+    - OpenTelemetry-Swift-Api (= 2.6.0)
   - RCT-Folly (2024.11.18.00):
     - boost
     - DoubleConversion
@@ -1611,11 +1586,33 @@ PODS:
     - React-utils (= 0.78.0)
   - RNCAsyncStorage (2.2.0):
     - React-Core
-  - SessionReplayReactNative (0.17.0):
+  - SessionReplayReactNative (0.25.2):
     - DoubleConversion
     - glog
     - hermes-engine
-    - LaunchDarklySessionReplay (~> 0.46.1)
+    - LaunchDarklySessionReplay (~> 0.57.2)
+    - RCT-Folly (= 2024.11.18.00)
+    - RCTRequired
+    - RCTTypeSafety
+    - React-Core
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-ImageManager
+    - React-NativeModulesApple
+    - React-RCTFabric
+    - React-rendererdebug
+    - React-utils
+    - ReactCodegen
+    - ReactCommon/turbomodule/bridging
+    - ReactCommon/turbomodule/core
+    - Yoga
+  - SessionReplayReactNative/Tests (0.25.2):
+    - DoubleConversion
+    - glog
+    - hermes-engine
+    - LaunchDarklySessionReplay (~> 0.57.2)
     - RCT-Folly (= 2024.11.18.00)
     - RCTRequired
     - RCTTypeSafety
@@ -1707,11 +1704,11 @@ DEPENDENCIES:
   - ReactCommon/turbomodule/core (from `../node_modules/react-native/ReactCommon`)
   - "RNCAsyncStorage (from `../node_modules/@react-native-async-storage/async-storage`)"
   - SessionReplayReactNative (from `../..`)
+  - SessionReplayReactNative/Tests (from `../..`)
   - Yoga (from `../node_modules/react-native/ReactCommon/yoga`)
 
 SPEC REPOS:
   trunk:
-    - KSCrash
     - LaunchDarkly
     - LaunchDarklyObservability
     - LaunchDarklySessionReplay
@@ -1869,13 +1866,12 @@ SPEC CHECKSUMS:
   fmt: b85d977e8fe789fd71c77123f9f4920d88c4d170
   glog: 4d0897e15160938a2f597257740aff78251ee509
   hermes-engine: b3bd049767e1993c0e344ea63c8bc048ba7cfa22
-  KSCrash: 8c4464fd5da7de520f2ce4a00fdf63f169a80f18
-  LaunchDarkly: 196f8e6c8b3ae801762fcf328704c495a36bdeee
-  LaunchDarklyObservability: a0b489bb28649b3de749d1c083ea1804138f26f6
-  LaunchDarklySessionReplay: 602daf827c4aa92635a6c70910d61c3e094a98db
-  LDSwiftEventSource: b0826ca826ca890609a9833a05cae1f357fd3b99
-  OpenTelemetry-Swift-Api: 3d77582ab6837a63b65bf7d2eacc57d8f2595edd
-  OpenTelemetry-Swift-Sdk: 69d60f0242e830366e359481edd575d6776eb983
+  LaunchDarkly: 64ff37722c008bb122eba29cfdb8723be0311732
+  LaunchDarklyObservability: 51baca7852d34adf487828d574010aed153d37e6
+  LaunchDarklySessionReplay: 72805ed1e37e9d7d2ce36541ed2aa0698dd46d5f
+  LDSwiftEventSource: b281dcf0d3c893930fa98a9db0b73b6c4a108b61
+  OpenTelemetry-Swift-Api: bab2262e6e3af344c04126e21aec4b08cd30421b
+  OpenTelemetry-Swift-Sdk: 9cc4f50f4301ba1800d2f4f77616bd71ec5c5a3f
   RCT-Folly: 031db300533e2dfa954cdc5a859b792d5c14ed7b
   RCTDeprecation: b2eecf2d60216df56bc5e6be5f063826d3c1ee35
   RCTRequired: 78522de7dc73b81f3ed7890d145fa341f5bb32ea
@@ -1936,10 +1932,10 @@ SPEC CHECKSUMS:
   ReactCodegen: 008c319179d681a6a00966edfc67fda68f9fbb2e
   ReactCommon: 0c097b53f03d6bf166edbcd0915da32f3015dd90
   RNCAsyncStorage: b44e8a4e798c3e1f56bffccd0f591f674fb9198f
-  SessionReplayReactNative: 4c03c3ee6168775338e63b6a93d4241474c7e81b
+  SessionReplayReactNative: 659385905ab2004b1038533752ad32a6dced9e25
   SocketRocket: d4aabe649be1e368d1318fdf28a022d714d65748
   Yoga: afd04ff05ebe0121a00c468a8a3c8080221cb14c
 
-PODFILE CHECKSUM: c662ed312c1c31faecfdac62b49027a89e1abe30
+PODFILE CHECKSUM: d046a20a3c7490e6eb5dccedcf1538373a5a7db3
 
 COCOAPODS: 1.16.2

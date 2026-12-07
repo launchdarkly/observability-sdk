@@ -13,7 +13,12 @@ import {LDClick} from '@launchdarkly/session-replay-react-native';
 import {useLDClient} from '@launchdarkly/react-native-client-sdk';
 import {context, SpanStatusCode, type Span} from '@opentelemetry/api';
 import {SERVICE_VERSION} from './serviceVersion';
-import {globalAttributesNote, perCallOverrideNote} from './repro';
+import {
+  getEarlyLines,
+  globalAttributesNote,
+  isNoopSpan,
+  perCallOverrideNote,
+} from './repro';
 
 // Hermes/V8 truncate `error.stack` at Error.stackTraceLimit (often ~10 frames).
 // Raise it so the recorded error carries the full call chain.
@@ -60,7 +65,10 @@ function decodeVersionField(version: string): never {
 
 export default function ApiScreen() {
   const ldClient = useLDClient();
-  const [lines, setLines] = useState<string[]>([]);
+  // Seeded with the results of the pre-init telemetry recorded at app load.
+  const [lines, setLines] = useState<string[]>(() =>
+    [...getEarlyLines()].reverse(),
+  );
 
   const log = (msg: string) =>
     setLines(prev =>
@@ -95,8 +103,12 @@ export default function ApiScreen() {
     const span = LDObserve.startSpan('button-pressed');
     const value = ldClient.boolVariation('feature1', false);
     span.setAttribute('feature1', value);
+    const traceId = span.spanContext().traceId;
     span.end();
-    log(`[span] button-pressed + boolVariation(feature1)=${value}`);
+    log(
+      `[span] button-pressed + boolVariation(feature1)=${value}, ` +
+        (isNoopSpan(traceId) ? 'no-op span' : `trace=${traceId.slice(0, 8)}`),
+    );
     log(globalAttributesNote());
   };
 

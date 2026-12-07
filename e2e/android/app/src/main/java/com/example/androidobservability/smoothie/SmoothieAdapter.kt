@@ -8,16 +8,13 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.example.androidobservability.R
+import com.launchdarkly.observability.api.ldId
 import com.launchdarkly.observability.api.ldMask
-
-data class SmoothieItem(
-    val title: String,
-    val imageFileName: String
-)
 
 class SmoothieAdapter(
     private val smoothies: List<SmoothieItem>,
-    private val imageLoader: (String) -> Bitmap?
+    private val imageLoader: (SmoothieItem) -> Bitmap?,
+    private val onSelect: (SmoothieItem) -> Unit
 ) : RecyclerView.Adapter<SmoothieAdapter.ViewHolder>() {
 
     class ViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
@@ -36,14 +33,16 @@ class SmoothieAdapter(
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val item = smoothies[position]
         holder.titleView.text = item.title
-        val bitmap = imageLoader(item.imageFileName)
+        val bitmap = imageLoader(item)
         if (bitmap != null) {
             holder.imageView.setImageBitmap(bitmap)
         } else {
             holder.imageView.setImageResource(R.mipmap.ic_launcher)
         }
+        // Reported as the click's `event.id`, matching the Flutter row's `smoothie.<id>` key.
+        holder.itemView.ldId("smoothie.${item.id}")
+        holder.itemView.setOnClickListener { onSelect(item) }
     }
 
     override fun getItemCount(): Int = smoothies.size
 }
-
