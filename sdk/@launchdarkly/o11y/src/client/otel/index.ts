@@ -1438,10 +1438,16 @@ function calculateDuration(
 	return endNs - startNs
 }
 
-const assignResourceFetchDurations = (
+export const assignResourceFetchDurations = (
 	span: api.Span,
 	resource: PerformanceResourceTiming,
 ) => {
+	// The backend tells API calls from static assets by this, and otherwise
+	// has to guess from the file extension.
+	if (resource.initiatorType) {
+		span.setAttribute('initiator_type', resource.initiatorType)
+	}
+
 	const durations = {
 		domain_lookup:
 			(resource.domainLookupEnd - resource.domainLookupStart) * 1e6,
