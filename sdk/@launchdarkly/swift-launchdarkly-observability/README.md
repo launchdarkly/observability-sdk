@@ -424,6 +424,12 @@ let config = { () -> LDConfig in
 }()
 ```
 
+`flagExposureDedupeWindow` (in seconds, default 10 minutes) is how long an identical flag evaluation — the same flag key, value, variation, reason, and context — is suppressed before it is recorded again. The window resets when the evaluation context changes after an `identify`. Set it to `0` to record every evaluation:
+
+```swift
+Observability(options: .init(flagExposureDedupeWindow: 60))   // or 0 to record every evaluation
+```
+
 `analytics` controls analytics telemetry, emitted as OpenTelemetry spans:
 
 - `taps` (default `.enabled`): publish a `click` span for each detected tap. Tap detection is governed by `instrumentation.userTaps` (default `.enabled`); if that is disabled, no taps are issued and this flag has no effect. Session Replay capture is unaffected by either flag.

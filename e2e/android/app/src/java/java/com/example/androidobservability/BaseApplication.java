@@ -48,7 +48,8 @@ public class BaseApplication extends Application {
 
     private ObservabilityOptions observabilityOptions = buildObservabilityOptions(
             BuildConfig.OTLP_ENDPOINT,
-            BuildConfig.BACKEND_URL
+            BuildConfig.BACKEND_URL,
+            ObservabilityOptions.Persistence.enabled()
     );
 
     private final SessionReplay sessionReplayPlugin = new SessionReplay(buildReplayOptions());
@@ -61,7 +62,11 @@ public class BaseApplication extends Application {
      * relying on Kotlin's {@code copy(...)}) so the OTLP/backend endpoints can be swapped for the
      * mock-server URL when running under test.
      */
-    private ObservabilityOptions buildObservabilityOptions(String otlpEndpoint, String backendUrl) {
+    private ObservabilityOptions buildObservabilityOptions(
+            String otlpEndpoint,
+            String backendUrl,
+            ObservabilityOptions.Persistence persistence
+    ) {
         return ObservabilityOptions.builder()
                 .resourceAttributes(Attributes.of(
                         AttributeKey.stringKey("resourceAttributes"), "BaseApplication"))
@@ -80,6 +85,7 @@ public class BaseApplication extends Application {
                         .trackEvents(true)
                         .appLifecycle(true)
                         .build())
+                .persistence(persistence)
                 .build();
     }
 
@@ -98,7 +104,7 @@ public class BaseApplication extends Application {
 
     private ObservabilityOptions effectiveOptions() {
         if (testUrl != null) {
-            return buildObservabilityOptions(testUrl, testUrl);
+            return buildObservabilityOptions(testUrl, testUrl, ObservabilityOptions.Persistence.disabled());
         }
         return observabilityOptions;
     }
