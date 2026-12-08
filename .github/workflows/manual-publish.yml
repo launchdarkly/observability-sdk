@@ -74,6 +74,10 @@ jobs:
     publish-highlight-packages:
         if: ${{ inputs.release_highlight == true }}
         runs-on: ubuntu-22.04-8core-32gb
+        env:
+            # This runner label now boots the ubuntu-26.04 image, which Playwright
+            # has no browser builds for; use the 24.04 builds instead.
+            PLAYWRIGHT_HOST_PLATFORM_OVERRIDE: ubuntu24.04-x64
         steps:
             - name: Checkout
               uses: actions/checkout@v4
