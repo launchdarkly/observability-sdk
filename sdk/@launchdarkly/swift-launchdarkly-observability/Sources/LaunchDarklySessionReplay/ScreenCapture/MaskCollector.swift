@@ -1,11 +1,7 @@
 import Foundation
 import UIKit
 import SwiftUI
-#if LD_COCOAPODS
-import LaunchDarklyObservability
-#else
 import Common
-#endif
 
 typealias PrivacySettings = SessionReplayOptions.PrivacyOptions
 
