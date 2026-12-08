@@ -26,6 +26,10 @@ const val DEFAULT_BACKEND_URL = "https://pub.observability.app.launchdarkly.com"
  * @property resourceAttributes Additional resource attributes to include in telemetry data.
  * @property customHeaders Custom headers to include with OTLP exports.
  * @property sessionBackgroundTimeout Session timeout if app is backgrounded. Defaults to 15 minutes.
+ * @property flagExposureDedupeWindow How long an identical flag evaluation, meaning the same flag key,
+ *   value, variation, reason and context, is suppressed before it is recorded again. The window resets
+ *   when the evaluation context changes after an identify. Zero or less records every evaluation.
+ *   Defaults to 10 minutes.
  * @property debug Enables verbose internal logging if true as well as other debug functionality. Defaults to false.
  * @property logsApiLevel Level for logs to be exported. Defaults to INFO. Set to NONE to disable log exporting.
  * @property tracesApi Options for configuring traces. See [TracesApi]. Tracing is enabled by default.
@@ -50,6 +54,7 @@ data class ObservabilityOptions(
     val resourceAttributes: Attributes = Attributes.empty(),
     val customHeaders: Map<String, String> = emptyMap(),
     val sessionBackgroundTimeout: Duration = 15.minutes,
+    val flagExposureDedupeWindow: Duration = 10.minutes,
     val debug: Boolean = false,
     val logsApiLevel: LogLevel = LogLevel.INFO,
     val tracesApi: TracesApi = TracesApi.enabled(),
@@ -329,6 +334,14 @@ data class ObservabilityOptions(
         }
         fun sessionBackgroundTimeout(sessionBackgroundTimeout: Duration) = apply {
             options = options.copy(sessionBackgroundTimeout = sessionBackgroundTimeout)
+        }
+
+        /** Sets the flag exposure dedupe window in milliseconds (Java-friendly overload). */
+        fun flagExposureDedupeWindowMillis(millis: Long) = apply {
+            options = options.copy(flagExposureDedupeWindow = millis.milliseconds)
+        }
+        fun flagExposureDedupeWindow(flagExposureDedupeWindow: Duration) = apply {
+            options = options.copy(flagExposureDedupeWindow = flagExposureDedupeWindow)
         }
         fun debug(debug: Boolean) = apply { options = options.copy(debug = debug) }
         fun logsApiLevel(logsApiLevel: LogLevel) = apply { options = options.copy(logsApiLevel = logsApiLevel) }

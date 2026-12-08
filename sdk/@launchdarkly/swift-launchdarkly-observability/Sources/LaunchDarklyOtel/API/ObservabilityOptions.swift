@@ -297,6 +297,7 @@ public struct ObservabilityOptions {
     public var tracingOrigins: TracingOriginsOption
     public var urlBlocklist: [String]
     public var sessionBackgroundTimeout: TimeInterval
+    public var flagExposureDedupeWindow: TimeInterval
     public var isDebug: Bool
     public var logsApiLevel: LogLevel
     public var metricsApi: AppMetrics
@@ -332,6 +333,10 @@ public struct ObservabilityOptions {
     ///     Defaults to an empty array.
     ///   - sessionBackgroundTimeout: How long the app may stay in the background before the
     ///     current session is ended. Defaults to 15 minutes.
+    ///   - flagExposureDedupeWindow: How long, in seconds, an identical flag evaluation — the same
+    ///     flag key, value, variation, reason, and context — is suppressed before it is recorded
+    ///     again. The window resets when the evaluation context changes after an identify. Zero or
+    ///     less records every evaluation. Defaults to 10 minutes.
     ///   - isDebug: Enables verbose internal logging and other debug behaviour. Defaults to
     ///     `false`.
     ///   - logsApiLevel: Minimum severity of logs forwarded to the OpenTelemetry logs pipeline.
@@ -367,6 +372,7 @@ public struct ObservabilityOptions {
         tracingOrigins: TracingOriginsOption = .disabled,
         urlBlocklist: [String] = [],
         sessionBackgroundTimeout: TimeInterval = 15 * 60,
+        flagExposureDedupeWindow: TimeInterval = 10 * 60,
         isDebug: Bool = false,
         logsApiLevel: LogLevel = .info,
         tracesApi: AppTracing = .enabled,
@@ -387,6 +393,7 @@ public struct ObservabilityOptions {
         self.tracingOrigins = tracingOrigins
         self.urlBlocklist = urlBlocklist
         self.sessionBackgroundTimeout = sessionBackgroundTimeout
+        self.flagExposureDedupeWindow = flagExposureDedupeWindow
         self.isDebug = isDebug
         self.logsApiLevel = logsApiLevel
         self.tracesApi = tracesApi
