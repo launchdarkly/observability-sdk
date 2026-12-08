@@ -15,18 +15,6 @@
   "files": [
     "src",
     "lib",
-    "android",
-    "ios",
-    "cpp",
-    "*.podspec",
-    "react-native.config.js",
-    "!ios/build",
-    "!ios/Tests",
-    "!android/build",
-    "!android/gradle",
-    "!android/gradlew",
-    "!android/gradlew.bat",
-    "!android/local.properties",
     "!**/__tests__",
     "!**/__fixtures__",
     "!**/__mocks__",
@@ -35,7 +23,7 @@
   "scripts": {
     "example": "yarn workspace session-replay-react-native-example",
     "build": "bob build",
-    "clean": "del-cli android/build example/android/build example/android/app/build example/ios/build lib",
+    "clean": "del-cli example/android/build example/android/app/build example/ios/build lib",
     "prepack": "bob build",
     "typecheck": "tsc",
     "lint": "echo 'Linting temporarily disabled - TODO: fix ESLint config'",
@@ -64,7 +52,8 @@
     "hoistingLimits": "dependencies"
   },
   "dependencies": {
-    "@launchdarkly/js-sdk-common": "^2.20.0"
+    "@launchdarkly/js-sdk-common": "^2.20.0",
+    "@launchdarkly/session-replay": "workspace:*"
   },
   "devDependencies": {
     "@commitlint/config-conventional": "^19.8.1",
@@ -96,9 +85,8 @@
     "typescript": "^5.9.2"
   },
   "peerDependencies": {
-    "@launchdarkly/observability-react-native": ">=0.21.1",
+    "@launchdarkly/observability-react-native": ">=0.22.0",
     "@launchdarkly/react-native-client-sdk": "^10.12.5",
-    "@react-native-async-storage/async-storage": ">=1.17.0",
     "react": "*",
     "react-native": "*"
   },
@@ -124,14 +112,6 @@
         }
       ]
     ]
-  },
-  "codegenConfig": {
-    "name": "SessionReplayReactNativeSpec",
-    "type": "modules",
-    "jsSrcsDir": "src",
-    "android": {
-      "javaPackageName": "com.sessionreplayreactnative"
-    }
   },
   "prettier": {
     "quoteProps": "consistent",
@@ -175,7 +155,7 @@
     }
   },
   "create-react-native-library": {
-    "type": "turbo-module",
+    "type": "library",
     "languages": "kotlin-objc",
     "tools": [
       "eslint",

@@ -1,13 +1,16 @@
 {
 	"name": "@launchdarkly/observability-react-native",
 	"version": "0.21.2",
+	"description": "LaunchDarkly observability for React Native, delivered by the native iOS/Android SDKs",
 	"license": "Apache-2.0",
+	"author": "LaunchDarkly <sdks@launchdarkly.com>",
+	"homepage": "https://github.com/launchdarkly/observability-sdk/tree/main/sdk/%40launchdarkly/observability-react-native#readme",
 	"repository": {
 		"type": "git",
 		"url": "https://github.com/launchdarkly/observability-sdk.git"
 	},
 	"scripts": {
-		"build": "vite build",
+		"build": "vite build && vite build --mode web",
 		"docs": "typedoc",
 		"typegen": "tsc",
 		"test": "vitest run",
@@ -15,10 +18,18 @@
 	},
 	"main": "./dist/index.cjs",
 	"module": "./dist/index.js",
+	"react-native": "./dist/index.js",
+	"browser": "./dist/index.web.js",
 	"types": "./dist/index.d.ts",
 	"exports": {
 		".": {
 			"types": "./dist/index.d.ts",
+			"react-native": "./dist/index.js",
+			"browser": {
+				"import": "./dist/index.web.js",
+				"require": "./dist/index.web.cjs",
+				"default": "./dist/index.web.js"
+			},
 			"import": "./dist/index.js",
 			"require": "./dist/index.cjs",
 			"default": "./dist/index.js"
@@ -27,17 +38,36 @@
 			"types": "./metro.d.ts",
 			"require": "./metro.js",
 			"default": "./metro.js"
-		}
+		},
+		"./package.json": "./package.json"
 	},
 	"files": [
 		"dist",
 		"metro.js",
-		"metro.d.ts"
+		"metro.d.ts",
+		"src/native/NativeLDObservabilityReactNative.ts",
+		"android",
+		"ios",
+		"*.podspec",
+		"!ios/Tests",
+		"!android/build",
+		"!android/.gradle",
+		"!android/src/test"
 	],
+	"codegenConfig": {
+		"name": "LDObservabilityReactNativeSpec",
+		"type": "modules",
+		"jsSrcsDir": "src/native",
+		"android": {
+			"javaPackageName": "com.launchdarkly.observability.reactnative"
+		}
+	},
 	"publishConfig": {
 		"access": "public"
 	},
 	"dependencies": {
+		"@launchdarkly/observability": "workspace:*",
+		"@launchdarkly/session-replay": "workspace:*",
 		"@opentelemetry/api": "^1.9.0",
 		"@opentelemetry/core": "^2.0.1",
 		"@opentelemetry/exporter-logs-otlp-http": "^0.203.0",
@@ -59,6 +89,11 @@
 		"@launchdarkly/react-native-client-sdk": "^10.0.0",
 		"@react-native-async-storage/async-storage": ">=1.17.0",
 		"react-native": ">=0.70.0"
+	},
+	"peerDependenciesMeta": {
+		"@react-native-async-storage/async-storage": {
+			"optional": true
+		}
 	},
 	"devDependencies": {
 		"@launchdarkly/observability-shared": "workspace:*",

@@ -1,0 +1,331 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { context, propagation, trace } from '@opentelemetry/api'
+import { _setNativeBridgeForTesting } from '../native/bridge'
+import { nativeObservability } from '../native/NativeObservability'
+import { createFakeBridge, type FakeBridge } from '../__mocks__/fakeBridge'
+import { ObservabilityClient } from './ObservabilityClient'
+import { _LDObserve } from '../sdk/LDObserve'
+import { Observability } from '../plugin/observability'
+import { LogSeverity } from '../api/ObservabilityOptions'
+import type { ReactNativeOptions } from '../api/Options'
+
+// Native mode: the JS SDK records telemetry and the native SDK delivers it.
+
+const options: ReactNativeOptions = {
+	serviceName: 'test-service',
+	backendUrl: 'http://127.0.0.1:1',
+	otlpEndpoint: 'http://127.0.0.1:1',
+}
+
+let bridge: FakeBridge
+let client: ObservabilityClient | undefined
+
+async function startClient(clientOptions: ReactNativeOptions = options) {
+	client = new ObservabilityClient('mob-key', clientOptions)
+	_LDObserve._init(client)
+	await client.whenInitialized()
+	return client
+}
+
+const lastCall = (fn: ReturnType<typeof vi.fn>) => fn.mock.calls.at(-1)!
+
+beforeEach(() => {
+	bridge = createFakeBridge()
+	_setNativeBridgeForTesting(bridge as any)
+	nativeObservability._resetForTesting()
+	_LDObserve._resetForTesting()
+})
+
+afterEach(async () => {
+	await client?.stop()
+	client = undefined
+	// Each test builds a new tracer provider; OpenTelemetry only accepts one global registration.
+	trace.disable()
+	context.disable()
+	propagation.disable()
+	_setNativeBridgeForTesting(undefined)
+	nativeObservability._resetForTesting()
+	_LDObserve._resetForTesting()
+})
+
+describe('ObservabilityClient with the native SDK', () => {
+	it('starts the native SDK with the resolved options and reports its version', async () => {
+		const started = await startClient({
+			...options,
+			attributes: { team: 'mobile' },
+		})
+
+		expect(started.isNative()).toBe(true)
+		expect(started.nativeVersion()).toBe('0.70.2')
+		expect(_LDObserve.nativeVersion).toBe('0.70.2')
+		expect(bridge.start).toHaveBeenCalledWith(
+			'mob-key',
+			expect.any(String),
+			expect.objectContaining({
+				serviceName: 'test-service',
+				backendUrl: 'http://127.0.0.1:1',
+				attributes: expect.objectContaining({ team: 'mobile' }),
+			}),
+			undefined,
+		)
+	})
+
+	it('reports the native session id', async () => {
+		await startClient()
+		expect(_LDObserve.getSessionInfo().sessionId).toBe('native-session')
+	})
+
+	it('exports finished spans to native with ids, times, attributes and events', async () => {
+		await startClient()
+		_LDObserve.setAttributes({ plan: 'pro' })
+		const parent = _LDObserve.startSpan('parent')
+		const child = _LDObserve.startSpan(
+			'child',
+			{ attributes: { step: 2 } },
+			_LDObserve.getContextFromSpan(parent),
+		)
+		child.addEvent('checkpoint', { at: 'middle' })
+		child.end()
+		parent.end()
+		await _LDObserve.flush()
+
+		const spans = bridge.exportSpans.mock.calls.flatMap(([batch]) => batch)
+		const exportedChild = spans.find((s: any) => s.name === 'child')
+		const exportedParent = spans.find((s: any) => s.name === 'parent')
+		expect(exportedChild).toMatchObject({
+			traceId: exportedParent.traceId,
+			parentSpanId: exportedParent.spanId,
+			attributes: { step: 2, plan: 'pro' },
+			events: [{ name: 'checkpoint', attributes: { at: 'middle' } }],
+		})
+		expect(exportedParent.parentSpanId).toBe('')
+		expect(exportedChild.endTimeSeconds).toBeGreaterThanOrEqual(
+			exportedChild.startTimeSeconds,
+		)
+		expect(bridge.flush).toHaveBeenCalled()
+	})
+
+	it('sends logs to native with a severity number and the active span', async () => {
+		await startClient()
+		_LDObserve.startActiveSpan('work', (span) => {
+			_LDObserve.recordLog('legacy', 'warn', { a: 1 })
+			span.end()
+		})
+		_LDObserve.recordLog('flutter-style', {
+			severity: LogSeverity.error,
+			stackTrace: 'at foo()',
+			properties: { nested: { b: 2 } },
+		})
+
+		const [legacy] = bridge.recordLog.mock.calls[0]!
+		expect(legacy).toMatchObject({
+			message: 'legacy',
+			severityNumber: LogSeverity.warn,
+			attributes: { a: 1, 'log.source': 'react-native-plugin' },
+		})
+		expect(legacy.traceId).toMatch(/^[0-9a-f]{32}$/)
+		expect(legacy.attributes).not.toHaveProperty('highlight.session_id')
+
+		const [flutter] = lastCall(bridge.recordLog)
+		expect(flutter).toMatchObject({
+			message: 'flutter-style',
+			severityNumber: LogSeverity.error,
+			traceId: '',
+			attributes: { 'nested.b': 2, 'exception.stacktrace': 'at foo()' },
+		})
+	})
+
+	it('sends metrics to native with their kind and shared attributes', async () => {
+		await startClient()
+		_LDObserve.setAttributes({ plan: 'pro' })
+		_LDObserve.recordMetric({ name: 'fps', value: 60 })
+		_LDObserve.recordCount({ name: 'taps', value: 3 })
+		_LDObserve.recordIncr({ name: 'opens', value: 99 })
+		_LDObserve.recordHistogram({ name: 'latency', value: 12 })
+		_LDObserve.recordUpDownCounter({ name: 'queue', value: -1 })
+
+		expect(
+			bridge.recordMetric.mock.calls.map(([m]) => [
+				m.kind,
+				m.name,
+				m.value,
+			]),
+		).toEqual([
+			['gauge', 'fps', 60],
+			['count', 'taps', 3],
+			['incr', 'opens', 1],
+			['histogram', 'latency', 12],
+			['upDownCounter', 'queue', -1],
+		])
+		expect(bridge.recordMetric.mock.calls[0]![0].attributes).toEqual({
+			plan: 'pro',
+		})
+	})
+
+	it('sends track events to the single native emitter with context keys', async () => {
+		await startClient()
+		_LDObserve._setContextKeys({ user: 'u1' })
+		_LDObserve.track('purchase', { item: { sku: 'a1' } }, 9.5)
+
+		expect(lastCall(bridge.track)[0]).toEqual({
+			key: 'purchase',
+			data: expect.objectContaining({ 'item.sku': 'a1' }),
+			metricValue: 9.5,
+			contextKeys: { user: 'u1' },
+		})
+	})
+
+	it('sends screen views and clicks to native', async () => {
+		await startClient()
+		_LDObserve.trackScreenView('Checkout', {
+			screenClass: 'CheckoutScreen',
+			properties: { step: 1 },
+		})
+		_LDObserve.trackClick({ id: 'buy', text: 'Buy', x: 10.4, y: 20.6 })
+
+		expect(lastCall(bridge.trackScreenView)[0]).toEqual({
+			name: 'Checkout',
+			screenClass: 'CheckoutScreen',
+			properties: { step: 1 },
+		})
+		expect(lastCall(bridge.trackClick)[0]).toMatchObject({
+			id: 'buy',
+			text: 'Buy',
+			x: 10,
+			y: 21,
+			timestampMillis: expect.any(Number),
+		})
+	})
+
+	it('records exceptions as error spans exported to native', async () => {
+		await startClient()
+		_LDObserve.recordException('not an error', {
+			properties: { where: 'cart' },
+		})
+		await _LDObserve.flush()
+
+		const spans = bridge.exportSpans.mock.calls.flatMap(([batch]) => batch)
+		const error = spans.find((s: any) => s.name === 'error')
+		expect(error.attributes).toMatchObject({
+			'exception.message': 'not an error',
+			where: 'cart',
+		})
+		expect(error.statusCode).toBe(2)
+	})
+
+	it('emits app_reload when the native SDK was already running', async () => {
+		bridge.start.mockResolvedValue({
+			nativeVersion: '0.70.2',
+			sessionId: 'native-session',
+			alreadyStarted: true,
+		})
+		await startClient()
+		await _LDObserve.flush()
+
+		const spans = bridge.exportSpans.mock.calls.flatMap(([batch]) => batch)
+		expect(spans.some((s: any) => s.name === 'app_reload')).toBe(true)
+	})
+
+	it('shuts down the native SDK', async () => {
+		await startClient()
+		await _LDObserve.shutdown()
+		expect(bridge.shutdown).toHaveBeenCalledTimes(1)
+	})
+
+	it('falls back to the JavaScript pipeline when the native start fails', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+		bridge.start.mockRejectedValue(new Error('boom'))
+		const started = await startClient()
+
+		expect(started.isNative()).toBe(false)
+		expect(started.nativeVersion()).toBe('')
+		_LDObserve.recordLog('js', 'info')
+		expect(bridge.recordLog).not.toHaveBeenCalled()
+		warn.mockRestore()
+	})
+})
+
+describe('Observability plugin with the native SDK', () => {
+	const metadata = {
+		sdk: {
+			name: '@launchdarkly/react-native-client-sdk',
+			version: '10.0.0',
+		},
+		mobileKey: 'mob-key',
+	}
+
+	const identify = (hook: any, status = 'completed') =>
+		hook.afterIdentify(
+			{ context: { kind: 'user', key: 'u1' }, timeout: 5 },
+			{},
+			{ status },
+		)
+
+	it('forwards identify to native, which records LD.identify', async () => {
+		const plugin = new Observability(options)
+		const [hook] = plugin.getHooks!(metadata as any)
+		plugin.register({} as any, metadata as any)
+		identify(hook)
+		await _LDObserve.getSessionIdWhenReady(1000)
+		client = (_LDObserve as any)._sdk
+
+		expect(bridge.identify).toHaveBeenCalledWith(
+			{ user: 'u1' },
+			'u1',
+			true,
+			true,
+		)
+		expect(
+			bridge.recordLog.mock.calls.some(
+				([log]) => log.message === 'LD.identify',
+			),
+		).toBe(false)
+	})
+
+	it('records LD.identify in JS when contextFriendlyName is a function', async () => {
+		const plugin = new Observability({
+			...options,
+			contextFriendlyName: () => 'Friendly',
+		})
+		const [hook] = plugin.getHooks!(metadata as any)
+		plugin.register({} as any, metadata as any)
+		identify(hook)
+		await _LDObserve.getSessionIdWhenReady(1000)
+		client = (_LDObserve as any)._sdk
+
+		expect(bridge.identify).toHaveBeenCalledWith(
+			{ user: 'u1' },
+			'u1',
+			true,
+			false,
+		)
+		const log = bridge.recordLog.mock.calls.find(
+			([l]) => l.message === 'LD.identify',
+		)?.[0]
+		expect(log.attributes).toMatchObject({
+			key: 'Friendly',
+			canonicalKey: 'u1',
+		})
+	})
+
+	it('sends the client track hook to the native emitter', async () => {
+		const plugin = new Observability(options)
+		const [hook] = plugin.getHooks!(metadata as any)
+		plugin.register({} as any, metadata as any)
+		await _LDObserve.getSessionIdWhenReady(1000)
+		client = (_LDObserve as any)._sdk
+
+		hook!.afterTrack!({
+			key: 'checkout',
+			context: { kind: 'user', key: 'u1' },
+			data: { cart: 3 },
+			metricValue: 2,
+		} as any)
+
+		expect(lastCall(bridge.track)[0]).toMatchObject({
+			key: 'checkout',
+			data: { cart: 3 },
+			metricValue: 2,
+		})
+	})
+})

@@ -1,0 +1,204 @@
+import type { Attributes, AttributeValue, HrTime } from '@opentelemetry/api'
+import type { ReadableSpan } from '@opentelemetry/sdk-trace-base'
+import type { AnalyticsOptions } from '../api/ObservabilityOptions'
+import { LogSeverity } from '../api/ObservabilityOptions'
+import type { ReactNativeOptions } from '../api/Options'
+import type {
+	PrivacyOptions,
+	SessionReplayOptions,
+} from '../api/SessionReplayOptions'
+import type { InstrumentationManagerOptions } from '../client/resolveOptions'
+
+/** Wire shapes sent to the native module; see `NativeLDObservabilityReactNative.ts`. */
+export type WireObservabilityOptions = {
+	isEnabled: boolean
+	serviceName: string
+	serviceVersion?: string
+	otlpEndpoint: string
+	backendUrl: string
+	contextFriendlyName?: string
+	attributes: Record<string, AttributeValue>
+	customHeaders: Record<string, string>
+	sessionBackgroundTimeoutMillis?: number
+	logsApiLevel: number
+	debug: boolean
+	metricsEnabled: boolean
+	traces: { includeErrors: boolean; includeSpans: boolean }
+	analytics: Required<AnalyticsOptions>
+	instrumentation: { launchTimes: boolean; crashReporting: boolean }
+}
+
+export type WireSessionReplayOptions = {
+	isEnabled: boolean
+	serviceName?: string
+	sampleRate: number
+	frameRate: number
+	scale: number
+	imageQuality: number
+	privacy: Required<PrivacyOptions>
+}
+
+export type WireSpan = {
+	name: string
+	traceId: string
+	spanId: string
+	parentSpanId: string
+	startTimeSeconds: number
+	endTimeSeconds: number
+	statusCode: number
+	attributes: Attributes
+	events: Array<{ name: string; attributes: Attributes }>
+}
+
+const INVALID_SPAN_ID = '0000000000000000'
+
+export function toWireObservabilityOptions(
+	options: ReactNativeOptions,
+	resolved: InstrumentationManagerOptions,
+	extraAttributes: Attributes,
+): WireObservabilityOptions {
+	// Only explicitly configured customHeaders: the native SDK adds its own project header.
+	return {
+		isEnabled: options.isEnabled ?? true,
+		serviceName: resolved.serviceName,
+		// Unset keeps the native default, the host app's version.
+		...(options.serviceVersion
+			? { serviceVersion: options.serviceVersion }
+			: {}),
+		otlpEndpoint: resolved.otlpEndpoint,
+		backendUrl: resolved.backendUrl,
+		...(typeof options.contextFriendlyName === 'string'
+			? { contextFriendlyName: options.contextFriendlyName }
+			: {}),
+		attributes: compactAttributes({
+			...resolved.resourceAttributes,
+			...extraAttributes,
+		}),
+		customHeaders: { ...(options.customHeaders ?? {}) },
+		...(options.sessionBackgroundTimeout !== undefined
+			? {
+					sessionBackgroundTimeoutMillis:
+						options.sessionBackgroundTimeout,
+				}
+			: {}),
+		logsApiLevel: resolved.logsApiLevel ?? LogSeverity.info,
+		debug: resolved.debug,
+		metricsEnabled: !resolved.disableMetrics,
+		traces: {
+			includeErrors: !resolved.disableErrorTracking,
+			includeSpans: !resolved.disableTraces,
+		},
+		analytics: {
+			taps: options.analytics?.taps ?? true,
+			views: options.analytics?.views ?? true,
+			trackEvents: options.analytics?.trackEvents ?? true,
+			appLifecycle: options.analytics?.appLifecycle ?? true,
+			appLaunch: options.analytics?.appLaunch ?? true,
+		},
+		instrumentation: {
+			launchTimes: options.instrumentation?.launchTimes ?? true,
+			crashReporting: options.instrumentation?.crashReporting ?? false,
+		},
+	}
+}
+
+export function toWireSessionReplayOptions(
+	options: SessionReplayOptions,
+): WireSessionReplayOptions {
+	const privacy = options.privacy ?? {}
+	return {
+		isEnabled: options.isEnabled ?? true,
+		...(options.serviceName ? { serviceName: options.serviceName } : {}),
+		sampleRate: options.sampleRate ?? 1.0,
+		frameRate: options.frameRate ?? 1.0,
+		scale:
+			options.scale !== undefined && options.scale > 0
+				? options.scale
+				: 1.0,
+		imageQuality: options.imageQuality ?? 0.3,
+		privacy: {
+			maskTextInputs: privacy.maskTextInputs ?? true,
+			maskWebViews: privacy.maskWebViews ?? false,
+			maskLabels: privacy.maskLabels ?? false,
+			maskImages: privacy.maskImages ?? false,
+			minimumAlpha: privacy.minimumAlpha ?? 0.02,
+			maskTestIDs: [...(privacy.maskTestIDs ?? [])],
+			unmaskTestIDs: [...(privacy.unmaskTestIDs ?? [])],
+		},
+	}
+}
+
+function hrTimeToSeconds(time: HrTime): number {
+	return time[0] + time[1] / 1e9
+}
+
+export function toWireSpan(span: ReadableSpan): WireSpan {
+	const context = span.spanContext()
+	const parentSpanId = span.parentSpanContext?.spanId
+	return {
+		name: span.name,
+		traceId: context.traceId,
+		spanId: context.spanId,
+		parentSpanId:
+			parentSpanId && parentSpanId !== INVALID_SPAN_ID
+				? parentSpanId
+				: '',
+		startTimeSeconds: hrTimeToSeconds(span.startTime),
+		endTimeSeconds: hrTimeToSeconds(span.endTime),
+		statusCode: span.status.code,
+		attributes: compactAttributes(span.attributes),
+		events: span.events.map((event) => ({
+			name: event.name,
+			attributes: compactAttributes(event.attributes ?? {}),
+		})),
+	}
+}
+
+/** Drops `undefined`/`null` values, which the native bridges cannot carry. */
+export function compactAttributes(
+	attributes: Attributes,
+): Record<string, AttributeValue> {
+	const result: Record<string, AttributeValue> = {}
+	for (const [key, value] of Object.entries(attributes)) {
+		if (value !== undefined && value !== null) {
+			result[key] = value
+		}
+	}
+	return result
+}
+
+const SEVERITY_BY_LEVEL: Record<string, LogSeverity> = {
+	trace: LogSeverity.trace,
+	debug: LogSeverity.debug,
+	info: LogSeverity.info,
+	log: LogSeverity.info,
+	warn: LogSeverity.warn,
+	warning: LogSeverity.warn,
+	error: LogSeverity.error,
+	fatal: LogSeverity.fatal,
+}
+
+/** Maps a log level name (`'info'`, `'warn'`, ...) or severity number to an OpenTelemetry severity number. */
+export function toSeverityNumber(level: string | number | undefined): number {
+	if (typeof level === 'number') return level
+	return (
+		SEVERITY_BY_LEVEL[(level ?? 'info').toLowerCase()] ?? LogSeverity.info
+	)
+}
+
+const LEVEL_BY_SEVERITY: Array<[number, string]> = [
+	[LogSeverity.fatal, 'fatal'],
+	[LogSeverity.error, 'error'],
+	[LogSeverity.warn, 'warn'],
+	[LogSeverity.info, 'info'],
+	[LogSeverity.debug, 'debug'],
+	[LogSeverity.trace, 'trace'],
+]
+
+/** Maps an OpenTelemetry severity number to its level name. */
+export function toLevelName(severity: number): string {
+	for (const [threshold, name] of LEVEL_BY_SEVERITY) {
+		if (severity >= threshold) return name
+	}
+	return 'trace'
+}

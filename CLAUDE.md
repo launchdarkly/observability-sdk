@@ -48,8 +48,8 @@ yarn publish:highlight    # highlight.run + @highlight-run/* packages
 | `session-replay` | Browser SDK - session replay (thin wrapper over `@launchdarkly/o11y`) |
 | `observability-shared` | Internal shared types and GraphQL codegen (private) |
 | `observability-node` | Node.js SDK |
-| `observability-react-native` | React Native SDK |
-| `react-native-ld-session-replay` | React Native session replay |
+| `observability-react-native` | React Native SDK; owns the native bridge for observability and session replay, and delegates to `observability` on web |
+| `react-native-ld-session-replay` | React Native session replay (JavaScript only; native through `observability-react-native`, web through `session-replay`) |
 | `observability-python` | Python SDK |
 | `observability-dotnet` | .NET SDK |
 | `observability-android` | Android SDK |
@@ -65,7 +65,7 @@ The Android (`sdk/@launchdarkly/observability-android`) and iOS (`sdk/@launchdar
 
 | SDK | iOS bridge | Android bridge |
 |-----|------------|----------------|
-| React Native session replay | `sdk/@launchdarkly/react-native-ld-session-replay/ios` | `sdk/@launchdarkly/react-native-ld-session-replay/android` |
+| React Native (observability and session replay) | `sdk/@launchdarkly/observability-react-native/ios` | `sdk/@launchdarkly/observability-react-native/android` |
 | Flutter | `sdk/flutter/packages/observability/ios` | `sdk/flutter/packages/observability/android` |
 | .NET MAUI | `sdk/@launchdarkly/mobile-dotnet/macios/native/LDObserve` | `sdk/@launchdarkly/mobile-dotnet/android/native` |
 
@@ -74,7 +74,7 @@ When working on mobile code:
 - A change to a native SDK's public API, defaults, or behavior needs a search of the bridges for the changed symbols, and the bridges updated in the same change.
 - A wrapper bug whose cause is in a native SDK gets fixed in the native SDK, not worked around in the bridge.
 - iOS and Android should behave the same; a behavior change in one usually needs the matching change in the other.
-- Published wrappers depend on released native versions, pinned in `SessionReplayReactNative.podspec`, Flutter's `launchdarkly_flutter_observability.podspec` and `ios/launchdarkly_flutter_observability/Package.swift` (these two must agree), and the Android Gradle files. Bump the pins after the native release ships.
+- Published wrappers depend on released native versions, pinned in `LDObservabilityReactNative.podspec`, Flutter's `launchdarkly_flutter_observability.podspec` and `ios/launchdarkly_flutter_observability/Package.swift` (these two must agree), and the Android Gradle files. Bump the pins after the native release ships.
 - To build a wrapper against the in-repo iOS SDK instead of the released one, set `LD_USE_LOCAL_NATIVE=1` (Flutter, and the React Native `example-legacy` Podfile). The .NET MAUI bridge always builds against the in-repo SDK.
 
 ### iOS SDK
