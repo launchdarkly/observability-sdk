@@ -18,6 +18,11 @@ const _highlightProjectIdAttr = 'highlight.project_id';
 class Otel {
   static final List<TracerProviderBase> _tracerProviders = [];
 
+  /// Whether a tracer provider from [setup] is registered, so that a span
+  /// started now is recorded rather than dropped. False while the asynchronous
+  /// boot is still running, and when observability is disabled.
+  static bool get isTracingReady => _tracerProviders.isNotEmpty;
+
   static LogRecorder? _logRecorder;
 
   /// The platform-appropriate log recorder, set during [setup]. `null` before

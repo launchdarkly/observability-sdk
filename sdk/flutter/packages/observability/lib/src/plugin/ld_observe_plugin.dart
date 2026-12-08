@@ -18,6 +18,7 @@ import '../otel/feature_flag_convention.dart';
 import '../otel/setup.dart';
 import '../otel/symbols_id.dart';
 import '../platform/ld_observe_platform.dart';
+import 'exposure_deduper.dart';
 import 'observability_config.dart';
 
 const _logName = 'LDObserve';
@@ -25,18 +26,25 @@ const _launchDarklyObservabilityName = 'launchdarkly-observability';
 const _launchDarklyObservabilityPluginName =
     '$_launchDarklyObservabilityName-plugin';
 
-/// Hook that opens a span around each flag evaluation and records the
-/// evaluation as an event. Cross-platform (Dart OpenTelemetry).
+/// Hook that records each flag evaluation as a span carrying the evaluation as
+/// an event. Cross-platform (Dart OpenTelemetry).
 ///
 /// Inert unless its plugin owns the pipeline, so an ignored repeat init does
 /// not record every evaluation, track and identify a second time.
 final class _ObservabilityHook extends Hook {
-  static const _evalSpanDataName = 'eval-span';
   static const _launchDarklyObservabilityHookName = 'LDClient-hook';
 
-  _ObservabilityHook(this._plugin);
+  _ObservabilityHook(this._plugin)
+    : _exposures = ExposureDeduper(
+        window: _plugin.observability.flagExposureDedupeWindow,
+      );
 
   final LDObservePlugin _plugin;
+
+  /// Collapses repeated evaluations resolving to the same result, which the
+  /// Android and iOS client SDKs do for native evaluations in their own
+  /// `DedupingHook`.
+  final ExposureDeduper _exposures;
 
   final HookMetadata _metadata = const HookMetadata(
     name: _launchDarklyObservabilityHookName,
@@ -45,16 +53,30 @@ final class _ObservabilityHook extends Hook {
   @override
   HookMetadata get metadata => _metadata;
 
+  /// Records the evaluation, unless the same result was already recorded within
+  /// the dedupe window.
+  ///
+  /// The span is opened here rather than in `beforeEvaluation` because the
+  /// result it is deduplicated by is only known once the evaluation has run,
+  /// and a suppressed evaluation should produce no span at all. React Native
+  /// records its evaluation spans the same way.
   @override
-  UnmodifiableMapView<String, dynamic> beforeEvaluation(
+  UnmodifiableMapView<String, dynamic> afterEvaluation(
     EvaluationSeriesContext hookContext,
     UnmodifiableMapView<String, dynamic> data,
+    LDEvaluationDetail<LDValue> detail,
   ) {
     if (!_plugin._isActive) {
       return data;
     }
+
+    final exposure = _exposureKey(hookContext, detail);
+    if (!_exposures.shouldRecord(exposure)) {
+      return data;
+    }
+
     // Match the native iOS/Android exporters: a span named "evaluation" with
-    // the feature flag key/provider/context set up front so the backend
+    // the feature flag key/provider/context on the span itself so the backend
     // recognizes it as a flag evaluation.
     final span = ObserveOtel.startSpan(
       FeatureFlagConvention.spanName,
@@ -63,35 +85,46 @@ final class _ObservabilityHook extends Hook {
         context: hookContext.context,
       ),
     );
+    spanAddEvent(
+      span,
+      FeatureFlagConvention.eventName,
+      FeatureFlagConvention.getEventAttributes(
+        key: hookContext.flagKey,
+        detail: detail,
+        environmentId: hookContext.environmentId,
+        context: hookContext.context,
+      ),
+    );
+    span.setStatus(SpanStatusCode.ok);
+    span.end();
 
-    var updated = Map<String, dynamic>.from(data);
-    updated[_evalSpanDataName] = span;
-    return UnmodifiableMapView(updated);
-  }
-
-  @override
-  UnmodifiableMapView<String, dynamic> afterEvaluation(
-    EvaluationSeriesContext hookContext,
-    UnmodifiableMapView<String, dynamic> data,
-    LDEvaluationDetail<LDValue> detail,
-  ) {
-    final span = data[_evalSpanDataName] as Span?;
-
-    if (span != null) {
-      spanAddEvent(
-        span,
-        FeatureFlagConvention.eventName,
-        FeatureFlagConvention.getEventAttributes(
-          key: hookContext.flagKey,
-          detail: detail,
-          environmentId: hookContext.environmentId,
-          context: hookContext.context,
-        ),
-      );
-      span.setStatus(SpanStatusCode.ok);
-      span.end();
+    // Evaluations before the pipeline is ready are dropped rather than
+    // exported, and must not start a window that suppresses the exposures
+    // after it. The plugin is active from the moment its asynchronous boot
+    // starts, so this is the common case at startup.
+    if (Otel.isTracingReady) {
+      _exposures.markRecorded(exposure);
     }
     return data;
+  }
+
+  /// Identifies the result an evaluation resolved to, so that two evaluations
+  /// agreeing on all of it are the same exposure. Mirrors the native SDKs'
+  /// `EvaluationExposureKey`.
+  static String _exposureKey(
+    EvaluationSeriesContext hookContext,
+    LDEvaluationDetail<LDValue> detail,
+  ) {
+    final reason = detail.reason;
+    final context = hookContext.context;
+    return [
+      hookContext.flagKey,
+      detail.value,
+      detail.variationIndex ?? '',
+      reason?.kind.name ?? '',
+      reason?.ruleId ?? '',
+      context != null && context.valid ? context.canonicalKey : '',
+    ].join('|');
   }
 
   @override
@@ -106,6 +139,12 @@ final class _ObservabilityHook extends Hook {
     // `ObservabilityHook.AfterIdentify`. The native side ignores incomplete
     // identifies, so the `completed` flag is forwarded as-is.
     final context = hookContext.context;
+    if (result is IdentifyComplete) {
+      // The evaluations recorded so far describe an earlier context, so the
+      // first evaluation of each flag after an identify is recorded again. A
+      // failed identify leaves the context unchanged.
+      _exposures.reset();
+    }
     if (_plugin._isActive && context.valid) {
       ObserveOtel.identify(
         contextKeys: context.keys,

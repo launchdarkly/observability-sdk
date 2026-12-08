@@ -120,7 +120,7 @@ await LDObserve.initStandalone(
 
 While `ObservabilityOptions.isEnabled` is `true`, the SDK records the following. Each item names the option that controls it:
 
-- **Feature flag evaluations**: a span for each evaluation, from the hook `LDObserve.init` registers on your client. Not recorded by `initStandalone`, which has no client.
+- **Feature flag evaluations**: a span for each evaluation, from the hook `LDObserve.init` registers on your client. Not recorded by `initStandalone`, which has no client. See [Feature flag evaluations](#feature-flag-evaluations) for how repeated evaluations are collapsed.
 - **Clicks**: every tap, resolved to the widget it landed on. Controlled by `AnalyticsOptions.taps` and requires `SessionReplayCapture`; see [Clicks (taps)](#clicks-taps).
 - **Screen views**: reported by `LDNavigatorObserver` or `LDObserve.trackScreenView`, and controlled by `AnalyticsOptions.views`. See [Screen views](#screen-views-navigation).
 - **App lifecycle**: a span on each Flutter `AppLifecycleState` change and, on iOS and Android, native foreground/background spans. Controlled by `AnalyticsOptions.appLifecycle`.
@@ -147,6 +147,23 @@ runZonedGuarded(
   zoneSpecification: LDObserve.zoneSpecification(),
 );
 ```
+
+## Feature flag evaluations
+
+A widget that reads a flag re-evaluates it on every rebuild, which would record the same exposure over and over. The SDK therefore records an evaluation only when its result changes, or when `flagExposureDedupeWindow` has passed since the same result was last recorded. Two evaluations have the same result when they agree on the flag key, value, variation, reason and context. The window is cleared by `identify`, so the first evaluation of each flag for a new context is always recorded.
+
+The window defaults to 10 minutes, matching the Android and iOS SDKs. Set it to `Duration.zero` to record every evaluation:
+
+```dart
+LDObserve.init(
+  client,
+  observability: const ObservabilityOptions(
+    flagExposureDedupeWindow: Duration(minutes: 1), // or Duration.zero
+  ),
+);
+```
+
+Deduplication affects telemetry only. Analytics events are unchanged, so the evaluation counts LaunchDarkly reports for your flags stay the same.
 
 ## Native-only options
 

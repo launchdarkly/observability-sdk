@@ -302,6 +302,16 @@ class ObservabilityOptions {
   /// Defaults to 15 minutes.
   final Duration sessionBackgroundTimeout;
 
+  /// How long an identical flag evaluation — the same flag key, value,
+  /// variation, reason and context — is suppressed before it is recorded
+  /// again, so that re-evaluating a flag on every rebuild does not record an
+  /// exposure each time. The window resets when the context changes after an
+  /// identify. [Duration.zero] records every evaluation.
+  ///
+  /// Applies on every platform, because Flutter evaluates flags in Dart.
+  /// Defaults to 10 minutes, matching Android and iOS.
+  final Duration flagExposureDedupeWindow;
+
   /// Minimum severity of logs forwarded to the OpenTelemetry logs pipeline.
   /// Use [ObservabilityLogLevel.none] to disable logs. Mirrors Android/iOS
   /// `logsApiLevel`. Native-only. Defaults to [ObservabilityLogLevel.info].
@@ -336,6 +346,7 @@ class ObservabilityOptions {
     this.attributes,
     this.customHeaders = const {},
     this.sessionBackgroundTimeout = const Duration(minutes: 15),
+    this.flagExposureDedupeWindow = const Duration(minutes: 10),
     this.logsApiLevel = ObservabilityLogLevel.info,
     this.traces = const TracesOptions(),
     this.metricsEnabled = true,
@@ -360,6 +371,7 @@ extension ObservabilityOptionsCopy on ObservabilityOptions {
         attributes: attributes,
         customHeaders: customHeaders,
         sessionBackgroundTimeout: sessionBackgroundTimeout,
+        flagExposureDedupeWindow: flagExposureDedupeWindow,
         logsApiLevel: logsApiLevel,
         traces: traces,
         metricsEnabled: metricsEnabled,
