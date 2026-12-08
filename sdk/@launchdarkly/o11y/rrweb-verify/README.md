@@ -26,40 +26,58 @@ the LaunchDarkly backend.
 Useful variants:
 
 ```sh
-# Re-record the committed baseline after an intentional re-baseline.
+# Re-record the committed baseline after an intentional re-baseline. The
+# fixture is only replaced after strict event and replay assertions pass.
 yarn workspace @launchdarkly/o11y test:rrweb --update-baseline
 
 # Replay a previously saved session (JSON or gzipped JSON), no recording.
 # Use an absolute path, or a path relative to the directory where yarn was
-# invoked.
+# invoked. Verifier-saved artifacts carry privacySetting under metadata;
+# --replay honors it.
 yarn workspace @launchdarkly/o11y test:rrweb --skip-record --replay /absolute/path/to/session.json.gz
 
 # Watch the browser.
 yarn workspace @launchdarkly/o11y test:rrweb --headful
 
-# Require the candidate iframe fixes (expected to fail on the current pin).
+# Write artifacts somewhere else (absolute paths avoid workspace-cwd
+# ambiguity).
+yarn workspace @launchdarkly/o11y test:rrweb --artifacts-dir /absolute/path/to/artifacts
+
+# Require the candidate iframe fixes.
 yarn test:rrweb:candidate
 # Equivalent environment form:
 RRWEB_VERIFY_CANDIDATE_FIXES=1 yarn test:rrweb
 ```
 
+After changing the submodule pin, run `yarn install` at the repository root
+before building if the fork's dependency manifest changed. The rrweb
+workspaces use the root lockfile; `yarn install --immutable` should succeed
+from a clean checkout.
+
 ### Baseline behavior versus candidate fixes
 
 The default `yarn test:rrweb` run is the reusable current-pin check. It passes
-when the verifier itself is healthy and reports `BASELINE ISSUE` for two known
-rrweb behaviors that the fork candidate is expected to fix:
+when the verifier itself is healthy and reports `BASELINE ISSUE` for behavior
+that differs from the candidate fixes. On prior pin
+`964641cbbe5b02221046e30a05da41d7fde9e5c2` it reports three known rrweb
+behaviors:
 
 1. a same-origin iframe matched by `blockSelector` has its child document
-   serialized through an `isAttachIframe` mutation, and
-2. three `takeFullSnapshot()` calls after an iframe mutation leave duplicate
+   serialized through an `isAttachIframe` mutation,
+2. the same leak occurs when the iframe is matched by the default
+   `highlight-block` class while `blockSelector` matches nothing, and
+3. three `takeFullSnapshot()` calls after an iframe mutation leave duplicate
    observers, so the next real iframe mutation is emitted more than once.
 
+With candidate pin `eedbb0273c85e1f99c01879d234b2299e8cce1e7`, all three cases
+pass in default mode.
+
 `yarn test:rrweb:candidate` (or `RRWEB_VERIFY_CANDIDATE_FIXES=1`) turns those
-two expectations into hard assertions. It is intentionally red on the current
-pin and must pass after the candidate pin is applied. The stylesheet-resync
-scenario is an invariant, not a baseline-issue report: it must pass in both
-modes. All sessions run even when a candidate assertion fails, and the process
-exits nonzero after writing the per-session artifacts.
+iframe expectations into hard assertions. It is intentionally red on the old
+pin and passes on the candidate pin. The stylesheet-resync scenarios are
+invariants, not baseline-issue reports: they must pass in both modes. All
+sessions run even when a candidate assertion fails, and the process exits
+nonzero after writing the per-session artifacts.
 
 Run output and captured sessions are written to
 `sdk/@launchdarkly/o11y/rrweb-verify/.artifacts/` (gitignored). The process
@@ -95,10 +113,13 @@ exits nonzero if any assertion fails and writes `failure.json`.
   the worker path. The verifier base64-decodes and zlib-decompresses the
   actual `pushSessionEvents` payload before asserting on events.
 - **Blocked same-origin iframe**: a real child document loads under an
-  iframe matched by `blockSelector`. The verifier checks whether the child
-  document sentinel and `isAttachIframe` mutation were captured and whether
-  they reach replay. Baseline mode reports the known issue; candidate mode
+  iframe matched by `blockSelector`, and a second case matches only the
+  default `highlight-block` class (with a deliberately non-matching
+  `blockSelector`). The verifier checks whether the child document sentinel
+  and `isAttachIframe` mutation were captured and whether they reach replay.
+  On the old pin baseline mode reports the known issue; candidate mode
   requires no child serialization, attach mutation, or replayed sentinel.
+  Both pass on the candidate pin.
 - **Repeated full snapshots**: a same-origin iframe is mutated once, then
   `record.takeFullSnapshot()` runs three times, then the iframe is mutated
   again. The verifier counts mutation events for each real change and checks
@@ -108,9 +129,12 @@ exits nonzero if any assertion fails and writes `failure.json`.
 - **Fork stylesheet resync**: a synthetic script displaces rrweb's CSSOM
   patch, inserts `.missed` in the middle of a grown sheet, and the verifier
   requires exactly one resync event at index 1 plus the replay order
-  `.first`, `.missed`, `.second`, `.third`. This complements the existing
-  unit test `src/__tests__/record-stylesheet-resync.test.ts`, which runs in
-  the normal o11y suite.
+  `.first`, `.missed`, `.second`, `.third`. A second scenario sets
+  `styleSheetResyncInterval: 0`: ordinary CSSOM inserts must still record and
+  replay, while the displaced-patch `.missed` insert must not be resynced.
+  This complements the existing unit test
+  `src/__tests__/record-stylesheet-resync.test.ts`, which runs in the normal
+  o11y suite.
 - **Replay**: the rrweb `Replayer` built from the same submodule applies the
   captured events; assertions cover the resulting DOM, input value, blocked
   element and inserted CSS rule.
@@ -130,9 +154,9 @@ exits nonzero if any assertion fails and writes `failure.json`.
   by the SDK unit tests instead.
 - Canvas, cross-origin iframes, shadow DOM, network recording and mobile
   wrappers are out of scope. Same-origin iframe blocking/observer lifecycle
-  is covered; iframe navigation/pagehide and same-origin to cross-origin
-  transitions are not. Add focused cases when a submodule change touches
-  those paths.
+  and CSSOM resync opt-out are covered; iframe navigation/pagehide,
+  same-origin to cross-origin transitions, and private listener counts are
+  not. Add focused cases when a submodule change touches those paths.
 - The duplicate-observer check uses emitted event counts after repeated full
   snapshots as the black-box signal. It does not inspect rrweb's private
   observer/buffer collections or listener counts.

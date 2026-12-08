@@ -99,12 +99,20 @@
 			"dependsOn": ["build"],
 			"cache": false,
 			"outputs": [],
-			"env": ["RRWEB_VERIFY_CANDIDATE_FIXES"]
+			"env": ["RRWEB_VERIFY_CANDIDATE_FIXES"],
+			"passThroughEnv": [
+				"RRWEB_VERIFY_CHROME",
+				"PUPPETEER_EXECUTABLE_PATH"
+			]
 		},
 		"test:rrweb:candidate": {
 			"dependsOn": ["build"],
 			"cache": false,
-			"outputs": []
+			"outputs": [],
+			"passThroughEnv": [
+				"RRWEB_VERIFY_CHROME",
+				"PUPPETEER_EXECUTABLE_PATH"
+			]
 		},
 		"@launchdarkly/o11y#test:rrweb": {
 			"dependsOn": [
@@ -115,7 +123,11 @@
 			],
 			"cache": false,
 			"outputs": [],
-			"env": ["RRWEB_VERIFY_CANDIDATE_FIXES"]
+			"env": ["RRWEB_VERIFY_CANDIDATE_FIXES"],
+			"passThroughEnv": [
+				"RRWEB_VERIFY_CHROME",
+				"PUPPETEER_EXECUTABLE_PATH"
+			]
 		},
 		"@launchdarkly/o11y#test:rrweb:candidate": {
 			"dependsOn": [
@@ -125,7 +137,11 @@
 				"highlight.run#build"
 			],
 			"cache": false,
-			"outputs": []
+			"outputs": [],
+			"passThroughEnv": [
+				"RRWEB_VERIFY_CHROME",
+				"PUPPETEER_EXECUTABLE_PATH"
+			]
 		}
 	},
 	"globalEnv": ["DOPPLER_TOKEN", "NODE_ENV"],

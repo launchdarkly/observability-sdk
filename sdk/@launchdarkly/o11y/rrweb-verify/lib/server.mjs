@@ -70,10 +70,12 @@ export async function startVerifierServer({ rrwebUmd }) {
 				return
 			}
 			if (req.method === 'GET' && url.pathname === '/iframe') {
-				const role =
-					url.searchParams.get('role') === 'blocked'
-						? 'blocked'
-						: 'observed'
+				const requestedRole = url.searchParams.get('role')
+				const role = ['blocked', 'blocked-class'].includes(
+					requestedRole,
+				)
+					? requestedRole
+					: 'observed'
 				sendText(
 					res,
 					200,

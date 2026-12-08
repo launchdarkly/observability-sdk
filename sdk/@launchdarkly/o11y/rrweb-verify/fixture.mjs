@@ -31,13 +31,18 @@ export const iframeChildHtml = `<!doctype html>
 `
 
 export function iframeFixtureHtml(role) {
-	const id = role === 'blocked' ? 'blocked-frame' : 'observed-frame'
+	const blocked = role === 'blocked' || role === 'blocked-class'
+	const id = blocked ? 'blocked-frame' : 'observed-frame'
+	// The class case deliberately gives the iframe a selector that does not
+	// match. Only the SDK's blockClass option can suppress its document.
+	const classAttribute =
+		role === 'blocked-class' ? ' class="highlight-block"' : ''
 	return `<!doctype html>
 <html>
 <head><meta charset="utf-8" /><title>iframe verifier fixture</title></head>
 <body>
 	<h1>Iframe fixture</h1>
-	<iframe id="${id}" src="/iframe-child"></iframe>
+	<iframe id="${id}"${classAttribute} src="/iframe-child"></iframe>
 </body>
 </html>
 `

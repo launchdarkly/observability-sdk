@@ -105,9 +105,9 @@ Options:
   --allow-pin-mismatch     Allow rrweb HEAD to differ from the superproject
                            gitlink (useful while preparing a pin bump).
   --candidate-fixes        Require the iframe fixes from the fork candidate:
-                           blocked iframes must not serialize their document,
-                           and repeated full snapshots must not duplicate
-                           iframe mutation observers.
+                           selector- and class-blocked iframes must not
+                           serialize their documents, and repeated full
+                           snapshots must not duplicate iframe observers.
   -h, --help               Show this help.
 
 Environment:
@@ -389,6 +389,7 @@ async function main() {
 	})
 	const server = await startVerifierServer({ rrwebUmd })
 	let strictEvents
+	let strictValidationFailed = false
 
 	try {
 		if (!args.skipRecord) {
@@ -428,6 +429,17 @@ async function main() {
 					blockSelector: '#blocked-frame',
 				},
 				{
+					name: 'iframe-blocked-class',
+					mode: 'plugin',
+					privacySetting: 'none',
+					sdkArtifact: '@launchdarkly/session-replay',
+					sdkUmd: sessionReplayUmd,
+					sdkGlobal: 'SessionReplay',
+					scenario: 'iframe-blocked-class',
+					blockSelector: '#selector-does-not-match',
+					blockClass: 'highlight-block',
+				},
+				{
 					name: 'iframe-duplicates',
 					mode: 'plugin',
 					privacySetting: 'none',
@@ -436,6 +448,16 @@ async function main() {
 					sdkGlobal: 'SessionReplay',
 					scenario: 'iframe-duplicates',
 					blockSelector: '#blocked',
+				},
+				{
+					name: 'stylesheet-resync-disabled',
+					mode: 'plugin',
+					privacySetting: 'none',
+					sdkArtifact: '@launchdarkly/session-replay',
+					sdkUmd: sessionReplayUmd,
+					sdkGlobal: 'SessionReplay',
+					scenario: 'stylesheet-resync-disabled',
+					styleSheetResyncInterval: 0,
 				},
 				{
 					name: 'stylesheet-resync',
@@ -456,6 +478,7 @@ async function main() {
 					sdkGlobal,
 					scenario = 'standard',
 					blockSelector = '#blocked',
+					blockClass = 'highlight-block',
 					styleSheetResyncInterval = 100,
 				} = session
 				let captured
@@ -469,6 +492,7 @@ async function main() {
 						mode,
 						scenario,
 						blockSelector,
+						blockClass,
 						styleSheetResyncInterval,
 					})
 				} catch (error) {
@@ -483,10 +507,6 @@ async function main() {
 					console.error(`  FAIL ${name} (record): ${failure.error}`)
 					continue
 				}
-				if (name === 'strict') {
-					strictEvents = captured.events
-				}
-
 				let replay
 				const sessionFailures = []
 				try {
@@ -525,12 +545,18 @@ async function main() {
 					runAssertion('events', () =>
 						assertControlSession(captured.events),
 					)
-				} else if (scenario === 'iframe-blocked') {
-					behavior.events = runAssertion('iframe-blocked', () =>
+				} else if (
+					scenario === 'iframe-blocked' ||
+					scenario === 'iframe-blocked-class'
+				) {
+					behavior.events = runAssertion(scenario, () =>
 						assertIframeBlockedSession(
 							captured.events,
 							captured.scenarioState,
-							{ candidateFixes: args.candidateFixes },
+							{
+								candidateFixes: args.candidateFixes,
+								scenario,
+							},
 						),
 					)
 				} else if (scenario === 'iframe-duplicates') {
@@ -541,11 +567,15 @@ async function main() {
 							{ candidateFixes: args.candidateFixes },
 						),
 					)
-				} else if (scenario === 'stylesheet-resync') {
-					behavior.events = runAssertion('stylesheet-resync', () =>
+				} else if (scenario.startsWith('stylesheet-resync')) {
+					behavior.events = runAssertion(scenario, () =>
 						assertStylesheetResyncSession(
 							captured.events,
 							replay?.result,
+							{
+								expectResync: scenario === 'stylesheet-resync',
+								scenario,
+							},
 						),
 					)
 				}
@@ -573,7 +603,9 @@ async function main() {
 					behavior.events?.baselineIssue === true ||
 					behavior.replay?.baselineIssue === true
 				const baselineIssueSummary =
-					scenario === 'iframe-blocked' && baselineIssue
+					(scenario === 'iframe-blocked' ||
+						scenario === 'iframe-blocked-class') &&
+					baselineIssue
 						? `blocked iframe serialized its child document (${behavior.events?.attachMutations ?? 0} attach mutation(s))`
 						: scenario === 'iframe-duplicates' && baselineIssue
 							? `first mutation=${behavior.events?.firstMutationEvents}, second mutation=${behavior.events?.secondMutationEvents} after ${behavior.events?.fullSnapshots} full snapshots`
@@ -642,13 +674,21 @@ async function main() {
 						`  PASS ${name}: ${captured.events.length} events, ${captured.payloads.length} payload(s)`,
 					)
 				}
+				if (name === 'strict') {
+					strictValidationFailed = sessionFailures.length > 0
+					if (!sessionFailures.length) {
+						strictEvents = captured.events
+					}
+				}
 			}
 		}
 
 		if (args.updateBaseline) {
 			assert.ok(
 				strictEvents,
-				'--update-baseline requires a strict recording',
+				strictValidationFailed
+					? '--update-baseline refused: strict session failed validation'
+					: '--update-baseline requires a strict recording',
 			)
 			await mkdir(path.dirname(BASELINE_PATH), { recursive: true })
 			await writeFile(
@@ -680,7 +720,10 @@ async function main() {
 		for (const { name, file } of savedSessions) {
 			const saved = await readSession(file)
 			const savedEvents = saved.events ?? saved
-			const privacy = saved.privacySetting ?? 'strict'
+			const privacy =
+				saved.privacySetting ??
+				saved.metadata?.privacySetting ??
+				'strict'
 			if (privacy === 'strict') {
 				assertStrictSession(savedEvents)
 			} else if (privacy === 'none') {
@@ -710,8 +753,13 @@ async function main() {
 			)
 		}
 	} finally {
-		await server.close()
-		await browser.close()
+		// Close the browser first so keep-alive recording/replay sockets do
+		// not hold up server shutdown.
+		try {
+			await browser.close()
+		} finally {
+			await server.close()
+		}
 	}
 
 	const summary = {

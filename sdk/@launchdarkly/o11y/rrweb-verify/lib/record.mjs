@@ -86,18 +86,31 @@ async function waitForIframe(page, selector) {
  * `@launchdarkly/session-replay` path (Record plugin -> RecordSDK.start ->
  * rrweb record). `legacy` is the `H.init` path exposed by highlight.run.
  */
-export async function recordSession({
-	browser,
-	server,
-	sdkUmd,
-	sdkGlobal,
-	privacySetting,
-	mode = 'plugin',
-	scenario = 'standard',
-	blockSelector = '#blocked',
-	styleSheetResyncInterval = 100,
-}) {
-	const context = await browser.createBrowserContext()
+export async function recordSession(options) {
+	const context = await options.browser.createBrowserContext()
+	try {
+		return await recordSessionInContext(context, options)
+	} finally {
+		// A failed session must not leave a live recorder posting into the
+		// next session's capture callback or keeping sockets open.
+		await context.close().catch(() => {})
+	}
+}
+
+async function recordSessionInContext(
+	context,
+	{
+		server,
+		sdkUmd,
+		sdkGlobal,
+		privacySetting,
+		mode = 'plugin',
+		scenario = 'standard',
+		blockSelector = '#blocked',
+		blockClass = 'highlight-block',
+		styleSheetResyncInterval = 100,
+	},
+) {
 	const page = await context.newPage()
 	const payloads = []
 	const pageErrors = []
@@ -117,7 +130,7 @@ export async function recordSession({
 	await page.evaluateOnNewDocument(() => {
 		window.Cypress = {}
 	})
-	if (scenario === 'stylesheet-resync') {
+	if (scenario.startsWith('stylesheet-resync')) {
 		// Preserve native CSSOM methods so a synthetic "other script" can
 		// displace the recorder's patch before a mid-sheet insertion.
 		await page.evaluateOnNewDocument(() => {
@@ -128,10 +141,18 @@ export async function recordSession({
 		})
 	}
 
-	const pageUrl =
-		scenario === 'iframe-blocked' || scenario === 'iframe-duplicates'
-			? `${server.url}/iframe?role=${scenario === 'iframe-blocked' ? 'blocked' : 'observed'}`
-			: server.url
+	const iframeScenario = [
+		'iframe-blocked',
+		'iframe-blocked-class',
+		'iframe-duplicates',
+	].includes(scenario)
+	const iframeRole =
+		scenario === 'iframe-duplicates'
+			? 'observed'
+			: scenario.replace('iframe-', '')
+	const pageUrl = iframeScenario
+		? `${server.url}/iframe?role=${iframeRole}`
+		: server.url
 	await page.goto(pageUrl, { waitUntil: 'load' })
 	await page.addScriptTag({ content: sdkUmd })
 	await waitFor(
@@ -157,6 +178,7 @@ export async function recordSession({
 			mode,
 			sdkGlobal,
 			blockSelector,
+			blockClass,
 			styleSheetResyncInterval,
 		}) => {
 			const api = window[sdkGlobal]
@@ -167,6 +189,7 @@ export async function recordSession({
 				inlineStylesheet: true,
 				styleSheetResyncInterval,
 				blockSelector,
+				blockClass,
 				ignoreClass: 'highlight-ignore',
 				enableCanvasRecording: false,
 			}
@@ -201,6 +224,7 @@ export async function recordSession({
 			mode,
 			sdkGlobal,
 			blockSelector,
+			blockClass,
 			styleSheetResyncInterval,
 		},
 	)
@@ -233,7 +257,7 @@ export async function recordSession({
 	)
 
 	let scenarioState = {}
-	if (scenario === 'iframe-blocked') {
+	if (scenario === 'iframe-blocked' || scenario === 'iframe-blocked-class') {
 		// The child is really loaded, so a missing attach mutation cannot be
 		// explained by a fixture that never finished loading.
 		scenarioState = await waitForIframe(page, '#blocked-frame')
@@ -289,7 +313,7 @@ export async function recordSession({
 		// Duplicate observers emit the same real mutation more than once.
 		// Wait long enough to collect every copy before stopping.
 		await sleep(1000)
-	} else if (scenario === 'stylesheet-resync') {
+	} else if (scenario.startsWith('stylesheet-resync')) {
 		await page.evaluate(() => {
 			const style = document.createElement('style')
 			style.id = 'resync-style'
@@ -311,17 +335,39 @@ export async function recordSession({
 			const sheet = document.getElementById('resync-style').sheet
 			sheet.insertRule('.missed { color: rgb(4, 5, 6); }', 1)
 		})
-		await waitFor(
-			() =>
-				flattenPayloadEvents(payloads).some(
-					(event) =>
-						event.type === EventType.IncrementalSnapshot &&
-						event.data?.source ===
-							IncrementalSource.StyleSheetRule &&
-						JSON.stringify(event.data).includes('.missed'),
-				),
-			{ timeout: 10000, label: 'stylesheet resync event upload' },
-		)
+		if (styleSheetResyncInterval > 0) {
+			await waitFor(
+				() =>
+					flattenPayloadEvents(payloads).some(
+						(event) =>
+							event.type === EventType.IncrementalSnapshot &&
+							event.data?.source ===
+								IncrementalSource.StyleSheetRule &&
+							JSON.stringify(event.data).includes('.missed'),
+					),
+				{ timeout: 10000, label: 'stylesheet resync event upload' },
+			)
+		} else {
+			// The opt-out still uses the CSSOM patch for ordinary insertRule
+			// calls; only periodic resync is disabled. Wait for that upload,
+			// then cover another SDK send interval so an erroneous .missed
+			// resync would have reached the captured payload too.
+			await waitFor(
+				() =>
+					flattenPayloadEvents(payloads).some(
+						(event) =>
+							event.type === EventType.IncrementalSnapshot &&
+							event.data?.source ===
+								IncrementalSource.StyleSheetRule &&
+							JSON.stringify(event.data).includes('.first'),
+					),
+				{
+					timeout: 10000,
+					label: 'initial CSSOM rule upload with resync disabled',
+				},
+			)
+			await sleep(2100)
+		}
 		await sleep(250)
 		scenarioState = { styleSheetResyncInterval }
 	} else {
@@ -369,7 +415,6 @@ export async function recordSession({
 	await sleep(250)
 
 	const events = sortAndDedupeEvents(flattenPayloadEvents(payloads))
-	await context.close()
 	return {
 		events,
 		payloads,

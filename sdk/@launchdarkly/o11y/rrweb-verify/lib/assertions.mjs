@@ -234,9 +234,9 @@ function assertIframeFixture(events, scenarioState, label) {
 export function assertIframeBlockedSession(
 	events,
 	scenarioState,
-	{ candidateFixes },
+	{ candidateFixes, scenario = 'iframe-blocked' },
 ) {
-	const label = 'iframe-blocked session'
+	const label = `${scenario} session`
 	assertIframeFixture(events, scenarioState, label)
 	const json = JSON.stringify(events)
 	const childContentCaptured = json.includes(IFRAME_SENTINELS.content)
@@ -326,8 +326,16 @@ export function assertIframeReplay(result, scenario, { candidateFixes }) {
 		.map((frame) => `${frame.insideText}\n${frame.childBodyText}`)
 		.join('\n')
 	const childContentReplayed = frameText.includes(IFRAME_SENTINELS.content)
+	const afterSnapshots = frames.reduce(
+		(sum, frame) => sum + (frame.afterSnapshots ?? 0),
+		0,
+	)
 
-	if (scenario === 'iframe-blocked' && candidateFixes) {
+	if (
+		(scenario === 'iframe-blocked' ||
+			scenario === 'iframe-blocked-class') &&
+		candidateFixes
+	) {
 		assert.equal(
 			childContentReplayed,
 			false,
@@ -343,18 +351,24 @@ export function assertIframeReplay(result, scenario, { candidateFixes }) {
 			frameText.includes(IFRAME_SENTINELS.secondMutation),
 			`${label}: second iframe mutation did not replay`,
 		)
+		assert.equal(
+			afterSnapshots,
+			1,
+			`${label}: duplicate replay left ${afterSnapshots} copies of the second mutation`,
+		)
 	}
 	return {
 		childContentReplayed,
-		afterSnapshots: frames.reduce(
-			(sum, frame) => sum + (frame.afterSnapshots ?? 0),
-			0,
-		),
+		afterSnapshots,
 	}
 }
 
-export function assertStylesheetResyncSession(events, replayResult) {
-	const label = 'stylesheet-resync session'
+export function assertStylesheetResyncSession(
+	events,
+	replayResult,
+	{ expectResync = true, scenario = 'stylesheet-resync' } = {},
+) {
+	const label = `${scenario} session`
 	assert.ok(events.length > 0, `${label}: no events captured`)
 	assert.ok(
 		fullSnapshots(events).length >= 1,
@@ -366,25 +380,6 @@ export function assertStylesheetResyncSession(events, replayResult) {
 			add.rule?.trimStart().startsWith('.missed'),
 		),
 	)
-	assert.equal(
-		missedEvents.length,
-		1,
-		`${label}: expected one resync event containing .missed`,
-	)
-	const missed = missedEvents[0].data.adds.find((add) =>
-		add.rule?.trimStart().startsWith('.missed'),
-	)
-	assert.equal(
-		missed.index,
-		1,
-		`${label}: .missed was resynced at the wrong index`,
-	)
-	assert.deepEqual(
-		missedEvents[0].data.removes ?? [],
-		[],
-		`${label}: resync unexpectedly removed rules`,
-	)
-
 	const selectors = []
 	for (const rule of replayResult.rules) {
 		const selector = rule.slice(0, rule.indexOf('{')).trim()
@@ -392,11 +387,43 @@ export function assertStylesheetResyncSession(events, replayResult) {
 			selectors.push(selector)
 		}
 	}
-	assert.deepEqual(
-		selectors,
-		['.first', '.missed', '.second', '.third'],
-		`${label}: replayed rule order is wrong`,
-	)
+
+	if (expectResync) {
+		assert.equal(
+			missedEvents.length,
+			1,
+			`${label}: expected one resync event containing .missed`,
+		)
+		const missed = missedEvents[0].data.adds.find((add) =>
+			add.rule?.trimStart().startsWith('.missed'),
+		)
+		assert.equal(
+			missed.index,
+			1,
+			`${label}: .missed was resynced at the wrong index`,
+		)
+		assert.deepEqual(
+			missedEvents[0].data.removes ?? [],
+			[],
+			`${label}: resync unexpectedly removed rules`,
+		)
+		assert.deepEqual(
+			selectors,
+			['.first', '.missed', '.second', '.third'],
+			`${label}: replayed rule order is wrong`,
+		)
+	} else {
+		assert.equal(
+			missedEvents.length,
+			0,
+			`${label}: opt-out still emitted a .missed resync event`,
+		)
+		assert.deepEqual(
+			selectors,
+			['.first', '.second', '.third'],
+			`${label}: opt-out changed the recorded rule order`,
+		)
+	}
 
 	return {
 		resyncEvents: missedEvents.length,
