@@ -36,6 +36,7 @@ import io.opentelemetry.sdk.trace.data.StatusData
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
 import java.util.concurrent.TimeUnit
 
@@ -91,7 +92,20 @@ class OtlpRecordCodecTest {
     /** Through the codec and back, as a later launch reads it. */
     private fun roundTrip(payload: EventQueueItemPayload): StoredOtlpPayload {
         val encoded = OtlpRecordCodec.encode(payload)!!
-        return OtlpRecordCodec.decode(encoded.kind, encoded.bytes, 0, encoded.bytes.size) as StoredOtlpPayload
+        val frame = EventLogFormat.frame(encoded.kind, encoded.size, encoded.write)
+        return OtlpRecordCodec.decode(encoded.kind, frame, EventLogFormat.FRAME_HEADER_SIZE, encoded.size)
+            as StoredOtlpPayload
+    }
+
+    @Test
+    fun `records with the same resource and scope share their encoded JSON, before and after storage`() {
+        val stored = listOf(span("a"), span("b")).map { OtlpRecordCodec.stored(SpanItemPayload(it))!!.record }
+        assertSame(stored[0].resource, stored[1].resource)
+        assertSame(stored[0].scope, stored[1].scope)
+
+        val restored = listOf(span("c"), span("d")).map { roundTrip(SpanItemPayload(it)).record }
+        assertSame(restored[0].resource, restored[1].resource)
+        assertSame(restored[0].scope, restored[1].scope)
     }
 
     @Test

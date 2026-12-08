@@ -39,12 +39,19 @@ internal object EventLogFormat {
     val fileHeader: ByteArray
         get() = ByteBuffer.allocate(FILE_HEADER_SIZE).put(MAGIC).putShort(VERSION.toShort()).array()
 
-    fun frame(type: Int, payload: ByteArray): ByteArray {
-        val buffer = ByteBuffer.allocate(FRAME_OVERHEAD + payload.size)
+    fun frame(type: Int, payload: ByteArray): ByteArray = frame(type, payload.size) { it.put(payload) }
+
+    /**
+     * A frame whose payload [writePayload] puts straight into it, so that the payload is never held apart from the
+     * frame. Throws where the payload is not [size] bytes.
+     */
+    fun frame(type: Int, size: Int, writePayload: (ByteBuffer) -> Unit): ByteArray {
+        val buffer = ByteBuffer.allocate(FRAME_OVERHEAD + size)
         buffer.putShort(type.toShort())
-        buffer.putInt(payload.size)
-        buffer.put(payload)
-        buffer.putInt(checksum(buffer.array(), 0, FRAME_HEADER_SIZE + payload.size).toInt())
+        buffer.putInt(size)
+        writePayload(buffer)
+        check(buffer.position() == FRAME_HEADER_SIZE + size) { "A payload is not the size it said" }
+        buffer.putInt(checksum(buffer.array(), 0, FRAME_HEADER_SIZE + size).toInt())
         return buffer.array()
     }
 

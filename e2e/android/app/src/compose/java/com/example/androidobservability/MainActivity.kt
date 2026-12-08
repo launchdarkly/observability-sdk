@@ -598,7 +598,7 @@ private fun TracesButtons(viewModel: MainActivityViewModel) {
     Text(
         text = "${MainActivityViewModel.FILL_SEGMENTS_SPANS} spans × " +
             "${MainActivityViewModel.FILL_SEGMENTS_PADDING_CHARACTERS / 1024} KiB: 512 KiB segments, " +
-            "kept on disk if undelivered for a second",
+            "kept on disk if undelivered for 5 seconds",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(bottom = 8.dp)

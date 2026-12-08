@@ -41,14 +41,18 @@ internal class Launch(
     val directory: File,
     maxBytes: Int = EventStore.DEFAULT_MAX_BYTES,
     val clock: () -> Long = { System.currentTimeMillis() },
+    commitDelayMillis: Long = 3_600_000,
+    uptime: () -> Long = { System.nanoTime() / 1_000_000 },
+    codec: EventRecordCodec = TestCodec,
 ) {
     val store = EventStore(
         directory = directory,
         maxBytes = maxBytes,
         logger = mockk<ObserveLogger>(relaxed = true),
-        codec = TestCodec,
-        commitDelayMillis = 3_600_000,
+        codec = codec,
+        commitDelayMillis = commitDelayMillis,
         clock = clock,
+        uptime = uptime,
     )
 
     /** The next launch, once this one's process has ended. */
@@ -180,6 +184,64 @@ class EventStoreTest {
         small.store.commitAndWait()
 
         assertEquals(listOf("a", "b"), small.next().values())
+    }
+
+    @Test
+    fun `a timed commit writes only the items that have waited the delay`() {
+        var now = 0L
+        val timed = Launch(directory, commitDelayMillis = 1_000, uptime = { now })
+        timed.stage("old")
+        timed.store.drain()
+        now = 600
+        timed.stage("new")
+        timed.store.drain()
+
+        now = 1_000
+        timed.store.commitDue()
+        timed.store.drain()
+
+        assertEquals(listOf("old"), timed.next().values())
+    }
+
+    @Test
+    fun `a full store does not encode what it cannot write`() {
+        val counting = CountingCodec()
+        val frameSize = EventLogFormat.frame(TestCodec.KIND, "a".toByteArray()).size
+        val small = Launch(directory, maxBytes = EventLogFormat.FILE_HEADER_SIZE + frameSize, codec = counting)
+        small.stage("a", "b", "c")
+        small.store.commitAndWait()
+        assertEquals(1, counting.encoded)
+
+        small.stage("d")
+        small.store.commitAndWait()
+        assertEquals(1, counting.encoded)
+        assertEquals(listOf("a"), small.next().values())
+    }
+
+    @Test
+    fun `an item whose payload is not the size its codec said is skipped, and the rest are written`() {
+        val lying = object : EventRecordCodec by TestCodec {
+            override fun encode(payload: EventQueueItemPayload) =
+                if ((payload as TestPayload).value == "bad") {
+                    EventRecordCodec.Encoded(TestCodec.KIND, 10) { it.put("bad".toByteArray()) }
+                } else {
+                    TestCodec.encode(payload)
+                }
+        }
+        val launch = Launch(directory, codec = lying)
+        launch.stage("a", "bad", "c")
+        launch.store.commitAndWait()
+
+        assertEquals(listOf("a", "c"), launch.next().values())
+    }
+
+    private class CountingCodec : EventRecordCodec by TestCodec {
+        var encoded = 0
+
+        override fun encode(payload: EventQueueItemPayload): EventRecordCodec.Encoded? {
+            encoded++
+            return TestCodec.encode(payload)
+        }
     }
 
     @Test

@@ -3,7 +3,6 @@ package com.launchdarkly.observability.persistence
 import com.launchdarkly.observability.context.ObserveLogger
 import com.launchdarkly.observability.replay.transport.EventQueueItem
 import com.launchdarkly.observability.replay.transport.EventQueueItemPayload
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -20,8 +19,9 @@ import java.util.concurrent.TimeUnit
  * Keeps a copy of undelivered queue items on disk, so that a later launch delivers what this one could not.
  *
  * The queue still delivers from memory. An item is written only once it has waited [commitDelayMillis] undelivered,
- * when the app goes to the background, or when the process is about to die of an uncaught exception, so most items are
- * delivered before they are ever written. Writes are appended with `write(2)` and never synced: the durability boundary
+ * when the app goes to the background, or when the process is about to die of an uncaught exception. The delay is
+ * several of the batch worker's intervals, so that an item is delivered before it is written unless delivery is
+ * failing. Writes are appended with `write(2)` and never synced: the durability boundary
  * is the kernel's page cache, which the process dying cannot reach.
  *
  * Items are appended to segments (see [EventLogFormat]). One delivered or dropped after it was written is recorded as
@@ -41,6 +41,8 @@ internal class EventStore(
     private val codec: EventRecordCodec = OtlpRecordCodec,
     private val commitDelayMillis: Long = COMMIT_DELAY_MS,
     private val clock: () -> Long = { System.currentTimeMillis() },
+    /** Milliseconds that only go forward, for how long an item has waited. */
+    private val uptime: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     private class Segment(
         val name: String,
@@ -59,12 +61,21 @@ internal class EventStore(
 
     private class Entry(val id: Long, val frame: ByteArray)
 
+    private class Staged(val payload: EventQueueItemPayload, val stagedAt: Long)
+
     private val maxBytes = if (maxBytes > 0) maxBytes else DEFAULT_MAX_BYTES
+
+    @Volatile
+    private var storeThread: Thread? = null
     private val executor: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { runnable ->
-        Thread(runnable, "LDObservabilityEventStore").apply { isDaemon = true }
+        Thread(runnable, "LDObservabilityEventStore").apply {
+            isDaemon = true
+            storeThread = this
+        }
     }
 
-    private val pending = LinkedHashMap<Long, EventQueueItemPayload>()
+    /** In the order staged, which is also the order of [Staged.stagedAt]. */
+    private val pending = LinkedHashMap<Long, Staged>()
     private var isCommitScheduled = false
 
     /** The segment commits append to; null until the next commit opens one. */
@@ -82,10 +93,13 @@ internal class EventStore(
     fun handles(payload: EventQueueItemPayload): Boolean = codec.handles(payload)
 
     /** Takes an item the queue has admitted, to be written if it is still undelivered at the next commit. */
-    fun stage(id: Long, payload: EventQueueItemPayload) = onStoreThread {
-        if (isDisabled) return@onStoreThread
-        pending[id] = payload
-        scheduleCommit()
+    fun stage(id: Long, payload: EventQueueItemPayload) {
+        val stagedAt = uptime()
+        onStoreThread {
+            if (isDisabled) return@onStoreThread
+            pending[id] = Staged(payload, stagedAt)
+            scheduleCommit(commitDelayMillis)
+        }
     }
 
     /** Forgets items the queue delivered or dropped. */
@@ -94,14 +108,22 @@ internal class EventStore(
         onStoreThread { releaseNow(ids) }
     }
 
-    /** Writes every staged item still undelivered. */
+    /** Writes every staged item still undelivered, however briefly it has waited. */
     fun commit() = onStoreThread { commitNow() }
+
+    /** Writes the staged items that have waited [commitDelayMillis] undelivered, as the store's own timer does. */
+    fun commitDue() = onStoreThread { commitDueNow() }
 
     /**
      * [commit], returning once the items are with the kernel or [timeoutMillis] has passed. For when the process may
      * end as soon as this returns.
      */
     fun commitAndWait(timeoutMillis: Long = COMMIT_AND_WAIT_TIMEOUT_MS) {
+        // On the store's own thread, a task submitted to it could only run after this returns.
+        if (Thread.currentThread() === storeThread) {
+            guarded { commitNow() }
+            return
+        }
         try {
             executor.submit(Runnable { guarded { commitNow() } }).get(timeoutMillis, TimeUnit.MILLISECONDS)
         } catch (e: Exception) {
@@ -151,40 +173,66 @@ internal class EventStore(
         executor.execute { guarded(block) }
     }
 
-    /** A failure the store did not foresee costs the disk, not the app. */
+    /**
+     * A failure the store did not foresee costs the disk, not the app. That includes errors such as running out of
+     * memory: escaping a task run with `execute`, one would reach the uncaught exception handler and end the process.
+     */
     private fun <T> guarded(block: () -> T): T? = try {
         block()
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
         disable("Unexpected failure: $e")
         null
     }
 
-    private fun scheduleCommit() {
+    private fun scheduleCommit(delayMillis: Long) {
         if (isCommitScheduled) return
         isCommitScheduled = true
-        executor.schedule(Runnable { guarded { commitNow() } }, commitDelayMillis, TimeUnit.MILLISECONDS)
+        executor.schedule(Runnable { guarded { commitDueNow() } }, delayMillis, TimeUnit.MILLISECONDS)
     }
 
     private fun commitNow() {
-        isCommitScheduled = false
-        val payloads = pending.entries.toList()
+        val staged = ArrayList<Pair<Long, EventQueueItemPayload>>(pending.size)
+        pending.forEach { (id, item) -> staged.add(id to item.payload) }
         pending.clear()
-        if (isDisabled) return
+        store(staged)
+    }
 
-        val entries = ArrayList<Entry>(payloads.size)
+    private fun commitDueNow() {
+        isCommitScheduled = false
+        val dueBy = uptime() - commitDelayMillis
+        val due = ArrayList<Pair<Long, EventQueueItemPayload>>()
+        val iterator = pending.entries.iterator()
+        while (iterator.hasNext()) {
+            val (id, item) = iterator.next()
+            if (item.stagedAt > dueBy) break
+            due.add(id to item.payload)
+            iterator.remove()
+        }
+        store(due)
+        pending.values.firstOrNull()?.let { scheduleCommit((it.stagedAt - dueBy).coerceAtLeast(1)) }
+    }
+
+    /** Writes [items] in order, up to the byte capacity; the first that does not fit refuses the rest unencoded. */
+    private fun store(items: List<Pair<Long, EventQueueItemPayload>>) {
+        if (isDisabled || items.isEmpty()) return
+
+        val entries = ArrayList<Entry>(items.size)
         var bytes = storedBytes
         var refused = false
-        for ((id, payload) in payloads) {
-            val encoded = try {
-                codec.encode(payload)
+        for ((id, payload) in items) {
+            if (bytes + EventLogFormat.FRAME_OVERHEAD > maxBytes) {
+                refused = true
+                break
+            }
+            val frame = try {
+                codec.encode(payload)?.let { EventLogFormat.frame(it.kind, it.size, it.write) }
             } catch (e: Exception) {
                 logger.debug("Could not encode an event to store: $e")
                 null
             } ?: continue
-            val frame = EventLogFormat.frame(encoded.kind, encoded.bytes)
             if (bytes + frame.size > maxBytes) {
                 refused = true
-                continue
+                break
             }
             bytes += frame.size
             entries.add(Entry(id, frame))
@@ -199,19 +247,19 @@ internal class EventStore(
         while (rest.isNotEmpty()) {
             val segment = openSegment() ?: return
 
-            val bytes = ByteArrayOutputStream()
+            var bytes = 0L
             var count = 0
             for (entry in rest) {
                 val isFirst = segment.size == EventLogFormat.FILE_HEADER_SIZE.toLong() && count == 0
-                if (!isFirst && segment.size + bytes.size() + entry.frame.size > MAX_SEGMENT_SIZE) break
-                bytes.write(entry.frame)
+                if (!isFirst && segment.size + bytes + entry.frame.size > MAX_SEGMENT_SIZE) break
+                bytes += entry.frame.size
                 count++
             }
             if (count == 0) {
                 seal()
                 continue
             }
-            if (!write(bytes.toByteArray(), segment)) return
+            if (!write(rest.subList(0, count).map { it.frame }, bytes, segment)) return
 
             for (entry in rest.subList(0, count)) {
                 locations[entry.id] = Location(segment, segment.nextItemNumber)
@@ -265,7 +313,16 @@ internal class EventStore(
             segment.nextItemNumber = 0
             return
         }
-        file?.close()
+        remove(segment)
+    }
+
+    /**
+     * Deletes a segment, and forgets where its items were. Those still undelivered are delivered from memory, and are
+     * no longer kept for a later launch.
+     */
+    private fun remove(segment: Segment) {
+        if (segment.liveCount > 0) locations.values.removeAll { it.segment === segment }
+        segment.file?.close()
         segment.file = null
         File(directory, segment.name).delete()
         storedBytes -= segment.size
@@ -318,19 +375,19 @@ internal class EventStore(
         return segment
     }
 
-    /** Appends to a segment, leaving none of [bytes] in it where the write fails. */
-    private fun write(bytes: ByteArray, segment: Segment): Boolean {
+    /** Appends [frames], [size] bytes in all, to a segment, leaving none of them in it where the write fails. */
+    private fun write(frames: List<ByteArray>, size: Long, segment: Segment): Boolean {
         val file = segment.file ?: return false
-        val failure = file.writeAll(bytes)
+        val failure = file.writeAll(frames)
         if (failure == null) {
-            segment.size += bytes.size
-            storedBytes += bytes.size
+            segment.size += size
+            storedBytes += size
             return true
         }
 
         // The items stay in memory, so frames of theirs left behind would be sent twice: once from memory, and again
-        // by a later launch.
-        if (!file.truncate(segment.size) && segment.liveCount == 0) discard(segment)
+        // by a later launch. Where they cannot be cut off, the whole segment goes.
+        if (!file.truncate(segment.size)) remove(segment)
         current = null
         disable("Could not write to an event segment: $failure")
         return false
@@ -479,7 +536,8 @@ internal class EventStore(
          * items are.
          */
         const val MAX_SEGMENT_AGE_MS = 60 * 60 * 1000L
-        const val COMMIT_DELAY_MS = 1000L
+        /** Past the batch worker's interval and an export or two, so that only items whose delivery fails are written. */
+        const val COMMIT_DELAY_MS = 5000L
         const val COMMIT_AND_WAIT_TIMEOUT_MS = 2000L
 
         /** A segment opened longer ago than this is removed unread at the next launch. */

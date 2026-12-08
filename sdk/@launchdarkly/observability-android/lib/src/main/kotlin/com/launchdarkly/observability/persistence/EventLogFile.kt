@@ -3,6 +3,7 @@ package com.launchdarkly.observability.persistence
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.ByteBuffer
 
 /**
  * A segment opened for appending. A write goes straight to `write(2)`, with no buffer in between and no sync after it:
@@ -13,6 +14,18 @@ internal class EventLogFile private constructor(private val stream: FileOutputSt
     /** @return the failure, or null where every byte was written. */
     fun writeAll(bytes: ByteArray): IOException? = try {
         stream.write(bytes)
+        null
+    } catch (e: IOException) {
+        e
+    }
+
+    /** [writeAll] for several arrays in one gathering write, without first joining them into one. */
+    fun writeAll(chunks: List<ByteArray>): IOException? = try {
+        val buffers = Array(chunks.size) { ByteBuffer.wrap(chunks[it]) }
+        var remaining = chunks.sumOf { it.size.toLong() }
+        while (remaining > 0) {
+            remaining -= stream.channel.write(buffers)
+        }
         null
     } catch (e: IOException) {
         e

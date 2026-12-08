@@ -17,13 +17,15 @@ import com.launchdarkly.observability.traces.OtlpTraceExporter
 import com.launchdarkly.observability.traces.SpanItemPayload
 import io.opentelemetry.sdk.common.InstrumentationScopeInfo
 import io.opentelemetry.sdk.resources.Resource
-import java.io.ByteArrayOutputStream
-import java.io.DataOutputStream
 import java.nio.ByteBuffer
+import java.util.concurrent.ConcurrentHashMap
 
 /** Turns queue payloads into the bytes an item frame holds, and back. */
 internal interface EventRecordCodec {
-    class Encoded(val kind: Int, val bytes: ByteArray)
+    /** A payload of [size] bytes, which [write] puts into a frame. */
+    class Encoded(val kind: Int, val size: Int, val write: (ByteBuffer) -> Unit) {
+        constructor(kind: Int, bytes: ByteArray) : this(kind, bytes.size, { it.put(bytes) })
+    }
 
     /** Whether [payload] is one this codec stores. */
     fun handles(payload: EventQueueItemPayload): Boolean
@@ -75,17 +77,18 @@ internal object OtlpRecordCodec : EventRecordCodec {
 
     override fun encode(payload: EventQueueItemPayload): EventRecordCodec.Encoded? {
         val stored = stored(payload) ?: return null
-        val out = ByteArrayOutputStream(stored.record.record.size + stored.record.resource.size + 64)
-        DataOutputStream(out).apply {
-            writeLong(stored.timestamp)
-            writeInt(stored.cost())
-            writeSized(stored.record.resource)
-            writeSized(stored.record.scope)
-            writeSized(stored.record.scopeSchemaUrl?.toByteArray(Charsets.UTF_8))
-            write(stored.record.record)
-            flush()
+        val record = stored.record
+        val schemaUrl = record.scopeSchemaUrl?.toByteArray(Charsets.UTF_8)
+        val size = Long.SIZE_BYTES + Int.SIZE_BYTES + sizedLength(record.resource) + sizedLength(record.scope) +
+            sizedLength(schemaUrl) + record.record.size
+        return EventRecordCodec.Encoded(stored.signal.kind, size) { buffer ->
+            buffer.putLong(stored.timestamp)
+            buffer.putInt(stored.cost())
+            buffer.putSized(record.resource)
+            buffer.putSized(record.scope)
+            buffer.putSized(schemaUrl)
+            buffer.put(record.record)
         }
-        return EventRecordCodec.Encoded(stored.signal.kind, out.toByteArray())
     }
 
     override fun decode(kind: Int, bytes: ByteArray, offset: Int, size: Int): EventQueueItemPayload? {
@@ -93,8 +96,8 @@ internal object OtlpRecordCodec : EventRecordCodec {
         val buffer = ByteBuffer.wrap(bytes, offset, size)
         val timestamp = buffer.long
         val cost = buffer.int
-        val resource = buffer.readSized() ?: ByteArray(0)
-        val scope = buffer.readSized() ?: ByteArray(0)
+        val resource = decodedParts.shared(buffer.readSized() ?: ByteArray(0))
+        val scope = decodedParts.shared(buffer.readSized() ?: ByteArray(0))
         val schemaUrl = buffer.readSized()?.toString(Charsets.UTF_8)
         val record = ByteArray(buffer.remaining()).also { buffer.get(it) }
         return StoredOtlpPayload(signal, timestamp, cost, OtlpEncodedRecord(resource, scope, schemaUrl, record))
@@ -132,17 +135,26 @@ internal object OtlpRecordCodec : EventRecordCodec {
         timestamp = payload.timestamp,
         storedCost = payload.cost(),
         record = OtlpEncodedRecord(
-            resource = JsonCommonAdapter.toJsonResource(resource).toJsonBytes(),
-            scope = JsonCommonAdapter.toJsonInstrumentationScope(scope).toJsonBytes(),
+            resource = resourceJson.get(resource),
+            scope = scopeJson.get(scope),
             scopeSchemaUrl = scope.schemaUrl,
             record = record,
         ),
     )
 
+    // A process has a resource or two and a few scopes, which every record repeats.
+    private val resourceJson = JsonCache<Resource> { JsonCommonAdapter.toJsonResource(it).toJsonBytes() }
+    private val scopeJson = JsonCache<InstrumentationScopeInfo> {
+        JsonCommonAdapter.toJsonInstrumentationScope(it).toJsonBytes()
+    }
+    private val decodedParts = SharedBytes()
+
+    private fun sizedLength(bytes: ByteArray?) = Int.SIZE_BYTES + (bytes?.size ?: 0)
+
     /** A size of -1 stands for null. */
-    private fun DataOutputStream.writeSized(bytes: ByteArray?) {
-        writeInt(bytes?.size ?: -1)
-        if (bytes != null) write(bytes)
+    private fun ByteBuffer.putSized(bytes: ByteArray?) {
+        putInt(bytes?.size ?: -1)
+        if (bytes != null) put(bytes)
     }
 
     private fun ByteBuffer.readSized(): ByteArray? {
@@ -150,5 +162,30 @@ internal object OtlpRecordCodec : EventRecordCodec {
         if (size < 0) return null
         require(size <= remaining()) { "A stored record is shorter than it says" }
         return ByteArray(size).also { get(it) }
+    }
+}
+
+/** At most this many entries; past it a cache starts over, so that a stream of distinct keys cannot grow it. */
+private const val MAX_CACHED_PARTS = 64
+
+/** Each key's JSON, encoded once. Safe to use from any thread. */
+private class JsonCache<K : Any>(private val encode: (K) -> ByteArray) {
+    private val cache = ConcurrentHashMap<K, ByteArray>()
+
+    fun get(key: K): ByteArray = cache[key] ?: encode(key).also {
+        if (cache.size >= MAX_CACHED_PARTS) cache.clear()
+        cache[key] = it
+    }
+}
+
+/** One array for equal bytes, so that records read back with the same resource or scope share it. */
+private class SharedBytes {
+    private val arrays = ConcurrentHashMap<String, ByteArray>()
+
+    fun shared(bytes: ByteArray): ByteArray {
+        val key = String(bytes, Charsets.ISO_8859_1)
+        arrays[key]?.let { return it }
+        if (arrays.size >= MAX_CACHED_PARTS) arrays.clear()
+        return arrays.putIfAbsent(key, bytes) ?: bytes
     }
 }

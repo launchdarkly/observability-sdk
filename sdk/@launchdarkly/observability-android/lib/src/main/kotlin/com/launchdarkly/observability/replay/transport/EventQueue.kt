@@ -115,13 +115,13 @@ internal class EventQueue(
 
             val removeCount = minOf(count, items.size)
             var removedCost = 0
-            val removedStoreIds = ArrayList<Long>()
+            val removedStoreIds = store?.let { ArrayList<Long>(removeCount) }
             repeat(removeCount) {
                 val item = items.removeFirst()
                 removedCost += item.cost
-                if (item.storeId != 0L) removedStoreIds.add(item.storeId)
+                if (item.storeId != 0L) removedStoreIds?.add(item.storeId)
             }
-            store?.release(removedStoreIds)
+            if (removedStoreIds != null) store?.release(removedStoreIds)
 
             currentCost = (currentCost - removedCost).coerceAtLeast(0)
             val state = currentExporterCosts.getOrPut(exporterClass) { ExporterState() }
