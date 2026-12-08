@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Overrides react-native-screens' ios_from_right push: the covered screen stays put for the push duration. -->
+<alpha xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="@integer/push_duration"
+    android:fromAlpha="1.0"
+    android:toAlpha="1.0" />

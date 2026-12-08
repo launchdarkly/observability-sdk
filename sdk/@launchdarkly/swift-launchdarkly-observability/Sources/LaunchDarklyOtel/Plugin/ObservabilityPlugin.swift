@@ -101,14 +101,15 @@ open class ObservabilityPlugin: Plugin {
     }
 
     open func getHooks(metadata: EnvironmentMetadata) -> [any Hook] {
-        // Deduplicate repeated identical evaluations (default 10-minute window).
-        // Resets after identify or when the evaluation result changes.
+        // Deduplicate repeated identical evaluations within the configured window (10 minutes by
+        // default). Resets after identify or when the evaluation result changes. A window of zero
+        // or less records every evaluation.
         let hook = ObservabilityHook(environmentCredential: metadata.credential)
         hooksLock.lock()
         hook.delegate = observabilityService?.hookExporter
         observabilityHooks.append(hook)
         hooksLock.unlock()
-        return [DedupingHook(hook)]
+        return [DedupingHook(hook, window: options.flagExposureDedupeWindow)]
     }
 }
 

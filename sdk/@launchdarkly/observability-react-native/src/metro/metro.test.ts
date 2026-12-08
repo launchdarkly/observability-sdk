@@ -1,5 +1,5 @@
 import { createRequire } from 'module'
-import { readFileSync, mkdtempSync } from 'fs'
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { describe, it, expect } from 'vitest'
@@ -10,9 +10,43 @@ const require = createRequire(import.meta.url)
 const {
 	withLaunchDarklySymbolsId,
 	computeHtlhash,
+	requireMetroInternal,
 	SYMBOLS_ID_PLACEHOLDER,
 	SYMBOLS_ID_GLOBAL,
 } = require('../../metro.js')
+
+// Installs a fake `metro` package under a fresh project directory, with
+// `src/lib/marker.js` exporting `marker`.
+function makeProjectWithMetro(metroPackageJson: object): string {
+	const project = mkdtempSync(join(tmpdir(), 'ld-metro-'))
+	const metro = join(project, 'node_modules', 'metro')
+	mkdirSync(join(metro, 'src', 'lib'), { recursive: true })
+	writeFileSync(join(metro, 'package.json'), JSON.stringify(metroPackageJson))
+	writeFileSync(
+		join(metro, 'src', 'lib', 'marker.js'),
+		'module.exports = "marker"',
+	)
+	return project
+}
+
+describe('requireMetroInternal', () => {
+	it('loads internals through `metro/private/*` when Metro restricts its exports', () => {
+		const project = makeProjectWithMetro({
+			name: 'metro',
+			exports: {
+				'.': './src/index.js',
+				'./package.json': './package.json',
+				'./private/*': './src/*.js',
+			},
+		})
+		expect(requireMetroInternal('lib/marker', [project])).toBe('marker')
+	})
+
+	it('loads internals through `metro/src/*` when Metro has no exports map', () => {
+		const project = makeProjectWithMetro({ name: 'metro' })
+		expect(requireMetroInternal('lib/marker', [project])).toBe('marker')
+	})
+})
 
 describe('computeHtlhash', () => {
 	it('returns a 32-char hex id', () => {

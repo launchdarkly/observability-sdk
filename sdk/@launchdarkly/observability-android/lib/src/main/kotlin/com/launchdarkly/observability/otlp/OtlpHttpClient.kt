@@ -10,6 +10,16 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.time.Duration
 
+/** A response outside 2xx, with its [status]. */
+class OtlpHttpException(val status: Int, message: String) : IOException(message) {
+    /**
+     * Whether sending the same request again would be rejected again: a client error other than a timeout or too many
+     * requests.
+     */
+    val isPermanent: Boolean
+        get() = status in 400..499 && status != 408 && status != 429
+}
+
 /**
  * Thin OTLP/HTTP+JSON client. Takes an already encoded OTLP/JSON payload, optionally
  * gzip-compresses it, and POSTs it to the configured endpoint.
@@ -65,7 +75,7 @@ class OtlpHttpClient(
             val status = conn.responseCode
             if (status !in 200..299) {
                 val errorBody = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
-                throw IOException("OTLP export HTTP $status: $errorBody")
+                throw OtlpHttpException(status, "OTLP export HTTP $status: $errorBody")
             }
             // Drain the body to release the underlying connection for keep-alive.
             conn.inputStream.use { it.readBytes() }

@@ -45,6 +45,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import com.example.androidobservability.masking.ComposeMaskingActivity
@@ -54,6 +55,7 @@ import com.example.androidobservability.masking.ComposeWebActivity
 import com.example.androidobservability.masking.XMLUserFormActivity
 import com.example.androidobservability.masking.XMLMaskingActivity
 import com.example.androidobservability.masking.XMLNestedMaskingActivity
+import com.example.androidobservability.masking.XMLTweenPushActivity
 import com.example.androidobservability.masking.XMLWebActivity
 import com.example.androidobservability.smoothie.SmoothieListActivity
 import com.example.androidobservability.ui.theme.AndroidObservabilityTheme
@@ -81,10 +83,14 @@ class MainActivity : ComponentActivity() {
                     topBar = {
                         TopAppBar(
                             title = {
-                                Text(
-                                    "Android Observability",
-                                    modifier = Modifier.padding(start = 8.dp)
-                                )
+                                Column(modifier = Modifier.padding(start = 8.dp)) {
+                                    Text("Android Observability")
+                                    Text(
+                                        MobileKeyLabel.of(BaseApplication.LAUNCHDARKLY_MOBILE_KEY),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color(0xFFFFAB40)
+                                    )
+                                }
                             },
                             navigationIcon = {
                                 Icon(
@@ -129,6 +135,8 @@ private fun MainScreen(viewModel: MainActivityViewModel, innerPadding: PaddingVa
         )
         HorizontalDivider(modifier = Modifier.padding(bottom = 16.dp))
 
+        PersistenceSwitch()
+
         IdentifyButtons(viewModel = viewModel)
 
         InstrumentationButtons(viewModel = viewModel)
@@ -140,6 +148,42 @@ private fun MainScreen(viewModel: MainActivityViewModel, innerPadding: PaddingVa
         LogsButtons(viewModel = viewModel)
 
         TracesButtons(viewModel = viewModel)
+
+        EventStorageSection()
+    }
+}
+
+@Composable
+private fun PersistenceSwitch() {
+    val context = LocalContext.current
+    var isEnabled by remember { mutableStateOf(TestAppSettings.isEventPersistenceEnabled(context)) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column {
+            Text(
+                text = "Persistence",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+            )
+            Text(
+                text = "Takes effect at next launch",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = isEnabled,
+            onCheckedChange = { enabled ->
+                isEnabled = enabled
+                TestAppSettings.setEventPersistenceEnabled(context, enabled)
+            },
+            modifier = Modifier.testTag("observability.persistence_switch")
+        )
     }
 }
 
@@ -321,6 +365,13 @@ private fun MaskingButtons() {
         name = "Smoothies",
         ctx = context,
         activity1 = SmoothieListActivity::class.java,
+        activity2 = null
+    )
+
+    MaskingRow(
+        name = "Tween Push",
+        ctx = context,
+        activity1 = XMLTweenPushActivity::class.java,
         activity2 = null
     )
 
@@ -535,6 +586,23 @@ private fun TracesButtons(viewModel: MainActivityViewModel) {
     ) {
         Text("Trigger Nested Spans")
     }
+    Button(
+        onClick = {
+            viewModel.fillSegments()
+        },
+        modifier = Modifier.testTag("traces.fill_segments_button"),
+        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFB8C00))
+    ) {
+        Text("Fill 3 segments")
+    }
+    Text(
+        text = "${MainActivityViewModel.FILL_SEGMENTS_SPANS} spans × " +
+            "${MainActivityViewModel.FILL_SEGMENTS_PADDING_CHARACTERS / 1024} KiB: 512 KiB segments, " +
+            "kept on disk if undelivered for 5 seconds",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(bottom = 8.dp)
+    )
     OutlinedTextField(
         value = customSpanText,
         onValueChange = { customSpanText = it },

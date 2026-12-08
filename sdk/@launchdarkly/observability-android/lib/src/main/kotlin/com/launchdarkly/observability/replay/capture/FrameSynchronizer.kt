@@ -42,8 +42,10 @@ internal typealias FrameRenderedObserver = (window: Window, onFrameRendered: () 
  *
  * Transforms need no separate compensation: native masks go through `View.transformMatrixToGlobal`
  * and Compose's `SemanticsNode.boundsInWindow` follows `graphicsLayer` transforms, so both already
- * describe the transform state of the frame they are sampled in. What neither can see is what the
- * RenderThread applies on its own — the stretch `RenderEffect` behind overscroll being the notable
+ * describe the transform state of the frame they are sampled in. Legacy view tweens are the
+ * exception: they are applied only while drawing, so masks under one are positioned through
+ * [com.launchdarkly.observability.replay.masking.TweenTransforms]. What none of these can see is what
+ * the RenderThread applies on its own — the stretch `RenderEffect` behind overscroll being the notable
  * one — and no amount of frame alignment surfaces that.
  *
  * @param drawTimeoutMillis how long to wait for a draw before reading the tree outside one.

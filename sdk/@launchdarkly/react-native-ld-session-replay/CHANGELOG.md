@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.25.4](https://github.com/launchdarkly/observability-sdk/compare/session-replay-react-native-0.25.3...session-replay-react-native-0.25.4) (2026-12-03)
+
+
+### Bug Fixes
+
+* **react-native:** fix mask drift during tween pushes. bump Android SDK to 0.70.2, support Metro 0.83+ ([#913](https://github.com/launchdarkly/observability-sdk/issues/913)) ([a9dbd3f](https://github.com/launchdarkly/observability-sdk/commit/a9dbd3f7dcbf04aaaf68501ad0bf4b5446bb0a82))
+* **react-native:** make observability and the client SDK peer dependencies of session replay ([#908](https://github.com/launchdarkly/observability-sdk/issues/908)) ([4089c98](https://github.com/launchdarkly/observability-sdk/commit/4089c98b09f71830b14e5c658718881f257e2358))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @launchdarkly/observability-react-native bumped to 0.21.2
+  * peerDependencies
+    * @launchdarkly/observability-react-native bumped from >=0.21.1 to >=0.21.2
+
 ## [0.25.3](https://github.com/launchdarkly/observability-sdk/compare/session-replay-react-native-0.25.2...session-replay-react-native-0.25.3) (2026-12-01)
 
 

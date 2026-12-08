@@ -4,6 +4,7 @@ import android.os.SystemClock
 import com.launchdarkly.observability.context.ObserveLogger
 import com.launchdarkly.observability.coroutines.DispatcherProvider
 import com.launchdarkly.observability.coroutines.DispatcherProviderHolder
+import com.launchdarkly.observability.otlp.OtlpHttpException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -134,15 +135,20 @@ internal class BatchWorker(
         cost: Int,
         error: Throwable?,
     ) {
+        val isRejected = (error as? OtlpHttpException)?.isPermanent == true
         if (error == null) {
             eventQueue.removeFirst(exporterClass, itemsCount)
             logger.debug("$LOG_TAG export success: exporter=${exporterClass.name} items=$itemsCount cost=$cost")
+        } else if (isRejected) {
+            // Sent again, the batch would be rejected again, holding back everything queued behind it.
+            eventQueue.removeFirst(exporterClass, itemsCount)
+            logger.error("$LOG_TAG export rejected, dropping: exporter=${exporterClass.name} items=$itemsCount cost=$cost error=${error.message}", error)
         } else {
             logger.error("$LOG_TAG export failed: exporter=${exporterClass.name} items=$itemsCount cost=$cost error=${error.message}", error)
         }
 
         synchronized(lock) {
-            if (error != null) {
+            if (error != null && !isRejected) {
                 val attempts = (exporterBackoff[exporterClass]?.attempts ?: 0) + 1
                 val backoff = min(
                     BASE_BACKOFF_SECONDS * 2.0.pow(maxOf(0, attempts - 1).toDouble()),

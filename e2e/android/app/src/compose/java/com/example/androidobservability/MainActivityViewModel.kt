@@ -175,6 +175,27 @@ class MainActivityViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    /**
+     * Records more spans than one 512 KiB segment holds. Offline, or followed by a kill, it leaves several segments on
+     * disk for the next launch to deliver. Each span's index is in its attributes, so the dashboard shows whether all
+     * of them arrived and none twice.
+     */
+    fun fillSegments() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val padding = "x".repeat(FILL_SEGMENTS_PADDING_CHARACTERS)
+            for (index in 1..FILL_SEGMENTS_SPANS) {
+                LDObserve.startSpan(
+                    "fill-segments",
+                    Attributes.builder()
+                        .put("index", index.toLong())
+                        .put("of", FILL_SEGMENTS_SPANS.toLong())
+                        .put("padding", padding)
+                        .build()
+                ).end()
+            }
+        }
+    }
+
     fun triggerNestedSpans() {
         viewModelScope.launch(Dispatchers.IO) {
             val newSpan0 = LDObserve.startSpan("NestedSpan", Attributes.empty())
@@ -354,5 +375,10 @@ class MainActivityViewModel(application: Application) : AndroidViewModel(applica
         } finally {
             urlConnection.disconnect()
         }
+    }
+
+    companion object {
+        const val FILL_SEGMENTS_SPANS = 200
+        const val FILL_SEGMENTS_PADDING_CHARACTERS = 8 * 1024
     }
 }

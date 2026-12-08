@@ -53,7 +53,7 @@ import java.util.Collections
  *   instance share a single `session.id` with another LaunchDarkly SDK on the device (e.g. the
  *   JavaScript SDK in a React Native app). When null, a session id is generated automatically.
  */
-class Observability(
+class Observability @JvmOverloads constructor(
     private val application: Application,
     private val mobileKey: String,
     private val options: ObservabilityOptions = ObservabilityOptions(), // new instance has reasonable defaults
@@ -92,9 +92,13 @@ class Observability(
     }
 
     override fun getHooks(metadata: EnvironmentMetadata?): MutableList<Hook> {
-        // Deduplicate repeated identical evaluations (default 10-minute window).
-        // Resets after identify or when the evaluation result changes.
-        return Collections.singletonList(DedupingHook(observabilityHook))
+        // Deduplicate repeated identical evaluations within the configured window (10 minutes by
+        // default). Resets after identify or when the evaluation result changes. A window of zero
+        // or less, including a negative Duration, records every evaluation.
+        val dedupeWindowMillis = options.flagExposureDedupeWindow.inWholeMilliseconds
+            .coerceIn(0L, Int.MAX_VALUE.toLong())
+            .toInt()
+        return Collections.singletonList(DedupingHook(observabilityHook, dedupeWindowMillis))
     }
 
     override fun onPluginsReady(result: RegistrationCompleteResult?, metadata: EnvironmentMetadata?) {

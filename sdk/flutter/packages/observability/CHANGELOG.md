@@ -2,6 +2,20 @@
 
 All notable changes to the LaunchDarkly Observability SDK for Flutter will be documented in this file. This project adheres to [Semantic Versioning](https://semver.org).
 
+## [1.1.1](https://github.com/launchdarkly/observability-sdk/compare/launchdarkly_flutter_observability-1.1.0...launchdarkly_flutter_observability-1.1.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **flutter:** keep pub.dev analysis clean on Flutter 3.47 ([#928](https://github.com/launchdarkly/observability-sdk/issues/928)) ([e57c8d9](https://github.com/launchdarkly/observability-sdk/commit/e57c8d91e46d773450d32e1174c6171a97b71e44))
+
+## [1.1.0](https://github.com/launchdarkly/observability-sdk/compare/launchdarkly_flutter_observability-1.0.3...launchdarkly_flutter_observability-1.1.0) (2026-12-03)
+
+
+### Features
+
+* **flutter:** add setAttributes and removeAttributes ([#858](https://github.com/launchdarkly/observability-sdk/issues/858)) ([c9806b6](https://github.com/launchdarkly/observability-sdk/commit/c9806b611c99d20ff7b24c761cc7492735255084))
+
 ## [1.0.3](https://github.com/launchdarkly/observability-sdk/compare/launchdarkly_flutter_observability-1.0.2...launchdarkly_flutter_observability-1.0.3) (2026-11-17)
 
 
