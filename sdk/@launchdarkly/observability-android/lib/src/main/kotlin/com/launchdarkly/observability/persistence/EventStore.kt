@@ -5,6 +5,10 @@ import com.launchdarkly.observability.replay.transport.EventQueueItem
 import com.launchdarkly.observability.replay.transport.EventQueueItemPayload
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.nio.channels.FileLock
+import java.nio.channels.OverlappingFileLockException
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Callable
@@ -25,6 +29,10 @@ import java.util.concurrent.TimeUnit
  * back to its header instead, so a steady stream of deliveries does not create and remove a file each time.
  *
  * Every call runs on one thread, so staging, writing and releasing an item happen in the order they were asked for.
+ *
+ * One store at a time uses a directory, holding a lock beside it for as long as its process lives. Every process of an
+ * app initializes the SDK over the same directory, and one store reading another's segments would send its items twice
+ * and remove files the other still appends to; a store that cannot take the lock keeps its events in memory only.
  */
 internal class EventStore(
     private val directory: File,
@@ -68,6 +76,7 @@ internal class EventStore(
     private var hasRecovered = false
     private var isFull = false
     private var nextRestoredId = FIRST_RESTORED_ID
+    private var lock: FileLock? = null
 
     /** Whether [payload] is one this store keeps. */
     fun handles(payload: EventQueueItemPayload): Boolean = codec.handles(payload)
@@ -114,6 +123,26 @@ internal class EventStore(
     /** Waits for everything asked of the store so far. For tests. */
     fun drain() {
         executor.submit(Runnable { }).get()
+    }
+
+    /**
+     * Stops using the directory and lets another store take it, as the process ending would. For tests, which run
+     * several launches in one process.
+     */
+    fun relinquish() {
+        executor.submit(Runnable {
+            isDisabled = true
+            pending.clear()
+            segments.values.forEach { it.file?.close() }
+            segments.clear()
+            locations.clear()
+            current = null
+            lock?.let {
+                it.release()
+                it.channel().close()
+            }
+            lock = null
+        }).get()
     }
 
     // On the store's thread
@@ -260,6 +289,7 @@ internal class EventStore(
         current?.let { if (!isStale(it)) return it }
         seal()
 
+        if (!acquireLock()) return null
         if (!directory.isDirectory && !directory.mkdirs()) {
             disable("Could not create the event directory ${directory.path}")
             return null
@@ -307,6 +337,47 @@ internal class EventStore(
     }
 
     /**
+     * Takes the directory's lock where this store does not hold it yet. Where another store holds it, in this process or
+     * another, this one stores nothing for the rest of the process.
+     */
+    private fun acquireLock(): Boolean {
+        if (lock != null) return true
+        if (isDisabled) return false
+
+        // Beside the directory rather than in it, where anything that is not a segment is removed.
+        val lockFile = File(directory.parentFile ?: directory, "${directory.name}.lock")
+        val parent = lockFile.parentFile
+        if (parent != null && !parent.isDirectory && !parent.mkdirs()) {
+            disable("Could not create the event directory ${parent.path}")
+            return false
+        }
+        val channel = try {
+            RandomAccessFile(lockFile, "rw").channel
+        } catch (e: IOException) {
+            disable("Could not open the event directory's lock: $e")
+            return false
+        }
+        val acquired = try {
+            channel.tryLock()
+        } catch (e: OverlappingFileLockException) {
+            null
+        } catch (e: IOException) {
+            channel.close()
+            disable("Could not lock the event directory: $e")
+            return false
+        }
+        if (acquired == null) {
+            channel.close()
+            isDisabled = true
+            pending.clear()
+            logger.info("Another store keeps events in ${directory.path}; this one keeps its events in memory only")
+            return false
+        }
+        lock = acquired
+        return true
+    }
+
+    /**
      * Gives up on the disk for the rest of the process. Items are still delivered from memory; they are only no longer
      * kept for a later launch.
      */
@@ -326,6 +397,7 @@ internal class EventStore(
     private fun recoverNow(): List<EventQueueItem> {
         if (hasRecovered) return emptyList()
         hasRecovered = true
+        if (!acquireLock()) return emptyList()
 
         val names = directory.list() ?: return emptyList()
         val items = mutableListOf<EventQueueItem>()

@@ -51,7 +51,11 @@ internal class Launch(
         clock = clock,
     )
 
-    fun next() = Launch(directory)
+    /** The next launch, once this one's process has ended. */
+    fun next(): Launch {
+        store.relinquish()
+        return Launch(directory)
+    }
 
     private var lastId = 0L
 
@@ -75,8 +79,9 @@ internal class Launch(
 
 class EventStoreTest {
     @TempDir
-    lateinit var directory: File
+    lateinit var root: File
 
+    private val directory by lazy { File(root, "events") }
     private val launch by lazy { Launch(directory) }
 
     @Test
@@ -146,11 +151,14 @@ class EventStoreTest {
 
         second.store.release(listOf(ids[0]))
         second.store.drain()
-        assertEquals(listOf("b"), second.next().values())
 
-        second.store.release(listOf(ids[1]))
-        second.store.drain()
-        assertEquals(emptyList<String>(), second.files)
+        val third = second.next()
+        val (left, leftIds) = third.recover()
+        assertEquals(listOf("b"), left)
+
+        third.store.release(leftIds)
+        third.store.drain()
+        assertEquals(emptyList<String>(), third.files)
     }
 
     @Test
@@ -204,6 +212,7 @@ class EventStoreTest {
 
     @Test
     fun `a file that is not a segment is removed`() {
+        directory.mkdirs()
         File(directory, "junk").writeText("not a segment")
         File(directory, "${System.currentTimeMillis()}-${UUID.randomUUID()}").writeText("not a segment either")
 
@@ -244,7 +253,7 @@ class EventStoreTest {
 
     @Test
     fun `nothing is written once the directory cannot be created`() {
-        val blocked = File(directory, "blocked").apply { writeText("a file where the directory should be") }
+        val blocked = File(root, "blocked").apply { writeText("a file where the directory should be") }
         val launch = Launch(File(blocked, "events"))
         launch.stage("a")
         launch.store.commitAndWait()
@@ -253,12 +262,39 @@ class EventStoreTest {
 
         assertEquals(emptyList<String>(), launch.next().values())
     }
+
+    @Test
+    fun `a second store over the directory neither reads nor writes it while the first holds it`() {
+        launch.stage("first")
+        launch.store.commitAndWait()
+        val filesBefore = launch.files.associateWith { launch.size(it) }
+
+        val other = Launch(directory)
+        assertEquals(emptyList<String>(), other.values())
+        other.stage("other")
+        other.store.commitAndWait()
+        other.store.release(listOf(EventStore.FIRST_RESTORED_ID))
+        other.store.drain()
+        assertEquals(filesBefore, launch.files.associateWith { launch.size(it) })
+
+        assertEquals(listOf("first"), launch.next().values())
+    }
+
+    @Test
+    fun `the lock is kept beside the directory, not in it`() {
+        launch.stage("a")
+        launch.store.commitAndWait()
+
+        assertTrue(File(root, "events.lock").isFile)
+        assertTrue(launch.files.none { it.endsWith(".lock") })
+    }
 }
 
 class EventQueuePersistenceTest {
     @TempDir
-    lateinit var directory: File
+    lateinit var root: File
 
+    private val directory by lazy { File(root, "events") }
     private val launch by lazy { Launch(directory) }
 
     private fun values(items: List<EventQueueItem>?) = items?.mapNotNull { (it.payload as? TestPayload)?.value }
