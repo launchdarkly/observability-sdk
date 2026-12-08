@@ -214,6 +214,7 @@ Observability observabilityPlugin = new Observability(
 Additional `ObservabilityOptions` settings:
 
 - `sessionBackgroundTimeout`: How long the app can stay backgrounded before the current session ends (defaults to 15 minutes). In Kotlin this is a `kotlin.time.Duration` (e.g. `30.minutes`). From Java, where `Duration` is awkward to construct, the builder exposes `sessionBackgroundTimeoutMillis(long)` instead.
+- `flagExposureDedupeWindow`: How long an identical flag evaluation — same flag key, value, variation, reason and context — is suppressed before it is recorded again (defaults to 10 minutes). The window resets when the evaluation context changes after an `identify`. Set it to `Duration.ZERO` to record every evaluation. Like `sessionBackgroundTimeout`, this is a `kotlin.time.Duration`, and the builder exposes `flagExposureDedupeWindowMillis(long)` for Java.
 - `logsApiLevel`: Minimum log severity to export (defaults to `INFO`). Set to `ObservabilityOptions.LogLevel.NONE` to disable log exporting.
 - `tracesApi`: Controls trace recording (defaults to enabled). Use `ObservabilityOptions.TracesApi.disabled()` to disable all tracing, or set `includeErrors`/`includeSpans`.
 - `metricsApi`: Controls metric export (defaults to enabled). Use `ObservabilityOptions.MetricsApi.disabled()` to disable metrics.
