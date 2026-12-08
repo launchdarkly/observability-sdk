@@ -14,16 +14,65 @@ private struct TestPayload: PersistableEventPayload, Codable, Equatable {
 
     func cost() -> Int { 100 }
 
+    var persistedResource: Resource? { nil }
+
     func persistedData() throws -> Data {
-        try PersistedCoding.encode(self)
+        PersistedCounter.shared.count(value)
+        return try PersistedCoding.encode(self)
     }
 
     init(value: String) {
         self.value = value
     }
 
-    init(persistedData: Data) throws {
+    init(persistedData: Data, resource: Resource?) throws {
         self = try PersistedCoding.decode(Self.self, from: persistedData)
+    }
+
+    /// The size of this payload's frame.
+    var frameSize: Int {
+        get throws {
+            EventLogFormat.frame(type: Self.persistedKind,
+                                 payloadParts: [EventLogFormat.resourcePrefix(nil), try persistedData()]).count
+        }
+    }
+}
+
+/// How many times each value has been encoded. Tests encoding a value count it under a value of their own.
+private final class PersistedCounter: @unchecked Sendable {
+    static let shared = PersistedCounter()
+
+    private let lock = NSLock()
+    private var counts = [String: Int]()
+
+    func count(_ value: String) {
+        lock.lock()
+        counts[value, default: 0] += 1
+        lock.unlock()
+    }
+
+    func encodes(of value: String) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return counts[value] ?? 0
+    }
+}
+
+/// A clock a test moves by hand.
+private final class ManualUptime: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: TimeInterval = 1000
+
+    var now: TimeInterval {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+
+    func advance(by interval: TimeInterval) {
+        lock.lock()
+        value += interval
+        lock.unlock()
     }
 }
 
@@ -32,13 +81,23 @@ private final class Launch {
     let directory: URL
     let store: EventStore
 
-    init(directory: URL, maxBytes: Int = EventStore.Constants.defaultMaxBytes) {
+    init(directory: URL,
+         maxBytes: Int = EventStore.Constants.defaultMaxBytes,
+         commitDelay: TimeInterval = 3600,
+         uptime: ManualUptime? = nil) {
         self.directory = directory
+        let uptimeNow: @Sendable () -> TimeInterval
+        if let uptime {
+            uptimeNow = { uptime.now }
+        } else {
+            uptimeNow = { ProcessInfo.processInfo.systemUptime }
+        }
         self.store = EventStore(directory: directory,
                                 maxBytes: maxBytes,
-                                commitDelay: 3600,
+                                commitDelay: commitDelay,
                                 kinds: [TestPayload.self, LogItem.self, SpanItem.self, MetricItem.self],
-                                log: .disabled)
+                                log: .disabled,
+                                uptime: uptimeNow)
     }
 
     func next() -> Launch {
@@ -162,13 +221,39 @@ struct EventStoreTests {
 
     @Test("Items past the byte capacity are not written")
     func byteCapacity() async throws {
-        let frameSize = EventLogFormat.frame(type: TestPayload.persistedKind,
-                                             payload: try TestPayload(value: "a").persistedData()).count
+        let frameSize = try TestPayload(value: "a").frameSize
         let small = Launch(directory: launch.directory, maxBytes: EventLogFormat.fileHeaderSize + 2 * frameSize)
         small.stage("a", "b", "c")
         small.store.commitAndWait()
 
         #expect(await small.next().recover().values == ["a", "b"])
+    }
+
+    @Test("A full store does not encode what it could not write")
+    func fullStoreSkipsEncoding() async throws {
+        let value = "skipped-\(UUID().uuidString)"
+        let frameSize = try TestPayload(value: value).frameSize
+        let before = PersistedCounter.shared.encodes(of: value)
+        let small = Launch(directory: launch.directory, maxBytes: EventLogFormat.fileHeaderSize + frameSize)
+        small.stage(value, value, value)
+        small.store.commitAndWait()
+
+        #expect(PersistedCounter.shared.encodes(of: value) == before + 1)
+        #expect(await small.next().recover().values == [value])
+    }
+
+    @Test("A timed commit writes only what has waited the commit delay")
+    func timedCommitWritesDue() async throws {
+        let uptime = ManualUptime()
+        let timed = Launch(directory: launch.directory, commitDelay: 5, uptime: uptime)
+        timed.stage("old")
+        uptime.advance(by: 3)
+        timed.stage("new")
+        uptime.advance(by: 2)
+        timed.store.commitDue()
+        timed.store.drain()
+
+        #expect(await timed.next().recover().values == ["old"])
     }
 
     @Test("A torn last frame is dropped, and releases appended after the frames before it are read")
@@ -228,8 +313,16 @@ struct EventStoreTests {
 
     @Test("Logs, spans and metrics come back as they were stored")
     func otelPayloadsRoundTrip() async throws {
-        let log = makeMockReadableLogRecord(body: .string("hello"), severity: .warn, attributes: ["k": .int(3)])
-        let span = makeMockSpanData(name: "span", attributes: ["k": .string("v")])
+        let resource = Resource(attributes: ["service.name": .string("app"), "service.version": .string("1.2")])
+        let mockLog = makeMockReadableLogRecord(body: .string("hello"), severity: .warn, attributes: ["k": .int(3)])
+        let log = ReadableLogRecord(resource: resource,
+                                    instrumentationScopeInfo: mockLog.instrumentationScopeInfo,
+                                    timestamp: mockLog.timestamp,
+                                    severity: mockLog.severity,
+                                    body: mockLog.body,
+                                    attributes: mockLog.attributes)
+        var span = makeMockSpanData(name: "span", attributes: ["k": .string("v")])
+        span = span.settingResource(resource)
         let metric = MetricData(resource: Resource(attributes: ["service.name": .string("s")]),
                                 instrumentationScopeInfo: InstrumentationScopeInfo(name: "scope", version: "1"),
                                 name: "requests",
@@ -251,6 +344,7 @@ struct EventStoreTests {
         #expect(restoredLog.severity == log.severity)
         #expect(restoredLog.attributes == log.attributes)
         #expect(restoredLog.timestamp == log.timestamp)
+        #expect(restoredLog.resource == resource)
         #expect(try #require(items[1].payload as? SpanItem).spanData == span)
         let restoredMetric = try #require(items[2].payload as? MetricItem)
         #expect(restoredMetric.metricData == metric)

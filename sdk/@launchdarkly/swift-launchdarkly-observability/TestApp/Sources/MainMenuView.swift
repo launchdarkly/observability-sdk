@@ -399,7 +399,7 @@ struct MainMenuView: View {
                 .tint(.orange)
                 .accessibilityIdentifier("traces.fill_segments_button")
             Text("\(MainMenuViewModel.fillSegmentsSpans) spans × "
-                 + "\(MainMenuViewModel.fillSegmentsPaddingCharacters / 1024) KiB: 512 KiB segments, kept on disk if undelivered for a second")
+                 + "\(MainMenuViewModel.fillSegmentsPaddingCharacters / 1024) KiB: 512 KiB segments, kept on disk if undelivered for 5 seconds")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }

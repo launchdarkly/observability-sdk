@@ -1,6 +1,7 @@
 import Foundation
 import Darwin
 import OSLog
+import OpenTelemetrySdk
 #if !LD_COCOAPODS
     import Common
 #endif
@@ -8,7 +9,8 @@ import OSLog
 /// Keeps a copy of undelivered queue items on disk, so that a later launch delivers what this one could not.
 ///
 /// The queue still delivers from memory. An item is written only once it has waited `commitDelay` undelivered, or
-/// when the app leaves the foreground, so most items are delivered before they are ever written. Writes are appended
+/// when the app leaves the foreground. The delay is several of the batch worker's intervals, so that an item is
+/// delivered before it is written unless delivery is failing. Writes are appended
 /// with `write(2)` and never synced: the durability boundary is the kernel's page cache, which the process dying
 /// cannot reach.
 ///
@@ -26,7 +28,11 @@ final class EventStore: @unchecked Sendable {
         /// Past this too, so that a segment's name, which says when it was opened, also says roughly how old its newest
         /// items are.
         static let maxSegmentAge: TimeInterval = 60 * 60
-        static let commitDelay: TimeInterval = 1
+        /// Past the batch worker's interval and an export or two, so that only items whose delivery fails are written.
+        static let commitDelay: TimeInterval = 5
+        static let commitAndWaitTimeout: TimeInterval = 2
+        /// At most this many resources' JSON is kept; past it the cache starts over.
+        static let maxCachedResources = 64
         /// A segment opened longer ago than this is removed unread at the next launch.
         static let maxAge: TimeInterval = 24 * 60 * 60
         /// Restored items are named from here up, apart from the ones the queue names.
@@ -70,11 +76,17 @@ final class EventStore: @unchecked Sendable {
     private let commitDelay: TimeInterval
     private let kinds: [UInt16: any PersistableEventPayload.Type]
     private let log: OSLog
+    private let uptime: @Sendable () -> TimeInterval
     private let queue = DispatchQueue(label: "com.launchdarkly.observability.eventStore", qos: .utility)
+    private let queueKey = DispatchSpecificKey<Void>()
 
+    /// The ids staged, in the order staged, which is also the order of their `stagedAt`. Released ones stay until a
+    /// commit passes them.
     private var pendingOrder = [UInt64]()
-    private var pending = [UInt64: any PersistableEventPayload]()
+    private var pending = [UInt64: (payload: any PersistableEventPayload, stagedAt: TimeInterval)]()
     private var isCommitScheduled = false
+    /// A process has a resource or two, which every span and log record repeats.
+    private var resourceData = [Resource: Data]()
     /// The segment commits append to; nil until the next commit opens one.
     private var current: Segment?
     private var segments = [String: Segment]()
@@ -89,12 +101,15 @@ final class EventStore: @unchecked Sendable {
          maxBytes: Int = Constants.defaultMaxBytes,
          commitDelay: TimeInterval = Constants.commitDelay,
          kinds: [any PersistableEventPayload.Type],
-         log: OSLog) {
+         log: OSLog,
+         uptime: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         self.directory = directory
         self.maxBytes = maxBytes > 0 ? maxBytes : Constants.defaultMaxBytes
         self.commitDelay = commitDelay
         self.kinds = Dictionary(kinds.map { ($0.persistedKind, $0) }, uniquingKeysWith: { first, _ in first })
         self.log = log
+        self.uptime = uptime
+        queue.setSpecific(key: queueKey, value: ())
     }
 
     /// App-private, kept across launches and excluded from backup. tvOS may not persist to Application Support, so
@@ -112,12 +127,13 @@ final class EventStore: @unchecked Sendable {
 
     /// Takes an item the queue has admitted, to be written if it is still undelivered at the next commit.
     func stage(id: UInt64, payload: any PersistableEventPayload) {
+        let stagedAt = uptime()
         queue.async { [self] in
             guard !isDisabled
             else { return }
-            pending[id] = payload
+            pending[id] = (payload, stagedAt)
             pendingOrder.append(id)
-            scheduleCommit()
+            scheduleCommit(after: commitDelay)
         }
     }
 
@@ -128,15 +144,30 @@ final class EventStore: @unchecked Sendable {
         queue.async { [self] in releaseNow(ids) }
     }
 
-    /// Writes every staged item still undelivered.
+    /// Writes every staged item still undelivered, however briefly it has waited.
     func commit() {
         queue.async { [self] in commitNow() }
     }
 
-    /// `commit()`, returning once the items are with the kernel. For when the process may end as soon as this
-    /// returns.
-    func commitAndWait() {
-        queue.sync { commitNow() }
+    /// Writes the staged items that have waited `commitDelay` undelivered, as the store's own timer does.
+    func commitDue() {
+        queue.async { [self] in commitDueNow() }
+    }
+
+    /// `commit()`, returning once the items are with the kernel or `timeout` has passed. For when the process may end
+    /// as soon as this returns.
+    func commitAndWait(timeout: TimeInterval = Constants.commitAndWaitTimeout) {
+        // On the store's own queue, work submitted to it could only run after this returns.
+        if DispatchQueue.getSpecific(key: queueKey) != nil {
+            commitNow()
+            return
+        }
+        // Waiting on the work item, rather than a semaphore, raises its priority to the waiting thread's.
+        let work = DispatchWorkItem { [self] in commitNow() }
+        queue.async(execute: work)
+        if work.wait(timeout: .now() + timeout) == .timedOut {
+            os_log("%{public}@", log: log, type: .debug, "Event storage did not finish writing in time")
+        }
     }
 
     /// Reads what earlier launches left undelivered, once per process. Each item comes back named, so that the queue
@@ -154,31 +185,60 @@ final class EventStore: @unchecked Sendable {
 
     // MARK: - On the queue
 
-    private func scheduleCommit() {
+    private func scheduleCommit(after delay: TimeInterval) {
         guard !isCommitScheduled
         else { return }
         isCommitScheduled = true
-        queue.asyncAfter(deadline: .now() + commitDelay) { [weak self] in
-            self?.commitNow()
+        queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+            self?.commitDueNow()
         }
     }
 
     private func commitNow() {
-        isCommitScheduled = false
         let ids = pendingOrder
         pendingOrder.removeAll()
-        guard !isDisabled
+        let staged = ids.compactMap { id in pending.removeValue(forKey: id).map { (id, $0.payload) } }
+        store(staged)
+    }
+
+    private func commitDueNow() {
+        isCommitScheduled = false
+        let dueBy = uptime() - commitDelay
+        var due = [(UInt64, any PersistableEventPayload)]()
+        var passed = 0
+        for id in pendingOrder {
+            if let staged = pending[id] {
+                guard staged.stagedAt <= dueBy
+                else { break }
+                due.append((id, staged.payload))
+                pending[id] = nil
+            }
+            passed += 1
+        }
+        pendingOrder.removeFirst(passed)
+        store(due)
+        if let first = pendingOrder.first, let staged = pending[first] {
+            scheduleCommit(after: max(staged.stagedAt - dueBy, 0.001))
+        }
+    }
+
+    /// Writes `items` in order, up to the byte capacity; the first that does not fit refuses the rest unencoded.
+    private func store(_ items: [(UInt64, any PersistableEventPayload)]) {
+        guard !isDisabled, items.isNotEmpty
         else { return }
 
         var frames = [(id: UInt64, frame: Data)]()
         var bytes = storedBytes
         var refused = false
-        for id in ids {
-            guard let payload = pending.removeValue(forKey: id)
-            else { continue }
+        for (id, payload) in items {
+            guard bytes + EventLogFormat.frameOverhead <= maxBytes
+            else {
+                refused = true
+                break
+            }
             let frame: Data
             do {
-                frame = EventLogFormat.frame(type: type(of: payload).persistedKind, payload: try payload.persistedData())
+                frame = try encode(payload)
             } catch {
                 os_log("%{public}@", log: log, type: .debug, "Could not encode an event to store: \(error)")
                 continue
@@ -186,7 +246,7 @@ final class EventStore: @unchecked Sendable {
             guard bytes + frame.count <= maxBytes
             else {
                 refused = true
-                continue
+                break
             }
             bytes += frame.count
             frames.append((id, frame))
@@ -206,19 +266,23 @@ final class EventStore: @unchecked Sendable {
             guard let segment = openSegment()
             else { return }
 
-            var bytes = Data()
+            var size = 0
             var count = 0
             for entry in rest {
                 let isFirst = segment.size == EventLogFormat.fileHeaderSize && count == 0
-                guard isFirst || segment.size + bytes.count + entry.frame.count <= Constants.maxSegmentSize
+                guard isFirst || segment.size + size + entry.frame.count <= Constants.maxSegmentSize
                 else { break }
-                bytes.append(entry.frame)
+                size += entry.frame.count
                 count += 1
             }
             guard count > 0
             else {
                 seal()
                 continue
+            }
+            var bytes = Data(capacity: size)
+            for entry in rest.prefix(count) {
+                bytes.append(entry.frame)
             }
             guard write(bytes, to: segment)
             else { return }
@@ -244,6 +308,9 @@ final class EventStore: @unchecked Sendable {
             guard let location = locations.removeValue(forKey: id)
             else { continue }
             released[location.segment.name, default: []].append(location.itemNumber)
+        }
+        if pending.isEmpty {
+            pendingOrder.removeAll()
         }
 
         for (name, itemNumbers) in released {
@@ -275,6 +342,15 @@ final class EventStore: @unchecked Sendable {
             segment.size = EventLogFormat.fileHeaderSize
             segment.nextItemNumber = 0
             return
+        }
+        remove(segment)
+    }
+
+    /// Deletes a segment, and forgets where its items were. Those still undelivered are delivered from memory, and are
+    /// no longer kept for a later launch.
+    private func remove(_ segment: Segment) {
+        if segment.liveCount > 0 {
+            locations = locations.filter { $0.value.segment !== segment }
         }
         segment.file?.close()
         segment.file = nil
@@ -349,13 +425,32 @@ final class EventStore: @unchecked Sendable {
         }
 
         // The items stay in memory, so frames of theirs left behind would be sent twice: once from memory, and again
-        // by a later launch.
-        if !file.truncate(to: segment.size), segment.liveCount == 0 {
-            discard(segment)
+        // by a later launch. Where they cannot be cut off, the whole segment goes.
+        if !file.truncate(to: segment.size) {
+            remove(segment)
         }
         current = nil
         disable("Could not write to an event segment: errno \(failure)")
         return false
+    }
+
+    /// A payload's frame: its resource, encoded once per resource, and then its own data.
+    private func encode(_ payload: any PersistableEventPayload) throws -> Data {
+        var resourceBytes: Data?
+        if let resource = payload.persistedResource {
+            if let cached = resourceData[resource] {
+                resourceBytes = cached
+            } else {
+                let encoded = try PersistedCoding.encode(resource)
+                if resourceData.count >= Constants.maxCachedResources {
+                    resourceData.removeAll()
+                }
+                resourceData[resource] = encoded
+                resourceBytes = encoded
+            }
+        }
+        let parts = [EventLogFormat.resourcePrefix(resourceBytes), resourceBytes ?? Data(), try payload.persistedData()]
+        return EventLogFormat.frame(type: type(of: payload).persistedKind, payloadParts: parts)
     }
 
     /// Gives up on the disk for the rest of the process. Items are still delivered from memory; they are only no
@@ -386,6 +481,8 @@ final class EventStore: @unchecked Sendable {
         else { return [] }
 
         var items = [EventQueueItem]()
+        // Decoded once each, so that the payloads read back with the same resource share one copy.
+        var resources = [Data: Resource]()
         for name in names.sorted() where segments[name] == nil {
             let url = url(of: name)
             guard let openedAt = Segment.openedAt(name: name),
@@ -416,7 +513,10 @@ final class EventStore: @unchecked Sendable {
                 guard let kind = kinds[frame.type]
                 else { continue }
                 do {
-                    restored.append((itemNumber, try kind.init(persistedData: contents.subdata(in: frame.payload))))
+                    guard let parts = EventLogFormat.splitResource(contents.subdata(in: frame.payload))
+                    else { continue }
+                    let resource = try parts.resource.map { try decodedResource($0, from: &resources) }
+                    restored.append((itemNumber, try kind.init(persistedData: parts.data, resource: resource)))
                 } catch {
                     os_log("%{public}@", log: log, type: .debug, "Could not decode a stored event: \(error)")
                 }
@@ -450,6 +550,15 @@ final class EventStore: @unchecked Sendable {
             }
         }
         return items
+    }
+
+    private func decodedResource(_ data: Data, from resources: inout [Data: Resource]) throws -> Resource {
+        if let resource = resources[data] {
+            return resource
+        }
+        let resource = try PersistedCoding.decode(Resource.self, from: data)
+        resources[data] = resource
+        return resource
     }
 
     private func url(of name: String) -> URL {

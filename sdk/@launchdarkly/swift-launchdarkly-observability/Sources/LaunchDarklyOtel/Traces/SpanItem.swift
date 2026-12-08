@@ -22,11 +22,21 @@ struct SpanItem: EventQueueItemPayload {
 extension SpanItem: PersistableEventPayload {
     static let persistedKind: UInt16 = 2
 
-    func persistedData() throws -> Data {
-        try PersistedCoding.encode(spanData)
+    var persistedResource: Resource? {
+        spanData.resource
     }
 
-    init(persistedData: Data) throws {
-        self.init(spanData: try PersistedCoding.decode(SpanData.self, from: persistedData))
+    func persistedData() throws -> Data {
+        var data = spanData
+        data.settingResource(PersistedCoding.omittedResource)
+        return try PersistedCoding.encode(data)
+    }
+
+    init(persistedData: Data, resource: Resource?) throws {
+        var data = try PersistedCoding.decode(SpanData.self, from: persistedData)
+        if let resource {
+            data.settingResource(resource)
+        }
+        self.init(spanData: data)
     }
 }

@@ -35,13 +35,40 @@ enum EventLogFormat {
     }
 
     static func frame(type: UInt16, payload: Data) -> Data {
-        var frame = Data(capacity: frameOverhead + payload.count)
+        frame(type: type, payloadParts: [payload])
+    }
+
+    /// A frame whose payload is `payloadParts` one after another, put straight into it rather than joined first.
+    static func frame(type: UInt16, payloadParts: [Data]) -> Data {
+        let size = payloadParts.reduce(0) { $0 + $1.count }
+        var frame = Data(capacity: frameOverhead + size)
         append(type, to: &frame)
-        append(UInt32(payload.count), to: &frame)
-        frame.append(payload)
+        append(UInt32(size), to: &frame)
+        for part in payloadParts {
+            frame.append(part)
+        }
         let checksum = frame.withUnsafeBytes { Crc32.checksum($0) }
         append(checksum, to: &frame)
         return frame
+    }
+
+    /// A stored payload's resource part: its size, then the resource. A size of zero stands for none.
+    static func resourcePrefix(_ resource: Data?) -> Data {
+        var prefix = Data(capacity: 4)
+        append(UInt32(resource?.count ?? 0), to: &prefix)
+        return prefix
+    }
+
+    /// Splits a stored payload into its resource, nil where it has none, and the payload's own data.
+    static func splitResource(_ payload: Data) -> (resource: Data?, data: Data)? {
+        guard payload.count >= 4
+        else { return nil }
+        let size = Int(readUInt32(payload, at: 0))
+        guard size <= payload.count - 4
+        else { return nil }
+        let start = payload.startIndex + 4
+        let resource = size == 0 ? nil : payload.subdata(in: start..<start + size)
+        return (resource, payload.subdata(in: start + size..<payload.endIndex))
     }
 
     static func releaseFrame(itemNumbers: [UInt32]) -> Data {

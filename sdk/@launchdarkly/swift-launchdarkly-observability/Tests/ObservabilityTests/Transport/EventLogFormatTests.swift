@@ -72,4 +72,20 @@ struct EventLogFormatTests {
         #expect(frame.type == EventLogFormat.releaseFrame)
         #expect(EventLogFormat.itemNumbers(inRelease: file.subdata(in: frame.payload)) == [0, 7, 70_000])
     }
+
+    @Test("A payload's resource is stored before it, and read back apart from it")
+    func resourceBeside() throws {
+        let resource = Data("{\"r\":1}".utf8)
+        let data = Data("{\"d\":2}".utf8)
+        let stored = try #require(EventLogFormat.splitResource(EventLogFormat.resourcePrefix(resource) + resource + data))
+        #expect(stored.resource == resource)
+        #expect(stored.data == data)
+
+        let without = try #require(EventLogFormat.splitResource(EventLogFormat.resourcePrefix(nil) + data))
+        #expect(without.resource == nil)
+        #expect(without.data == data)
+
+        #expect(EventLogFormat.splitResource(Data([1, 0])) == nil)
+        #expect(EventLogFormat.splitResource(EventLogFormat.resourcePrefix(resource) + Data("{".utf8)) == nil)
+    }
 }

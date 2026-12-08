@@ -206,14 +206,16 @@ public actor EventQueue: EventQueuing {
         
         let removeCount = min(count, items.count)
         var removedCost = 0
-        var removedStoreIds = [UInt64]()
+        var removedStoreIds: [UInt64]? = store == nil ? nil : []
         for i in 0..<removeCount {
             removedCost += items[i].cost
             if items[i].storeId != 0 {
-                removedStoreIds.append(items[i].storeId)
+                removedStoreIds?.append(items[i].storeId)
             }
         }
-        store?.release(removedStoreIds)
+        if let removedStoreIds {
+            store?.release(removedStoreIds)
+        }
         currentSize -= removedCost
         var exporterState = currentSizes[id, default: EventExporterState()]
         exporterState.size -= removedCost

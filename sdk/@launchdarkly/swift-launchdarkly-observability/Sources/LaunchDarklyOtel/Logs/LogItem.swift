@@ -25,11 +25,30 @@ public struct LogItem: EventQueueItemPayload {
 extension LogItem: PersistableEventPayload {
     static let persistedKind: UInt16 = 1
 
-    func persistedData() throws -> Data {
-        try PersistedCoding.encode(log)
+    var persistedResource: Resource? {
+        log.resource
     }
 
-    init(persistedData: Data) throws {
-        self.init(log: try PersistedCoding.decode(ReadableLogRecord.self, from: persistedData))
+    func persistedData() throws -> Data {
+        try PersistedCoding.encode(log.withResource(PersistedCoding.omittedResource))
+    }
+
+    init(persistedData: Data, resource: Resource?) throws {
+        let log = try PersistedCoding.decode(ReadableLogRecord.self, from: persistedData)
+        self.init(log: resource.map { log.withResource($0) } ?? log)
+    }
+}
+
+private extension ReadableLogRecord {
+    func withResource(_ resource: Resource) -> ReadableLogRecord {
+        ReadableLogRecord(resource: resource,
+                          instrumentationScopeInfo: instrumentationScopeInfo,
+                          timestamp: timestamp,
+                          observedTimestamp: observedTimestamp,
+                          spanContext: spanContext,
+                          severity: severity,
+                          body: body,
+                          attributes: attributes,
+                          eventName: eventName)
     }
 }
