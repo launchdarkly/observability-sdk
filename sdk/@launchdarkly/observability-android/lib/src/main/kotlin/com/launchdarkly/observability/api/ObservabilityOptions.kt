@@ -37,6 +37,8 @@ const val DEFAULT_BACKEND_URL = "https://pub.observability.app.launchdarkly.com"
  * @property telemetryInspector Optional [TelemetryInspector] for intercepting exported telemetry during testing.
  *   When provided together with [debug] = true, the inspector's exporters are wired into composite
  *   exporters so that test code can assert on the data that flows through the SDK.
+ * @property persistence Whether logs, traces and metrics not yet delivered are kept on disk for a later
+ *   launch to deliver. See [Persistence]. Disabled by default.
  */
 data class ObservabilityOptions(
     val enabled: Boolean = true,
@@ -57,7 +59,31 @@ data class ObservabilityOptions(
     val logAdapter: ObserveLogAdapter = LDObserveLogging.adapter(),
     val loggerName: String = "LaunchDarklyObservabilityPlugin",
     val telemetryInspector: TelemetryInspector? = null,
+    val persistence: Persistence = Persistence.disabled(),
 ){
+    /**
+     * Whether logs, traces and metrics not yet delivered are kept on disk, so that a later launch delivers them
+     * after the app is killed, crashes, or runs out of network.
+     *
+     * @property enabled Whether undelivered events are stored.
+     * @property maxBytes The most the stored events may take on disk, in bytes. Events past it are still
+     *   delivered, from memory only. Zero or less means the default, 5 MB.
+     */
+    data class Persistence(
+        val enabled: Boolean = true,
+        val maxBytes: Int = DEFAULT_MAX_BYTES,
+    ) {
+        companion object {
+            const val DEFAULT_MAX_BYTES = 5_000_000
+
+            @JvmStatic
+            fun enabled() = Persistence()
+
+            @JvmStatic
+            fun disabled() = Persistence(enabled = false)
+        }
+    }
+
     /**
      * Options for configuring traces.
      *
@@ -313,6 +339,7 @@ data class ObservabilityOptions(
         fun logAdapter(logAdapter: ObserveLogAdapter) = apply { options = options.copy(logAdapter = logAdapter) }
         fun loggerName(loggerName: String) = apply { options = options.copy(loggerName = loggerName) }
         fun telemetryInspector(telemetryInspector: TelemetryInspector?) = apply { options = options.copy(telemetryInspector = telemetryInspector) }
+        fun persistence(persistence: Persistence) = apply { options = options.copy(persistence = persistence) }
 
         fun build() = options
     }
