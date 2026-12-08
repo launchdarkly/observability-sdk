@@ -38,9 +38,10 @@ final class TransportService: TransportServicing {
             .sink { [weak self] event in
                 guard let self else { return }
                 switch event {
-                case .willTerminate:
+                // A suspended app can be killed without being told, before work left on another queue has run.
+                case .willTerminate, .didEnterBackground:
                     eventStore?.commitAndWait()
-                case .willResignActive, .didEnterBackground:
+                case .willResignActive:
                     eventStore?.commit()
                 default:
                     break
