@@ -893,16 +893,21 @@ class ObservabilityService(
         // Drive the session manager's background-inactivity timeout from the same lifecycle source.
         when (signal.kind) {
             AppLifecycleSignal.Kind.FOREGROUND -> ldSessionManager.onApplicationForegrounded()
-            AppLifecycleSignal.Kind.BACKGROUND -> {
-                ldSessionManager.onApplicationBackgrounded()
-                // A backgrounded process may be killed without another callback.
-                eventStore?.commit()
-            }
+            AppLifecycleSignal.Kind.BACKGROUND -> ldSessionManager.onApplicationBackgrounded()
         }
 
         // Broadcast so Session Replay can emit a breadcrumb independent of the span flags below.
         _appLifecycleFlow.tryEmit(signal)
 
+        emitAppLifecycleSpan(signal)
+
+        if (signal.kind == AppLifecycleSignal.Kind.BACKGROUND) {
+            // A backgrounded process may be killed, or frozen and then killed, without another callback.
+            eventStore?.commitAndWait()
+        }
+    }
+
+    private fun emitAppLifecycleSpan(signal: AppLifecycleSignal) {
         if (!observabilityOptions.analytics.appLifecycle) return
         if (!observabilityOptions.tracesApi.includeSpans) return
 

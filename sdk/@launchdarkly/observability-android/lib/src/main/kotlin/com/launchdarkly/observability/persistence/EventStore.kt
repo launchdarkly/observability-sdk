@@ -88,6 +88,7 @@ internal class EventStore(
     private var isFull = false
     private var nextRestoredId = FIRST_RESTORED_ID
     private var lock: FileLock? = null
+    private var lockPath: String? = null
 
     /** Whether [payload] is one this store keeps. */
     fun handles(payload: EventQueueItemPayload): Boolean = codec.handles(payload)
@@ -159,11 +160,7 @@ internal class EventStore(
             segments.clear()
             locations.clear()
             current = null
-            lock?.let {
-                it.release()
-                it.channel().close()
-            }
-            lock = null
+            releaseLock()
         }).get()
     }
 
@@ -408,9 +405,18 @@ internal class EventStore(
             disable("Could not create the event directory ${parent.path}")
             return false
         }
+        val path = try {
+            lockFile.canonicalPath
+        } catch (e: IOException) {
+            lockFile.absolutePath
+        }
+        // The lock is the process's, not the channel's: closing any channel on the file would release it. So another
+        // store of this process must not open one at all.
+        if (!synchronized(locksHeld) { locksHeld.add(path) }) return refuseLock()
         val channel = try {
             RandomAccessFile(lockFile, "rw").channel
         } catch (e: IOException) {
+            synchronized(locksHeld) { locksHeld.remove(path) }
             disable("Could not open the event directory's lock: $e")
             return false
         }
@@ -420,18 +426,35 @@ internal class EventStore(
             null
         } catch (e: IOException) {
             channel.close()
+            synchronized(locksHeld) { locksHeld.remove(path) }
             disable("Could not lock the event directory: $e")
             return false
         }
         if (acquired == null) {
             channel.close()
-            isDisabled = true
-            pending.clear()
-            logger.info("Another store keeps events in ${directory.path}; this one keeps its events in memory only")
-            return false
+            synchronized(locksHeld) { locksHeld.remove(path) }
+            return refuseLock()
         }
         lock = acquired
+        lockPath = path
         return true
+    }
+
+    private fun refuseLock(): Boolean {
+        isDisabled = true
+        pending.clear()
+        logger.info("Another store keeps events in ${directory.path}; this one keeps its events in memory only")
+        return false
+    }
+
+    private fun releaseLock() {
+        lock?.let {
+            it.release()
+            it.channel().close()
+        }
+        lock = null
+        lockPath?.let { path -> synchronized(locksHeld) { locksHeld.remove(path) } }
+        lockPath = null
     }
 
     /**
@@ -527,6 +550,9 @@ internal class EventStore(
 
     companion object {
         const val DEFAULT_MAX_BYTES = 5_000_000
+
+        /** The canonical paths of the lock files this process's stores hold. */
+        private val locksHeld = HashSet<String>()
 
         /** Past this a segment is closed to appends, so that it can be removed once its own items are delivered. */
         const val MAX_SEGMENT_SIZE = 512 * 1024

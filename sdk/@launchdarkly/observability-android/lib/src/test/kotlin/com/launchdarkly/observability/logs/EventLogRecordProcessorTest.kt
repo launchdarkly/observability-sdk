@@ -54,6 +54,15 @@ class EventLogRecordProcessorTest {
 
     @Test
     fun `forceFlush writes the record it was just given to the store before returning`(@TempDir root: File) {
+        assertWrittenBeforeReturning(root) { it.forceFlush() }
+    }
+
+    @Test
+    fun `shutdown writes the record it was just given to the store before returning`(@TempDir root: File) {
+        assertWrittenBeforeReturning(root) { it.shutdown() }
+    }
+
+    private fun assertWrittenBeforeReturning(root: File, flush: (EventLogRecordProcessor) -> Unit) {
         val directory = File(root, "events")
         val store = EventStore(directory = directory, logger = mockk<ObserveLogger>(relaxed = true))
         val processor = EventLogRecordProcessor(eventQueue = EventQueue(store = store), eventStore = store)
@@ -65,7 +74,7 @@ class EventLogRecordProcessorTest {
             .build()
 
         processor.onEmit(Context.root(), mockk<ReadWriteLogRecord> { every { toLogRecordData() } returns record })
-        processor.forceFlush()
+        flush(processor)
         store.relinquish()
 
         val restored = EventStore(directory = directory, logger = mockk<ObserveLogger>(relaxed = true)).recover()

@@ -36,6 +36,25 @@ internal object TestCodec : EventRecordCodec {
         if (kind == KIND) TestPayload(String(bytes, offset, size)) else null
 }
 
+/** Tries a lock file from a JVM of its own, since a process's locks never refuse the process itself. */
+object LockProbe {
+    @JvmStatic
+    fun main(args: Array<String>) {
+        val channel = RandomAccessFile(args[0], "rw").channel
+        print(if (channel.tryLock() == null) "refused" else "acquired")
+    }
+
+    fun inAnotherProcess(lockFile: File): String {
+        val java = File(System.getProperty("java.home"), "bin/java").path
+        val process = ProcessBuilder(java, "-cp", System.getProperty("java.class.path"), LockProbe::class.java.name, lockFile.path)
+            .redirectErrorStream(true)
+            .start()
+        val output = process.inputStream.bufferedReader().readText()
+        process.waitFor()
+        return output.trim()
+    }
+}
+
 /** A launch of the app: a store over the directory a previous one left. */
 internal class Launch(
     val directory: File,
@@ -340,6 +359,18 @@ class EventStoreTest {
         assertEquals(filesBefore, launch.files.associateWith { launch.size(it) })
 
         assertEquals(listOf("first"), launch.next().values())
+    }
+
+    @Test
+    fun `a second store refused in this process leaves the first's lock held against other processes`() {
+        launch.stage("first")
+        launch.store.commitAndWait()
+
+        val other = Launch(directory)
+        other.stage("other")
+        other.store.commitAndWait()
+
+        assertEquals("refused", LockProbe.inAnotherProcess(File(root, "events.lock")))
     }
 
     @Test

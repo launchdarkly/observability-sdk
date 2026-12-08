@@ -41,6 +41,7 @@ internal class EventLogRecordProcessor(
 
     override fun shutdown(): CompletableResultCode {
         batchWorker?.flush()
+        eventStore?.commitAndWait()
         return CompletableResultCode.ofSuccess()
     }
 }
