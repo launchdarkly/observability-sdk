@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { EventType, IncrementalSource } from '@highlight-run/rrweb-types'
-import { SENTINELS, TITLE_TEXT } from '../fixture.mjs'
+import { IFRAME_SENTINELS, SENTINELS, TITLE_TEXT } from '../fixture.mjs'
 import { findSerializedNode } from './util.mjs'
 
 function incremental(events, source) {
@@ -185,5 +185,222 @@ export function assertReplay(result, mode) {
 			SENTINELS.input,
 			`${label}: control input was unexpectedly masked`,
 		)
+	}
+}
+
+function allMutationEvents(events) {
+	return events.filter(
+		(event) =>
+			event.type === EventType.IncrementalSnapshot &&
+			event.data?.source === IncrementalSource.Mutation,
+	)
+}
+
+function mutationEventsContaining(events, marker) {
+	return allMutationEvents(events).filter(
+		(event) =>
+			!event.data.isAttachIframe &&
+			JSON.stringify(event.data).includes(marker),
+	)
+}
+
+function fullSnapshots(events) {
+	return events.filter((event) => event.type === EventType.FullSnapshot)
+}
+
+function assertIframeFixture(events, scenarioState, label) {
+	assert.ok(events.length > 0, `${label}: no events captured`)
+	assert.ok(
+		fullSnapshots(events).length >= 1,
+		`${label}: missing full snapshot`,
+	)
+	assert.equal(
+		scenarioState.present,
+		true,
+		`${label}: iframe fixture was not present`,
+	)
+	assert.equal(
+		scenarioState.childHasContent,
+		true,
+		`${label}: iframe child fixture did not load`,
+	)
+	assert.equal(
+		scenarioState.childText,
+		IFRAME_SENTINELS.content,
+		`${label}: iframe child fixture content was not loaded`,
+	)
+}
+
+export function assertIframeBlockedSession(
+	events,
+	scenarioState,
+	{ candidateFixes },
+) {
+	const label = 'iframe-blocked session'
+	assertIframeFixture(events, scenarioState, label)
+	const json = JSON.stringify(events)
+	const childContentCaptured = json.includes(IFRAME_SENTINELS.content)
+	const attachMutations = allMutationEvents(events).filter(
+		(event) => event.data.isAttachIframe,
+	).length
+
+	// The fixture and privacy mode are deterministic. A serialized child
+	// document without its attach mutation (or vice versa) is an invalid
+	// result, not a candidate fix.
+	assert.equal(
+		childContentCaptured,
+		attachMutations > 0,
+		`${label}: child content and iframe attach mutation disagree (content=${childContentCaptured}, attach=${attachMutations})`,
+	)
+
+	if (candidateFixes) {
+		assert.equal(
+			attachMutations,
+			0,
+			`${label}: blocked iframe emitted attach mutations`,
+		)
+		assert.equal(
+			childContentCaptured,
+			false,
+			`${label}: blocked iframe document sentinel leaked into events`,
+		)
+	}
+
+	return {
+		childContentCaptured,
+		attachMutations,
+		baselineIssue: childContentCaptured || attachMutations > 0,
+	}
+}
+
+export function assertIframeDuplicatesSession(
+	events,
+	scenarioState,
+	{ candidateFixes },
+) {
+	const label = 'iframe-duplicates session'
+	assertIframeFixture(events, scenarioState, label)
+	const firstMutationEvents = mutationEventsContaining(
+		events,
+		IFRAME_SENTINELS.firstMutation,
+	).length
+	const secondMutationEvents = mutationEventsContaining(
+		events,
+		IFRAME_SENTINELS.secondMutation,
+	).length
+	const snapshots = fullSnapshots(events).length
+
+	assert.ok(
+		snapshots >= 4,
+		`${label}: expected initial + 3 full snapshots, saw ${snapshots}`,
+	)
+	assert.equal(
+		firstMutationEvents,
+		1,
+		`${label}: first real iframe mutation produced ${firstMutationEvents} events`,
+	)
+	assert.ok(
+		secondMutationEvents >= 1,
+		`${label}: second real iframe mutation was not recorded`,
+	)
+	if (candidateFixes) {
+		assert.equal(
+			secondMutationEvents,
+			1,
+			`${label}: second real iframe mutation produced ${secondMutationEvents} events after repeated full snapshots`,
+		)
+	}
+
+	return {
+		fullSnapshots: snapshots,
+		firstMutationEvents,
+		secondMutationEvents,
+		baselineIssue: firstMutationEvents !== 1 || secondMutationEvents !== 1,
+	}
+}
+
+export function assertIframeReplay(result, scenario, { candidateFixes }) {
+	const label = `${scenario} replay`
+	const frames = result.frames ?? []
+	const frameText = frames
+		.map((frame) => `${frame.insideText}\n${frame.childBodyText}`)
+		.join('\n')
+	const childContentReplayed = frameText.includes(IFRAME_SENTINELS.content)
+
+	if (scenario === 'iframe-blocked' && candidateFixes) {
+		assert.equal(
+			childContentReplayed,
+			false,
+			`${label}: blocked iframe child content is present in replay`,
+		)
+	}
+	if (scenario === 'iframe-duplicates') {
+		assert.ok(
+			frameText.includes(IFRAME_SENTINELS.firstMutation),
+			`${label}: first iframe mutation did not replay`,
+		)
+		assert.ok(
+			frameText.includes(IFRAME_SENTINELS.secondMutation),
+			`${label}: second iframe mutation did not replay`,
+		)
+	}
+	return {
+		childContentReplayed,
+		afterSnapshots: frames.reduce(
+			(sum, frame) => sum + (frame.afterSnapshots ?? 0),
+			0,
+		),
+	}
+}
+
+export function assertStylesheetResyncSession(events, replayResult) {
+	const label = 'stylesheet-resync session'
+	assert.ok(events.length > 0, `${label}: no events captured`)
+	assert.ok(
+		fullSnapshots(events).length >= 1,
+		`${label}: missing full snapshot`,
+	)
+	const ruleEvents = incremental(events, IncrementalSource.StyleSheetRule)
+	const missedEvents = ruleEvents.filter((event) =>
+		(event.data.adds ?? []).some((add) =>
+			add.rule?.trimStart().startsWith('.missed'),
+		),
+	)
+	assert.equal(
+		missedEvents.length,
+		1,
+		`${label}: expected one resync event containing .missed`,
+	)
+	const missed = missedEvents[0].data.adds.find((add) =>
+		add.rule?.trimStart().startsWith('.missed'),
+	)
+	assert.equal(
+		missed.index,
+		1,
+		`${label}: .missed was resynced at the wrong index`,
+	)
+	assert.deepEqual(
+		missedEvents[0].data.removes ?? [],
+		[],
+		`${label}: resync unexpectedly removed rules`,
+	)
+
+	const selectors = []
+	for (const rule of replayResult.rules) {
+		const selector = rule.slice(0, rule.indexOf('{')).trim()
+		if (['.first', '.missed', '.second', '.third'].includes(selector)) {
+			selectors.push(selector)
+		}
+	}
+	assert.deepEqual(
+		selectors,
+		['.first', '.missed', '.second', '.third'],
+		`${label}: replayed rule order is wrong`,
+	)
+
+	return {
+		resyncEvents: missedEvents.length,
+		replayedRuleOrder: selectors,
+		baselineIssue: false,
 	}
 }

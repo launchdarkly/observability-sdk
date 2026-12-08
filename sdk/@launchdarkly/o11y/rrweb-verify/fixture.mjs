@@ -11,6 +11,38 @@ export const SENTINELS = {
 export const TITLE_TEXT = 'RRWEB_VERIFY_TITLE'
 export const MUTATED_TEXT = 'RRWEB_VERIFY_MUTATED_TEXT'
 
+// Iframe scenarios use the same child document for the blocked and observed
+// cases. The exact strings let the verifier distinguish baseline behavior from
+// candidate fixes without relying on random obfuscation.
+export const IFRAME_SENTINELS = {
+	content: 'LD_RRWEB_IFRAME_CONTENT_SENTINEL_84d2',
+	firstMutation: 'LD_RRWEB_IFRAME_MUTATION_ONE_31bc',
+	secondMutation: 'LD_RRWEB_IFRAME_MUTATION_TWO_72ef',
+}
+
+export const iframeChildHtml = `<!doctype html>
+<html>
+<head><meta charset="utf-8" /><title>iframe child</title></head>
+<body>
+	<div id="inside">${IFRAME_SENTINELS.content}</div>
+	<div id="remove-inside">remove</div>
+</body>
+</html>
+`
+
+export function iframeFixtureHtml(role) {
+	const id = role === 'blocked' ? 'blocked-frame' : 'observed-frame'
+	return `<!doctype html>
+<html>
+<head><meta charset="utf-8" /><title>iframe verifier fixture</title></head>
+<body>
+	<h1>Iframe fixture</h1>
+	<iframe id="${id}" src="/iframe-child"></iframe>
+</body>
+</html>
+`
+}
+
 // The page is deliberately self-contained: no fonts, images, external
 // stylesheets or network calls. All mutations performed on it are driven by
 // the verifier, so the same DOM operations run on every invocation.

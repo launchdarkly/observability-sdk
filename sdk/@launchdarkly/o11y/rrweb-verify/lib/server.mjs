@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
 import { decompressSync, strFromU8 } from 'fflate'
-import { fixtureHtml } from '../fixture.mjs'
+import { fixtureHtml, iframeChildHtml, iframeFixtureHtml } from '../fixture.mjs'
 
 export function decodeCompressedPayload(data) {
 	const compressed = Buffer.from(data, 'base64')
@@ -67,6 +67,23 @@ export async function startVerifierServer({ rrwebUmd }) {
 			if (req.method === 'GET' && url.pathname === '/favicon.ico') {
 				res.writeHead(204, { 'Cache-Control': 'no-store' })
 				res.end()
+				return
+			}
+			if (req.method === 'GET' && url.pathname === '/iframe') {
+				const role =
+					url.searchParams.get('role') === 'blocked'
+						? 'blocked'
+						: 'observed'
+				sendText(
+					res,
+					200,
+					'text/html; charset=utf-8',
+					iframeFixtureHtml(role),
+				)
+				return
+			}
+			if (req.method === 'GET' && url.pathname === '/iframe-child') {
+				sendText(res, 200, 'text/html; charset=utf-8', iframeChildHtml)
 				return
 			}
 			if (req.method === 'GET' && url.pathname === '/rrweb.js') {

@@ -36,11 +36,34 @@ yarn workspace @launchdarkly/o11y test:rrweb --skip-record --replay /absolute/pa
 
 # Watch the browser.
 yarn workspace @launchdarkly/o11y test:rrweb --headful
+
+# Require the candidate iframe fixes (expected to fail on the current pin).
+yarn test:rrweb:candidate
+# Equivalent environment form:
+RRWEB_VERIFY_CANDIDATE_FIXES=1 yarn test:rrweb
 ```
+
+### Baseline behavior versus candidate fixes
+
+The default `yarn test:rrweb` run is the reusable current-pin check. It passes
+when the verifier itself is healthy and reports `BASELINE ISSUE` for two known
+rrweb behaviors that the fork candidate is expected to fix:
+
+1. a same-origin iframe matched by `blockSelector` has its child document
+   serialized through an `isAttachIframe` mutation, and
+2. three `takeFullSnapshot()` calls after an iframe mutation leave duplicate
+   observers, so the next real iframe mutation is emitted more than once.
+
+`yarn test:rrweb:candidate` (or `RRWEB_VERIFY_CANDIDATE_FIXES=1`) turns those
+two expectations into hard assertions. It is intentionally red on the current
+pin and must pass after the candidate pin is applied. The stylesheet-resync
+scenario is an invariant, not a baseline-issue report: it must pass in both
+modes. All sessions run even when a candidate assertion fails, and the process
+exits nonzero after writing the per-session artifacts.
 
 Run output and captured sessions are written to
 `sdk/@launchdarkly/o11y/rrweb-verify/.artifacts/` (gitignored). The process
-exits nonzero on the first failed assertion and writes `failure.json`.
+exits nonzero if any assertion fails and writes `failure.json`.
 
 ## What is checked
 
@@ -71,6 +94,23 @@ exits nonzero on the first failed assertion and writes `failure.json`.
   `sendMode: 'local'` path, which calls the same `payloadToBase64` envelope as
   the worker path. The verifier base64-decodes and zlib-decompresses the
   actual `pushSessionEvents` payload before asserting on events.
+- **Blocked same-origin iframe**: a real child document loads under an
+  iframe matched by `blockSelector`. The verifier checks whether the child
+  document sentinel and `isAttachIframe` mutation were captured and whether
+  they reach replay. Baseline mode reports the known issue; candidate mode
+  requires no child serialization, attach mutation, or replayed sentinel.
+- **Repeated full snapshots**: a same-origin iframe is mutated once, then
+  `record.takeFullSnapshot()` runs three times, then the iframe is mutated
+  again. The verifier counts mutation events for each real change and checks
+  that replay consumes the second change. Baseline mode reports duplicate
+  event counts; candidate mode requires exactly one event for the change
+  after the snapshots.
+- **Fork stylesheet resync**: a synthetic script displaces rrweb's CSSOM
+  patch, inserts `.missed` in the middle of a grown sheet, and the verifier
+  requires exactly one resync event at index 1 plus the replay order
+  `.first`, `.missed`, `.second`, `.third`. This complements the existing
+  unit test `src/__tests__/record-stylesheet-resync.test.ts`, which runs in
+  the normal o11y suite.
 - **Replay**: the rrweb `Replayer` built from the same submodule applies the
   captured events; assertions cover the resulting DOM, input value, blocked
   element and inserted CSS rule.
@@ -89,7 +129,12 @@ exits nonzero on the first failed assertion and writes `failure.json`.
   payload at the upload boundary. Worker lifecycle/retry behavior is covered
   by the SDK unit tests instead.
 - Canvas, cross-origin iframes, shadow DOM, network recording and mobile
-  wrappers are out of scope. Add focused cases when a submodule change
-  touches those paths.
+  wrappers are out of scope. Same-origin iframe blocking/observer lifecycle
+  is covered; iframe navigation/pagehide and same-origin to cross-origin
+  transitions are not. Add focused cases when a submodule change touches
+  those paths.
+- The duplicate-observer check uses emitted event counts after repeated full
+  snapshots as the black-box signal. It does not inspect rrweb's private
+  observer/buffer collections or listener counts.
 - DOM operations and assertions are deterministic; rrweb's randomized text
   obfuscation and wall-clock timestamps are not asserted exactly.

@@ -7,6 +7,7 @@ import {
 	readFile,
 	readdir,
 	realpath,
+	rm,
 	stat,
 	writeFile,
 } from 'node:fs/promises'
@@ -18,8 +19,12 @@ import puppeteer from 'puppeteer-core'
 import { SENTINELS } from './fixture.mjs'
 import {
 	assertControlSession,
+	assertIframeBlockedSession,
+	assertIframeDuplicatesSession,
+	assertIframeReplay,
 	assertReplay,
 	assertStrictSession,
+	assertStylesheetResyncSession,
 } from './lib/assertions.mjs'
 import { recordSession } from './lib/record.mjs'
 import { replayEvents } from './lib/replay.mjs'
@@ -62,6 +67,7 @@ function parseArgs(argv) {
 		headful: false,
 		allowDirty: false,
 		allowPinMismatch: false,
+		candidateFixes: process.env.RRWEB_VERIFY_CANDIDATE_FIXES === '1',
 	}
 	for (let i = 0; i < argv.length; i++) {
 		const arg = argv[i]
@@ -81,6 +87,8 @@ function parseArgs(argv) {
 			args.allowDirty = true
 		} else if (arg === '--allow-pin-mismatch') {
 			args.allowPinMismatch = true
+		} else if (arg === '--candidate-fixes') {
+			args.candidateFixes = true
 		} else if (arg === '--help' || arg === '-h') {
 			console.log(`Usage: node rrweb-verify/verify.mjs [options]
 
@@ -96,12 +104,18 @@ Options:
                            then not an exact submodule SHA).
   --allow-pin-mismatch     Allow rrweb HEAD to differ from the superproject
                            gitlink (useful while preparing a pin bump).
+  --candidate-fixes        Require the iframe fixes from the fork candidate:
+                           blocked iframes must not serialize their document,
+                           and repeated full snapshots must not duplicate
+                           iframe mutation observers.
   -h, --help               Show this help.
 
 Environment:
   RRWEB_VERIFY_CHROME      Chromium/Chrome executable to use.
   PUPPETEER_EXECUTABLE_PATH
                            Fallback Chromium/Chrome executable.
+  RRWEB_VERIFY_CANDIDATE_FIXES=1
+                           Same as --candidate-fixes.
 `)
 			process.exit(0)
 		} else {
@@ -309,12 +323,17 @@ function summarize(events) {
 async function main() {
 	const args = parseArgs(process.argv.slice(2))
 	await mkdir(args.artifactsDir, { recursive: true })
+	await rm(path.join(args.artifactsDir, 'failure.json'), { force: true })
 	const startedAt = new Date()
 	const provenance = await getProvenance()
 	const build = await checkBuildArtifacts()
 	const results = {}
+	const failures = []
 
 	console.log(`rrweb verifier`)
+	console.log(
+		`  behavior mode: ${args.candidateFixes ? 'candidate fixes required' : 'current pin baseline (issues reported)'}`,
+	)
 	console.log(
 		`  SDK: @launchdarkly/o11y ${provenance.sdkVersion}; recording artifacts: @launchdarkly/session-replay + highlight.run`,
 	)
@@ -398,36 +417,179 @@ async function main() {
 					sdkUmd: highlightRunUmd,
 					sdkGlobal: 'LD',
 				},
+				{
+					name: 'iframe-blocked',
+					mode: 'plugin',
+					privacySetting: 'none',
+					sdkArtifact: '@launchdarkly/session-replay',
+					sdkUmd: sessionReplayUmd,
+					sdkGlobal: 'SessionReplay',
+					scenario: 'iframe-blocked',
+					blockSelector: '#blocked-frame',
+				},
+				{
+					name: 'iframe-duplicates',
+					mode: 'plugin',
+					privacySetting: 'none',
+					sdkArtifact: '@launchdarkly/session-replay',
+					sdkUmd: sessionReplayUmd,
+					sdkGlobal: 'SessionReplay',
+					scenario: 'iframe-duplicates',
+					blockSelector: '#blocked',
+				},
+				{
+					name: 'stylesheet-resync',
+					mode: 'plugin',
+					privacySetting: 'none',
+					sdkArtifact: '@launchdarkly/session-replay',
+					sdkUmd: sessionReplayUmd,
+					sdkGlobal: 'SessionReplay',
+					scenario: 'stylesheet-resync',
+					styleSheetResyncInterval: 50,
+				},
 			]) {
-				const { name, mode, privacySetting, sdkArtifact, sdkGlobal } =
-					session
-				const captured = await recordSession({
-					browser,
-					server,
-					sdkUmd: session.sdkUmd,
-					sdkGlobal,
-					privacySetting,
+				const {
+					name,
 					mode,
-				})
-				if (name === 'strict') {
-					assertStrictSession(captured.events)
-					strictEvents = captured.events
-				} else if (name === 'control') {
-					assertControlSession(captured.events)
-				} else {
-					assertStrictSession(captured.events)
-				}
-				const replay = await replayEvents({
-					browser,
-					rrwebUmd,
-					events: captured.events,
-				})
-				assertReplay(
-					replay.result,
-					privacySetting === 'strict' ? 'strict' : 'control',
-				)
-				results[name] = {
+					privacySetting,
 					sdkArtifact,
+					sdkGlobal,
+					scenario = 'standard',
+					blockSelector = '#blocked',
+					styleSheetResyncInterval = 100,
+				} = session
+				let captured
+				try {
+					captured = await recordSession({
+						browser,
+						server,
+						sdkUmd: session.sdkUmd,
+						sdkGlobal,
+						privacySetting,
+						mode,
+						scenario,
+						blockSelector,
+						styleSheetResyncInterval,
+					})
+				} catch (error) {
+					const failure = {
+						session: name,
+						check: 'record',
+						error: error?.message ?? String(error),
+						stack: error?.stack,
+					}
+					failures.push(failure)
+					results[name] = { status: 'failed', error: failure.error }
+					console.error(`  FAIL ${name} (record): ${failure.error}`)
+					continue
+				}
+				if (name === 'strict') {
+					strictEvents = captured.events
+				}
+
+				let replay
+				const sessionFailures = []
+				try {
+					replay = await replayEvents({
+						browser,
+						rrwebUmd,
+						events: captured.events,
+					})
+				} catch (error) {
+					sessionFailures.push({
+						check: 'replay',
+						error: error?.message ?? String(error),
+						stack: error?.stack,
+					})
+				}
+
+				const behavior = {}
+				const runAssertion = (check, fn) => {
+					try {
+						return fn()
+					} catch (error) {
+						sessionFailures.push({
+							check,
+							error: error?.message ?? String(error),
+							stack: error?.stack,
+						})
+						return undefined
+					}
+				}
+
+				if (name === 'strict' || name === 'legacy') {
+					runAssertion('events', () =>
+						assertStrictSession(captured.events),
+					)
+				} else if (name === 'control') {
+					runAssertion('events', () =>
+						assertControlSession(captured.events),
+					)
+				} else if (scenario === 'iframe-blocked') {
+					behavior.events = runAssertion('iframe-blocked', () =>
+						assertIframeBlockedSession(
+							captured.events,
+							captured.scenarioState,
+							{ candidateFixes: args.candidateFixes },
+						),
+					)
+				} else if (scenario === 'iframe-duplicates') {
+					behavior.events = runAssertion('iframe-duplicates', () =>
+						assertIframeDuplicatesSession(
+							captured.events,
+							captured.scenarioState,
+							{ candidateFixes: args.candidateFixes },
+						),
+					)
+				} else if (scenario === 'stylesheet-resync') {
+					behavior.events = runAssertion('stylesheet-resync', () =>
+						assertStylesheetResyncSession(
+							captured.events,
+							replay?.result,
+						),
+					)
+				}
+
+				if (replay) {
+					if (scenario === 'standard') {
+						runAssertion('replay', () =>
+							assertReplay(
+								replay.result,
+								privacySetting === 'strict'
+									? 'strict'
+									: 'control',
+							),
+						)
+					} else {
+						behavior.replay = runAssertion('iframe-replay', () =>
+							assertIframeReplay(replay.result, scenario, {
+								candidateFixes: args.candidateFixes,
+							}),
+						)
+					}
+				}
+
+				const baselineIssue =
+					behavior.events?.baselineIssue === true ||
+					behavior.replay?.baselineIssue === true
+				const baselineIssueSummary =
+					scenario === 'iframe-blocked' && baselineIssue
+						? `blocked iframe serialized its child document (${behavior.events?.attachMutations ?? 0} attach mutation(s))`
+						: scenario === 'iframe-duplicates' && baselineIssue
+							? `first mutation=${behavior.events?.firstMutationEvents}, second mutation=${behavior.events?.secondMutationEvents} after ${behavior.events?.fullSnapshots} full snapshots`
+							: ''
+				const status = sessionFailures.length
+					? 'failed'
+					: baselineIssue
+						? 'baseline-issue'
+						: 'passed'
+				results[name] = {
+					status,
+					sdkArtifact,
+					scenario,
+					behaviorMode: args.candidateFixes
+						? 'candidate-fixes'
+						: 'baseline',
 					...summarize(captured.events),
 					privacy: privacyReport(captured.events),
 					payloads: captured.payloads.length,
@@ -437,8 +599,12 @@ async function main() {
 					),
 					pageErrors: captured.pageErrors,
 					consoleErrors: captured.consoleErrors,
-					replay: replay.result,
-					replayConsoleErrors: replay.consoleErrors,
+					scenarioState: captured.scenarioState,
+					behavior,
+					baselineIssue,
+					baselineIssueSummary,
+					replay: replay?.result,
+					replayConsoleErrors: replay?.consoleErrors,
 				}
 				await writeFile(
 					path.join(args.artifactsDir, `${name}-events.json`),
@@ -448,6 +614,10 @@ async function main() {
 								...provenance,
 								privacySetting,
 								mode,
+								scenario,
+								behaviorMode: args.candidateFixes
+									? 'candidate-fixes'
+									: 'baseline',
 								sdkArtifact,
 							},
 							events: captured.events,
@@ -456,9 +626,22 @@ async function main() {
 						2,
 					),
 				)
-				console.log(
-					`  PASS ${name}: ${captured.events.length} events, ${captured.payloads.length} payload(s)`,
-				)
+
+				for (const failure of sessionFailures) {
+					failures.push({ session: name, ...failure })
+					console.error(
+						`  FAIL ${name} (${failure.check}): ${failure.error}`,
+					)
+				}
+				if (baselineIssue) {
+					console.log(
+						`  BASELINE ISSUE ${name}: ${baselineIssueSummary}`,
+					)
+				} else if (!sessionFailures.length) {
+					console.log(
+						`  PASS ${name}: ${captured.events.length} events, ${captured.payloads.length} payload(s)`,
+					)
+				}
 			}
 		}
 
@@ -515,6 +698,7 @@ async function main() {
 				privacy === 'none' ? 'control' : 'strict',
 			)
 			results[name] = {
+				status: 'passed',
 				file,
 				savedBy: saved.createdBy,
 				...summarize(savedEvents),
@@ -531,38 +715,59 @@ async function main() {
 	}
 
 	const summary = {
-		status: 'passed',
+		status: failures.length ? 'failed' : 'passed',
+		behaviorMode: args.candidateFixes ? 'candidate-fixes' : 'baseline',
 		startedAt: startedAt.toISOString(),
 		finishedAt: new Date().toISOString(),
 		provenance,
 		build,
 		results,
+		failures,
 	}
 	await writeFile(
 		path.join(args.artifactsDir, 'run.json'),
 		JSON.stringify(summary, null, 2),
 	)
+	const resultLabel = (result) =>
+		result.status === 'failed'
+			? 'FAIL'
+			: result.status === 'baseline-issue'
+				? 'BASELINE ISSUE'
+				: 'PASS'
 	const lines = [
 		'# rrweb verifier run',
 		'',
-		`- Status: PASS`,
+		`- Status: ${summary.status === 'passed' ? 'PASS' : 'FAIL'}`,
+		`- Behavior mode: ${summary.behaviorMode}`,
 		`- Started: ${summary.startedAt}`,
 		`- SDK: @launchdarkly/o11y ${provenance.sdkVersion}`,
 		`- rrweb: ${provenance.rrwebVersion} @ ${provenance.rrwebSha}`,
 		`- Superproject pin: ${provenance.superprojectPin}`,
 		'',
-		'| Session | Events | Payloads | Result |',
-		'| --- | ---: | ---: | --- |',
+		'| Session | Events | Payloads | Result | Detail |',
+		'| --- | ---: | ---: | --- | --- |',
 	]
 	for (const [name, result] of Object.entries(results)) {
 		lines.push(
-			`| ${name} | ${result.events} | ${result.payloads ?? 'saved'} | PASS |`,
+			`| ${name} | ${result.events ?? '-'} | ${result.payloads ?? 'saved'} | ${resultLabel(result)} | ${result.baselineIssueSummary ?? result.error ?? ''} |`,
 		)
 	}
 	await writeFile(
 		path.join(args.artifactsDir, 'summary.md'),
 		lines.join('\n') + '\n',
 	)
+	if (failures.length) {
+		const error = new Error(
+			`${failures.length} verifier check(s) failed:\n${failures
+				.map(
+					(failure) =>
+						`- ${failure.session} (${failure.check}): ${failure.error}`,
+				)
+				.join('\n')}`,
+		)
+		error.failures = failures
+		throw error
+	}
 	console.log('rrweb verifier: PASS')
 }
 
@@ -580,6 +785,7 @@ main().catch(async (error) => {
 					finishedAt: new Date().toISOString(),
 					error: error?.message ?? String(error),
 					stack: error?.stack,
+					failures: error?.failures,
 				},
 				null,
 				2,

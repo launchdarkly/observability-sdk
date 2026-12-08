@@ -38,7 +38,8 @@
 		"typegen": "yarn typegen:check && FORMAT=d.ts node ./node_modules/vite6/bin/vite.js build",
 		"typegen:check": "tsc --noEmit",
 		"docs": "typedoc",
-		"test:rrweb": "node rrweb-verify/verify.mjs"
+		"test:rrweb": "node rrweb-verify/verify.mjs",
+		"test:rrweb:candidate": "node rrweb-verify/verify.mjs --candidate-fixes"
 	},
 	"type": "module",
 	"types": "./dist/index.d.ts",

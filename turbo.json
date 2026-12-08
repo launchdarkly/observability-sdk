@@ -98,9 +98,26 @@
 		"test:rrweb": {
 			"dependsOn": ["build"],
 			"cache": false,
+			"outputs": [],
+			"env": ["RRWEB_VERIFY_CANDIDATE_FIXES"]
+		},
+		"test:rrweb:candidate": {
+			"dependsOn": ["build"],
+			"cache": false,
 			"outputs": []
 		},
 		"@launchdarkly/o11y#test:rrweb": {
+			"dependsOn": [
+				"build",
+				"@launchdarkly/session-replay#build",
+				"@launchdarkly/observability#build",
+				"highlight.run#build"
+			],
+			"cache": false,
+			"outputs": [],
+			"env": ["RRWEB_VERIFY_CANDIDATE_FIXES"]
+		},
+		"@launchdarkly/o11y#test:rrweb:candidate": {
 			"dependsOn": [
 				"build",
 				"@launchdarkly/session-replay#build",

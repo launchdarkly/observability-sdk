@@ -1,7 +1,8 @@
 /**
  * Replays captured events with the rrweb Replayer built from the same
- * submodule SHA. `pause(totalTime)` applies every event synchronously, which
- * makes the resulting DOM independent of wall-clock playback timing.
+ * submodule SHA. Pausing one millisecond past totalTime applies the final
+ * event synchronously. This is needed for final stylesheet-resync events,
+ * whose replay is otherwise skipped exactly at totalTime.
  */
 export async function replayEvents({ browser, rrwebUmd, events }) {
 	const context = await browser.createBrowserContext()
@@ -19,7 +20,7 @@ export async function replayEvents({ browser, rrwebUmd, events }) {
 		const { Replayer } = window.rrweb
 		const replayer = new Replayer(events, { mouseTail: false })
 		const meta = replayer.getMetaData()
-		replayer.pause(meta.totalTime)
+		replayer.pause(meta.totalTime + 1)
 
 		const doc = replayer.iframe.contentDocument
 		const win = replayer.iframe.contentWindow
@@ -39,6 +40,25 @@ export async function replayEvents({ browser, rrwebUmd, events }) {
 			}
 		}
 		const target = doc.querySelector('#mutation-target')
+		const frames = Array.from(doc.querySelectorAll('iframe')).map(
+			(frame) => {
+				let childDoc
+				try {
+					childDoc = frame.contentDocument
+				} catch {
+					// A cross-origin frame is not inspectable.
+				}
+				return {
+					id: frame.id,
+					src: frame.getAttribute('src'),
+					childBodyText: childDoc?.body?.textContent ?? '',
+					insideText:
+						childDoc?.querySelector('#inside')?.textContent ?? '',
+					afterSnapshots:
+						childDoc?.querySelectorAll('#after-snapshots').length,
+				}
+			},
+		)
 		return {
 			titleText: text('#title'),
 			overrideText: text('#overridden'),
@@ -54,6 +74,7 @@ export async function replayEvents({ browser, rrwebUmd, events }) {
 			),
 			hasRemoveMe: !!doc.querySelector('#remove-me'),
 			hasBlocked: !!doc.querySelector('#blocked'),
+			frames,
 			backgroundColor: target
 				? win.getComputedStyle(target).backgroundColor
 				: '',

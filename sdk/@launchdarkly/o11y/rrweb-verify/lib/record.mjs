@@ -1,5 +1,5 @@
 import { EventType, IncrementalSource } from '@highlight-run/rrweb-types'
-import { MUTATED_TEXT, SENTINELS } from '../fixture.mjs'
+import { IFRAME_SENTINELS, MUTATED_TEXT, SENTINELS } from '../fixture.mjs'
 import {
 	findSerializedNode,
 	flattenPayloadEvents,
@@ -7,6 +7,27 @@ import {
 	sortAndDedupeEvents,
 	waitFor,
 } from './util.mjs'
+
+function mutationEvents(events) {
+	return events.filter(
+		(event) =>
+			event.type === EventType.IncrementalSnapshot &&
+			event.data?.source === IncrementalSource.Mutation,
+	)
+}
+
+function mutationEventsContaining(events, marker) {
+	return mutationEvents(events).filter(
+		(event) =>
+			!event.data.isAttachIframe &&
+			JSON.stringify(event.data).includes(marker),
+	)
+}
+
+function fullSnapshotCount(events) {
+	return events.filter((event) => event.type === EventType.FullSnapshot)
+		.length
+}
 
 function hasMutationAdd(events, id) {
 	return events.some(
@@ -35,6 +56,31 @@ function hasStyleSheetRule(events) {
 	)
 }
 
+async function readIframeState(page, selector) {
+	return page.evaluate((frameSelector) => {
+		const frame = document.querySelector(frameSelector)
+		const doc = frame?.contentDocument
+		return {
+			present: !!frame,
+			src: frame?.getAttribute('src') ?? null,
+			childReadyState: doc?.readyState ?? null,
+			childHasContent: !!doc?.querySelector('#inside'),
+			childText: doc?.querySelector('#inside')?.textContent ?? '',
+		}
+	}, selector)
+}
+
+async function waitForIframe(page, selector) {
+	await waitFor(
+		async () => {
+			const state = await readIframeState(page, selector)
+			return state.present && state.childHasContent
+		},
+		{ timeout: 15000, label: `${selector} child document to load` },
+	)
+	return readIframeState(page, selector)
+}
+
 /**
  * Drives the real built SDK in Chromium. `plugin` is the production
  * `@launchdarkly/session-replay` path (Record plugin -> RecordSDK.start ->
@@ -47,6 +93,9 @@ export async function recordSession({
 	sdkGlobal,
 	privacySetting,
 	mode = 'plugin',
+	scenario = 'standard',
+	blockSelector = '#blocked',
+	styleSheetResyncInterval = 100,
 }) {
 	const context = await browser.createBrowserContext()
 	const page = await context.newPage()
@@ -68,7 +117,22 @@ export async function recordSession({
 	await page.evaluateOnNewDocument(() => {
 		window.Cypress = {}
 	})
-	await page.goto(server.url, { waitUntil: 'load' })
+	if (scenario === 'stylesheet-resync') {
+		// Preserve native CSSOM methods so a synthetic "other script" can
+		// displace the recorder's patch before a mid-sheet insertion.
+		await page.evaluateOnNewDocument(() => {
+			window.__rrwebVerifyNativeInsertRule =
+				CSSStyleSheet.prototype.insertRule
+			window.__rrwebVerifyNativeDeleteRule =
+				CSSStyleSheet.prototype.deleteRule
+		})
+	}
+
+	const pageUrl =
+		scenario === 'iframe-blocked' || scenario === 'iframe-duplicates'
+			? `${server.url}/iframe?role=${scenario === 'iframe-blocked' ? 'blocked' : 'observed'}`
+			: server.url
+	await page.goto(pageUrl, { waitUntil: 'load' })
 	await page.addScriptTag({ content: sdkUmd })
 	await waitFor(
 		() =>
@@ -88,15 +152,21 @@ export async function recordSession({
 	)
 
 	await page.evaluate(
-		({ privacySetting, mode, sdkGlobal }) => {
+		({
+			privacySetting,
+			mode,
+			sdkGlobal,
+			blockSelector,
+			styleSheetResyncInterval,
+		}) => {
 			const api = window[sdkGlobal]
 			const options = {
 				backendUrl: window.location.origin,
 				privacySetting,
 				sendMode: 'local',
 				inlineStylesheet: true,
-				styleSheetResyncInterval: 100,
-				blockSelector: '#blocked',
+				styleSheetResyncInterval,
+				blockSelector,
 				ignoreClass: 'highlight-ignore',
 				enableCanvasRecording: false,
 			}
@@ -126,7 +196,13 @@ export async function recordSession({
 				window.H.init('rrweb-verify', options)
 			}
 		},
-		{ privacySetting, mode, sdkGlobal },
+		{
+			privacySetting,
+			mode,
+			sdkGlobal,
+			blockSelector,
+			styleSheetResyncInterval,
+		},
 	)
 
 	await waitFor(
@@ -156,38 +232,133 @@ export async function recordSession({
 		{ timeout: 20000, label: 'initial full snapshot upload' },
 	)
 
-	await page.type('#secret-input', SENTINELS.input, { delay: 0 })
-	await page.evaluate((mutatedText) => {
-		const target = document.getElementById('mutation-target')
-		target.textContent = mutatedText
-		target.setAttribute('data-mutation', 'applied')
-		document.getElementById('remove-me').remove()
-		const item = document.createElement('li')
-		item.id = 'item-2'
-		item.className = 'item'
-		item.textContent = 'two'
-		document.getElementById('list').appendChild(item)
-		const sheet = document.getElementById('fixture-style').sheet
-		sheet.insertRule(
-			'#mutation-target { background-color: rgb(4, 5, 6); }',
-			1,
+	let scenarioState = {}
+	if (scenario === 'iframe-blocked') {
+		// The child is really loaded, so a missing attach mutation cannot be
+		// explained by a fixture that never finished loading.
+		scenarioState = await waitForIframe(page, '#blocked-frame')
+		await sleep(750)
+	} else if (scenario === 'iframe-duplicates') {
+		scenarioState = await waitForIframe(page, '#observed-frame')
+		await page.evaluate((marker) => {
+			const doc =
+				document.querySelector('#observed-frame').contentDocument
+			doc.querySelector('#inside').textContent = marker
+		}, IFRAME_SENTINELS.firstMutation)
+		await waitFor(
+			() =>
+				mutationEventsContaining(
+					flattenPayloadEvents(payloads),
+					IFRAME_SENTINELS.firstMutation,
+				).length >= 1,
+			{ label: 'first iframe mutation upload' },
 		)
-	}, MUTATED_TEXT)
 
-	await waitFor(
-		() => {
-			const events = flattenPayloadEvents(payloads)
-			return (
-				hasMutationAdd(events, 'item-2') &&
-				hasInput(events) &&
-				hasStyleSheetRule(events)
+		for (let index = 0; index < 3; index++) {
+			const previousSnapshots = fullSnapshotCount(
+				flattenPayloadEvents(payloads),
 			)
-		},
-		{ timeout: 20000, label: 'mutation, input and stylesheet uploads' },
-	)
+			await page.evaluate(() => {
+				window.__rrwebVerifyRecord.record.takeFullSnapshot()
+			})
+			await waitFor(
+				() =>
+					fullSnapshotCount(flattenPayloadEvents(payloads)) >=
+					previousSnapshots + 1,
+				{ label: `full snapshot ${index + 1} after iframe mutation` },
+			)
+			await sleep(150)
+		}
 
-	// Let any already-queued mutation flush before stopping.
-	await sleep(250)
+		await page.evaluate((marker) => {
+			const doc =
+				document.querySelector('#observed-frame').contentDocument
+			const added = doc.createElement('div')
+			added.id = 'after-snapshots'
+			added.textContent = marker
+			doc.body.appendChild(added)
+		}, IFRAME_SENTINELS.secondMutation)
+		await waitFor(
+			() =>
+				mutationEventsContaining(
+					flattenPayloadEvents(payloads),
+					IFRAME_SENTINELS.secondMutation,
+				).length >= 1,
+			{ label: 'second iframe mutation upload' },
+		)
+		// Duplicate observers emit the same real mutation more than once.
+		// Wait long enough to collect every copy before stopping.
+		await sleep(1000)
+	} else if (scenario === 'stylesheet-resync') {
+		await page.evaluate(() => {
+			const style = document.createElement('style')
+			style.id = 'resync-style'
+			document.head.appendChild(style)
+		})
+		await sleep(250)
+		await page.evaluate(() => {
+			const sheet = document.getElementById('resync-style').sheet
+			sheet.insertRule('.first { color: rgb(1, 1, 1); }', 0)
+			sheet.insertRule('.second { color: rgb(2, 2, 2); }', 1)
+			sheet.insertRule('.third { color: rgb(3, 3, 3); }', 2)
+		})
+		await sleep(250)
+		await page.evaluate(() => {
+			CSSStyleSheet.prototype.insertRule =
+				window.__rrwebVerifyNativeInsertRule
+			CSSStyleSheet.prototype.deleteRule =
+				window.__rrwebVerifyNativeDeleteRule
+			const sheet = document.getElementById('resync-style').sheet
+			sheet.insertRule('.missed { color: rgb(4, 5, 6); }', 1)
+		})
+		await waitFor(
+			() =>
+				flattenPayloadEvents(payloads).some(
+					(event) =>
+						event.type === EventType.IncrementalSnapshot &&
+						event.data?.source ===
+							IncrementalSource.StyleSheetRule &&
+						JSON.stringify(event.data).includes('.missed'),
+				),
+			{ timeout: 10000, label: 'stylesheet resync event upload' },
+		)
+		await sleep(250)
+		scenarioState = { styleSheetResyncInterval }
+	} else {
+		await page.type('#secret-input', SENTINELS.input, { delay: 0 })
+		await page.evaluate((mutatedText) => {
+			const target = document.getElementById('mutation-target')
+			target.textContent = mutatedText
+			target.setAttribute('data-mutation', 'applied')
+			document.getElementById('remove-me').remove()
+			const item = document.createElement('li')
+			item.id = 'item-2'
+			item.className = 'item'
+			item.textContent = 'two'
+			document.getElementById('list').appendChild(item)
+			const sheet = document.getElementById('fixture-style').sheet
+			sheet.insertRule(
+				'#mutation-target { background-color: rgb(4, 5, 6); }',
+				1,
+			)
+		}, MUTATED_TEXT)
+
+		await waitFor(
+			() => {
+				const events = flattenPayloadEvents(payloads)
+				return (
+					hasMutationAdd(events, 'item-2') &&
+					hasInput(events) &&
+					hasStyleSheetRule(events)
+				)
+			},
+			{ timeout: 20000, label: 'mutation, input and stylesheet uploads' },
+		)
+
+		// Let any already-queued mutation flush before stopping.
+		await sleep(250)
+	}
+
 	await page.evaluate((mode) => {
 		if (mode === 'plugin') {
 			window.__rrwebVerifyRecord.record.stop(true)
@@ -199,5 +370,12 @@ export async function recordSession({
 
 	const events = sortAndDedupeEvents(flattenPayloadEvents(payloads))
 	await context.close()
-	return { events, payloads, pageErrors, consoleErrors }
+	return {
+		events,
+		payloads,
+		pageErrors,
+		consoleErrors,
+		scenario,
+		scenarioState,
+	}
 }
