@@ -99,6 +99,9 @@ jobs:
         env:
             TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
             TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
+            # This runner label now boots the ubuntu-26.04 image, which Playwright
+            # has no browser builds for; use the 24.04 builds instead.
+            PLAYWRIGHT_HOST_PLATFORM_OVERRIDE: ubuntu24.04-x64
         steps:
             - name: Checkout
               uses: actions/checkout@v4
