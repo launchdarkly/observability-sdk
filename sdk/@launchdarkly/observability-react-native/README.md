@@ -18,6 +18,24 @@ npm install @launchdarkly/observability-react-native
 yarn add @launchdarkly/observability-react-native
 ```
 
+### iOS
+
+CocoaPods trunk is read-only, so the LaunchDarkly iOS SDK is installed from its
+[Swift package](https://github.com/launchdarkly/swift-launchdarkly-observability) rather than
+as a pod. The `LDObservabilityReactNative` pod declares the package with React Native's
+`spm_dependency`, so `pod install` adds it to the Pods project and Xcode resolves it on the
+next build. This needs:
+
+- React Native 0.75 or later.
+- `react_native_post_install(installer, ...)` in your Podfile's `post_install` block. The
+  React Native template and Expo prebuild already include it.
+
+Static libraries (the default), `use_frameworks! :linkage => :static` and
+`use_frameworks! :linkage => :dynamic` are all supported. You can ignore React Native's
+`[SPM] WARNING!!! ... with static linking, this might cause linker errors` message during
+`pod install`: the pod builds into the shared products directory so the package links
+without duplicate module maps.
+
 ## Usage
 
 ```typescript

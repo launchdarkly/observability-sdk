@@ -24,9 +24,18 @@ Pod::Spec.new do |s|
     "DEFINES_MODULE" => "YES"
   }
 
-  # CocoaPods trunk is frozen at 0.57.2; keep in step with the Flutter plugin's pin.
-  s.dependency 'LaunchDarklyObservability', '~> 0.57.2'
-  s.dependency 'LaunchDarklySessionReplay', '~> 0.57.2'
+  # CocoaPods trunk is read-only (0.57.2 is the last pod release), so the native SDK comes from
+  # Swift Package Manager. React Native's spm_dependency adds the package to the Pods project and
+  # links its products into this pod during `react_native_post_install`.
+  unless defined?(spm_dependency)
+    raise "LDObservabilityReactNative needs React Native 0.75 or later (spm_dependency) to install the LaunchDarkly iOS SDK through Swift Package Manager."
+  end
+  spm_dependency(s,
+    url: "https://github.com/launchdarkly/swift-launchdarkly-observability.git",
+    requirement: { kind: "upToNextMinorVersion", minimumVersion: "0.58.0" },
+    products: ["LaunchDarklyObservability", "LaunchDarklySessionReplay"]
+  )
+  require_relative "ios/cocoapods/spm_static_library"
 
   install_modules_dependencies(s)
 
