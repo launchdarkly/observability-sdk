@@ -94,6 +94,21 @@
 		"sourcemaps": {
 			"dependsOn": ["test"],
 			"env": ["HIGHLIGHT_API_KEY"]
+		},
+		"test:rrweb": {
+			"dependsOn": ["build"],
+			"cache": false,
+			"outputs": []
+		},
+		"@launchdarkly/o11y#test:rrweb": {
+			"dependsOn": [
+				"build",
+				"@launchdarkly/session-replay#build",
+				"@launchdarkly/observability#build",
+				"highlight.run#build"
+			],
+			"cache": false,
+			"outputs": []
 		}
 	},
 	"globalEnv": ["DOPPLER_TOKEN", "NODE_ENV"],
