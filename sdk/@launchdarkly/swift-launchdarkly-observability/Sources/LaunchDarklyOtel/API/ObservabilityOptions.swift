@@ -354,7 +354,7 @@ public struct ObservabilityOptions {
     ///   - analytics: Toggles for analytics telemetry (taps, track events).
     ///     Defaults to taps enabled and track events enabled.
     ///   - persistence: Whether logs, traces and metrics not yet delivered are kept on disk for a
-    ///     later launch to deliver. Defaults to ``Persistence/enabled``, up to 5 MB.
+    ///     later launch to deliver. Defaults to ``Persistence/disabled``.
     public init(
         isEnabled: Bool = true,
         serviceName: String = "observability-swift",
@@ -375,7 +375,7 @@ public struct ObservabilityOptions {
         crashReporting: CrashReporting = .disabled,
         instrumentation: Instrumentation = .init(),
         analytics: Analytics = .init(),
-        persistence: Persistence = .enabled
+        persistence: Persistence = .disabled
     ) {
         self.serviceName = serviceName
         self.serviceVersion = serviceVersion
