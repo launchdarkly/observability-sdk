@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.59.0](https://github.com/launchdarkly/observability-sdk/compare/swift-launchdarkly-observability-0.58.0...swift-launchdarkly-observability-0.59.0) (2026-12-08)
+
+
+### Features
+
+* **ios:** persist undelivered events to disk and restore them at next launch ([#916](https://github.com/launchdarkly/observability-sdk/issues/916)) ([16d969d](https://github.com/launchdarkly/observability-sdk/commit/16d969d62349ef1273eb3ba49ffa6703723eae6f))
+
 ## [0.58.0](https://github.com/launchdarkly/observability-sdk/compare/swift-launchdarkly-observability-0.57.2...swift-launchdarkly-observability-0.58.0) (2026-12-01)
 
 
