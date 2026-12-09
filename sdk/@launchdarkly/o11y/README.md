@@ -14,3 +14,9 @@ See the [SDK reference](https://docs.launchdarkly.com/sdk/observability).
 
 Session replay recording is powered by the
 [launchdarkly/rrweb](https://github.com/launchdarkly/rrweb) fork.
+
+### Iframe recording privacy
+
+The recorder keeps the document content of same-origin iframes that match
+`blockSelector` or `blockClass` out of recorded events and playback. Repeated
+full snapshots no longer duplicate iframe mutation events.
