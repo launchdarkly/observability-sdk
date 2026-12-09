@@ -15,8 +15,6 @@ const ENTRY_FILES = [
 	'LDObserve.js',
 	'index.umd.js',
 ]
-const UNSAFE_INLINE_SOURCEMAP =
-	/(\/\/# sourceMappingURL=[^\s"'`]+\.map)(["'`])/g
 const INLINE_WORKER_SOURCEMAP =
 	/\/\/# sourceMappingURL=[^\s"'`]*worker[^\s"'`]*\.map/g
 
@@ -45,26 +43,25 @@ async function currentBundleFiles() {
 	return [...seen]
 }
 
-test('built browser bundles keep inline worker sourceMappingURL terminators', async (t) => {
+test('built browser bundles omit unresolvable inline worker sourcemaps', async (t) => {
 	if (!existsSync(DIST)) {
 		t.skip('dist has not been built')
 		return
 	}
 
 	const files = await currentBundleFiles()
-	let inlineWorkerMaps = 0
 	for (const relative of files) {
 		const code = await readFile(path.join(DIST, relative), 'utf8')
-		inlineWorkerMaps += code.match(INLINE_WORKER_SOURCEMAP)?.length ?? 0
-		const unsafe = [...code.matchAll(UNSAFE_INLINE_SOURCEMAP)]
+		const inlineWorkerMaps = code.match(INLINE_WORKER_SOURCEMAP) ?? []
 		assert.deepEqual(
-			unsafe.map((match) => match[0]),
+			inlineWorkerMaps,
 			[],
-			`${relative}: inline sourceMappingURL must end its line before the string terminator`,
+			`${relative}: inline worker sourceMappingURL must not be left for Angular to strip`,
+		)
+		assert.match(
+			code,
+			/\/\/# sourceMappingURL=/,
+			`${relative}: the bundle's own sourceMappingURL must remain`,
 		)
 	}
-	assert.ok(
-		inlineWorkerMaps > 0,
-		'expected to inspect at least one inlined worker sourceMappingURL',
-	)
 })

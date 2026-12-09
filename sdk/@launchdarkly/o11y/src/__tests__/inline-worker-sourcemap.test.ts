@@ -1,72 +1,62 @@
 import {
-	preserveInlineWorkerSourceMapNewline,
-	preserveInlineWorkerSourceMapNewlinePlugin,
+	stripInlineWorkerSourceMapsPlugin,
+	stripInlineWorkerSourceMapComments,
 } from '../../vite.inline-worker-sourcemap'
 
-describe('preserveInlineWorkerSourceMapNewline', () => {
-	it('keeps a double-quoted inlined worker string terminated', () => {
-		const input = String.raw`var worker = "(function(){})()\n//# sourceMappingURL=worker-abc123.js.map";`
-		const output = preserveInlineWorkerSourceMapNewline(input)
-
-		expect(output).toBe(
-			String.raw`var worker = "(function(){})()\n//# sourceMappingURL=worker-abc123.js.map\n";`,
-		)
-	})
-
-	it('keeps a template-literal inlined worker string terminated', () => {
+describe('stripInlineWorkerSourceMapComments', () => {
+	it('removes a quoted inline worker sourceMappingURL and its escape', () => {
 		const input =
-			'const worker = `(function(){})()\n//# sourceMappingURL=worker-abc123.js.map`;'
-		const output = preserveInlineWorkerSourceMapNewline(input)
+			'var worker = "(function(){})()\\n//# sourceMappingURL=worker-abc123.js.map\\n";'
 
-		expect(output).toBe(
-			'const worker = `(function(){})()\n//# sourceMappingURL=worker-abc123.js.map\n`;',
+		expect(stripInlineWorkerSourceMapComments(input)).toBe(
+			'var worker = "(function(){})()\\n";',
 		)
 	})
 
-	it('leaves an already-safe inline worker string unchanged', () => {
-		const input = String.raw`var worker = "(function(){})()\n//# sourceMappingURL=worker-abc123.js.map\n";`
+	it('removes a template-literal inline worker sourceMappingURL line', () => {
+		const input = [
+			'const worker = `(function(){})()',
+			'//# sourceMappingURL=image-bitmap-data-url-worker-abc123.js.map',
+			'`;',
+		].join('\n')
 
-		expect(preserveInlineWorkerSourceMapNewline(input)).toBe(input)
+		expect(stripInlineWorkerSourceMapComments(input)).toBe(
+			['const worker = `(function(){})()', '`;'].join('\n'),
+		)
 	})
 
-	it('does not change a normal emitted sourceMappingURL comment', () => {
+	it('keeps normal bundle sourceMappingURL comments', () => {
 		const input = '//# sourceMappingURL=index.js.map\n'
 
-		expect(preserveInlineWorkerSourceMapNewline(input)).toBe(input)
+		expect(stripInlineWorkerSourceMapComments(input)).toBe(input)
 	})
 })
 
-describe('preserveInlineWorkerSourceMapNewlinePlugin', () => {
-	it('repairs final chunks for workers from any source package', () => {
-		const plugin = preserveInlineWorkerSourceMapNewlinePlugin()
-		const renderChunk = plugin.renderChunk as (
-			code: string,
-		) => { code: string; map: null } | null
-		const input = [
-			'const worker = `(function(){})()',
-			'//# sourceMappingURL=highlight-client-worker-abc123.js.map`;',
-			'const other = "//# sourceMappingURL=image-bitmap-data-url-worker-abc123.js.map";',
-			'const alreadySafe = "//# sourceMappingURL=index.js.map\\n";',
-		].join('\n')
+describe('stripInlineWorkerSourceMapsPlugin', () => {
+	it('strips inline worker sourcemaps after minification', () => {
+		const plugin = stripInlineWorkerSourceMapsPlugin()
+		const generateBundle = plugin.generateBundle as (
+			options: unknown,
+			bundle: Record<string, { type: string; code: string }>,
+		) => void
+		const bundle = {
+			'index.js': {
+				type: 'chunk',
+				code: 'var worker = "(function(){})()\\n//# sourceMappingURL=highlight-client-worker-abc123.js.map\\n";',
+			},
+			'index.js.map': {
+				type: 'asset',
+				code: '//# sourceMappingURL=worker-abc123.js.map\\n',
+			},
+		}
 
-		expect(renderChunk(input)).toEqual({
-			code: [
-				'const worker = `(function(){})()',
-				'//# sourceMappingURL=highlight-client-worker-abc123.js.map',
-				'`;',
-				'const other = "//# sourceMappingURL=image-bitmap-data-url-worker-abc123.js.map\\n";',
-				'const alreadySafe = "//# sourceMappingURL=index.js.map\\n";',
-			].join('\n'),
-			map: null,
-		})
-	})
+		generateBundle({}, bundle)
 
-	it('leaves final chunks without inline worker sourcemaps unchanged', () => {
-		const plugin = preserveInlineWorkerSourceMapNewlinePlugin()
-		const renderChunk = plugin.renderChunk as (
-			code: string,
-		) => { code: string; map: null } | null
-
-		expect(renderChunk('const answer = 42\n')).toBeNull()
+		expect(bundle['index.js'].code).toBe(
+			'var worker = "(function(){})()\\n";',
+		)
+		expect(bundle['index.js.map'].code).toBe(
+			'//# sourceMappingURL=worker-abc123.js.map\\n',
+		)
 	})
 })
