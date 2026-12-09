@@ -69,8 +69,10 @@ behaviors:
 3. three `takeFullSnapshot()` calls after an iframe mutation leave duplicate
    observers, so the next real iframe mutation is emitted more than once.
 
-With candidate pin `eedbb0273c85e1f99c01879d234b2299e8cce1e7`, all three cases
-pass in default mode.
+With candidate pin `de8fcb106c9d2dff3bce7453f3ac26587fe74762`, all three cases
+pass in default mode. That exact SHA is both the live `launchdarkly/rrweb#45`
+head and the candidate recorded in `artifacts/fork/candidate.md`; it adds the
+fork's Vitest 4 console-spy isolation fix to the preceding candidate.
 
 `yarn test:rrweb:candidate` (or `RRWEB_VERIFY_CANDIDATE_FIXES=1`) turns those
 iframe expectations into hard assertions. It is intentionally red on the old
