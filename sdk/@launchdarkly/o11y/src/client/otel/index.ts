@@ -1,4 +1,5 @@
 import * as api from '@opentelemetry/api'
+import { getHttpSpanName } from './http-span-name'
 import { Attributes, Context, Span } from '@opentelemetry/api'
 import {
 	CompositePropagator,
@@ -101,6 +102,7 @@ export type BrowserTracingConfig = {
 	getLDContextKeyAttributes?: () => Attributes | undefined
 	getGlobalAttributes?: () => Attributes
 	onHttpRequestSpan?: OtelOptions['onHttpRequestSpan']
+	httpSpanNameIncludesPath?: boolean
 }
 
 let providers: {
@@ -125,6 +127,41 @@ const pendingResponseAttributes = new Map<string, Promise<void>>()
 const spanKey = (span: {
 	spanContext(): { traceId: string; spanId: string }
 }) => `${span.spanContext().traceId}:${span.spanContext().spanId}`
+// Names the span `METHOD /templated/path` unless disabled. Runs before the
+// app hook so `onHttpRequestSpan` can still override the name.
+export const applyDefaultHttpSpanName = (
+	enabled: boolean | undefined,
+	span: Span,
+	fallback?: { method?: string; url?: string },
+) => {
+	if (enabled === false) {
+		return
+	}
+	try {
+		const attributes =
+			(span as unknown as Partial<ReadableSpan>).attributes ?? {}
+		const method =
+			attributes[SemanticAttributes.SEMATTRS_HTTP_METHOD] ??
+			fallback?.method
+		const url =
+			attributes[SemanticAttributes.SEMATTRS_HTTP_URL] ??
+			attributes['url.full'] ??
+			fallback?.url
+		if (!url) {
+			return
+		}
+		const name = getHttpSpanName(
+			method ? String(method) : undefined,
+			String(url),
+		)
+		if (name) {
+			span.updateName(name)
+		}
+	} catch (e) {
+		console.warn('failed to set default http span name', e)
+	}
+}
+
 // Runs the app-supplied span hook. Request details come from the attributes
 // the OTel instrumentations set at span start: the fetch callback only gets a
 // `Request | RequestInit` (no url), and the XHR callback only the XHR.
@@ -329,6 +366,11 @@ export const setupBrowserTracing = (
 					// Runs first so the app can rename the span even when
 					// recording is skipped for it below. The span has not
 					// ended yet, so updateName still applies.
+					applyDefaultHttpSpanName(
+						config.httpSpanNameIncludesPath,
+						span,
+						{ method: (request as RequestInit).method },
+					)
 					applyHttpRequestSpanHook(
 						config.onHttpRequestSpan,
 						'fetch',
@@ -493,6 +535,14 @@ export const setupBrowserTracing = (
 					),
 					applyCustomAttributesOnSpan: (span, xhr) => {
 						const browserXhr = xhr as BrowserXHR
+						applyDefaultHttpSpanName(
+							config.httpSpanNameIncludesPath,
+							span,
+							{
+								method: browserXhr._method,
+								url: browserXhr._url,
+							},
+						)
 						applyHttpRequestSpanHook(
 							config.onHttpRequestSpan,
 							'xhr',
