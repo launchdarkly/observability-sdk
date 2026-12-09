@@ -33,30 +33,56 @@ describe('stripInlineWorkerSourceMapComments', () => {
 })
 
 describe('stripInlineWorkerSourceMapsPlugin', () => {
-	it('strips inline worker sourcemaps after minification', () => {
+	it('rewrites Vite worker wrappers before the parent bundle map is sealed', () => {
 		const plugin = stripInlineWorkerSourceMapsPlugin()
-		const generateBundle = plugin.generateBundle as (
-			options: unknown,
-			bundle: Record<string, { type: string; code: string }>,
-		) => void
-		const bundle = {
-			'index.js': {
-				type: 'chunk',
-				code: 'var worker = "(function(){})()\\n//# sourceMappingURL=highlight-client-worker-abc123.js.map\\n";',
-			},
-			'index.js.map': {
-				type: 'asset',
-				code: '//# sourceMappingURL=worker-abc123.js.map\\n',
-			},
+		const transform = plugin.transform as {
+			handler: (
+				code: string,
+				id: string,
+			) => { code: string; map: { mappings: string } } | null
+		}
+		const input =
+			'const jsContent = "(function(){})()\\n//# sourceMappingURL=highlight-client-worker-abc123.js.map\\n";'
+
+		expect(
+			transform.handler(input, '/src/worker.ts?worker&inline'),
+		).toEqual({
+			code: 'const jsContent = "(function(){})()\\n";',
+			map: { version: 3, names: [], sources: [], mappings: '' },
+		})
+	})
+
+	it('returns an adjusted sourcemap for prebuilt modules', () => {
+		const plugin = stripInlineWorkerSourceMapsPlugin()
+		const transform = plugin.transform as {
+			handler: (
+				code: string,
+				id: string,
+			) => { code: string; map: { mappings: string } } | null
+		}
+		const input = [
+			'const before = true',
+			'var jsContent = "(function(){})()\\n//# sourceMappingURL=worker-abc123.js.map\\n";',
+			'const after = true',
+		].join('\n')
+		const result = transform.handler(
+			input,
+			'/node_modules/@highlight-run/rrweb/dist/rrweb.js',
+		)
+
+		expect(result?.code).not.toContain('sourceMappingURL=worker-abc123')
+		expect(result?.code).toContain('const after = true')
+		expect(result?.map.mappings).not.toBe('')
+	})
+
+	it('does not rewrite modules without inline worker sourcemaps', () => {
+		const plugin = stripInlineWorkerSourceMapsPlugin()
+		const transform = plugin.transform as {
+			handler: (code: string, id: string) => unknown
 		}
 
-		generateBundle({}, bundle)
-
-		expect(bundle['index.js'].code).toBe(
-			'var worker = "(function(){})()\\n";',
-		)
-		expect(bundle['index.js.map'].code).toBe(
-			'//# sourceMappingURL=worker-abc123.js.map\\n',
-		)
+		expect(
+			transform.handler('const answer = 42\n', '/src/index.ts'),
+		).toBeNull()
 	})
 })
