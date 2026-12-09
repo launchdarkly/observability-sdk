@@ -83,6 +83,10 @@
 				"PSQL_PORT",
 				"PSQL_USER"
 			],
+			"passThroughEnv": [
+				"PUPPETEER_CACHE_DIR",
+				"PUPPETEER_EXECUTABLE_PATH"
+			],
 			"outputs": [],
 			"inputs": [
 				"src/**/*.tsx",

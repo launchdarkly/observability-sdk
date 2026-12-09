@@ -99,6 +99,10 @@ jobs:
         env:
             TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
             TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
+            # rrweb's .puppeteerrc.cjs otherwise points runtime tests at
+            # rrweb/.cache/puppeteer, while the root install downloads Chrome
+            # to the default cache. Use one explicit location for both steps.
+            PUPPETEER_CACHE_DIR: ${{ github.workspace }}/.cache/puppeteer
             # This runner label now boots the ubuntu-26.04 image, which Playwright
             # has no browser builds for; use the 24.04 builds instead.
             PLAYWRIGHT_HOST_PLATFORM_OVERRIDE: ubuntu24.04-x64
