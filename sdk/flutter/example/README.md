@@ -13,7 +13,7 @@ The home screen lets you trigger errors, logs, spans, HTTP requests, identify ca
   flutter --version
   flutter doctor
   ```
-- **iOS**: Xcode with iOS platform support, CocoaPods (`brew install cocoapods`) or Swift Package Manager, and a booted Simulator or signed physical device.
+- **iOS**: Xcode with iOS platform support, Flutter's Swift Package Manager integration (`flutter config --enable-swift-package-manager`), and a booted Simulator or signed physical device.
 - **Android**: Android Studio with an SDK and an emulator/AVD, or a USB device with USB debugging enabled.
 - **Web**: Chrome.
 - Cursor (or VS Code) with the official **Dart** and **Flutter** extensions.
@@ -60,12 +60,6 @@ Notes:
 
 ```bash
 flutter pub get
-```
-
-For iOS with CocoaPods:
-
-```bash
-cd ios && pod install && cd ..
 ```
 
 ## 4. Run
@@ -121,12 +115,6 @@ By default, the example uses the published native dependencies declared by `pack
 LD_USE_LOCAL_NATIVE=true flutter run -d <device-id> --dart-define-from-file=dart_defines.json
 ```
 
-For iOS CocoaPods, reinstall pods after toggling the switch:
-
-```bash
-cd ios && LD_USE_LOCAL_NATIVE=true pod install && cd ..
-```
-
 ## Verify it's working
 
 In the running app:
@@ -151,7 +139,6 @@ walkthrough — building with split debug info, uploading with
 ## Troubleshooting
 
 - **`No supported devices found ...`** — run `flutter devices` for the exact name/UDID. Don't use `-d ios`; use the device name/UDID or `-d apple_ios`.
-- **`pod: command not found`** — `brew install cocoapods`, then `cd ios && pod install`.
 - **`Web builds require LAUNCHDARKLY_CLIENT_SIDE_ID ...`** / **`Non-web builds require LAUNCHDARKLY_MOBILE_KEY ...`** — the key for the platform you launched is missing/empty in `dart_defines.json`, or `--dart-define-from-file=dart_defines.json` didn't reach the build. Confirm the file exists here, you used a launch config (not a default Dart/Flutter config), and you fully stopped & re-launched after editing it.
 - **Blank/white screen on web** — almost always a missing/invalid `LAUNCHDARKLY_CLIENT_SIDE_ID`. Web needs the **Client-side ID** (no prefix), not a mobile key (`mob-`) or server-side SDK key (`sdk-`).
 
