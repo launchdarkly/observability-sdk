@@ -54,6 +54,21 @@ before building if the fork's dependency manifest changed. The rrweb
 workspaces use the root lockfile; `yarn install --immutable` should succeed
 from a clean checkout.
 
+### CI gate
+
+The Monorepo workflow has an `rrweb` path-filter output for the exact gitlink
+path. When the PR diff or a push to `main` changes that path, the `Build Yarn
+Turborepo` job runs `yarn test:rrweb:candidate` as the named **Verify rrweb
+candidate fixes (strict)** step. The `test:rrweb:candidate` Turbo task is
+`cache: false`, so the verifier executes on the checked-out submodule rather
+than being skipped as an unchanged build; the verifier's provenance check also
+requires the submodule HEAD to equal the superproject gitlink. A verifier
+failure fails the job and prevents publishing.
+
+The PR diff is cumulative, so later pushes to a PR that still changes the pin
+run the gate again. A diff that leaves the gitlink unchanged skips the verifier
+step. The same path detection is used for normal pushes to `main`.
+
 ### Baseline behavior versus candidate fixes
 
 The default `yarn test:rrweb` run is the reusable current-pin check. It passes

@@ -44,6 +44,7 @@ jobs:
         runs-on: ubuntu-latest
         outputs:
             yarn-test: ${{ steps.changes.outputs.yarn-test }}
+            rrweb: ${{ steps.changes.outputs.rrweb }}
         steps:
             - name: Checkout
               uses: actions/checkout@v4
@@ -91,11 +92,17 @@ jobs:
                         - '!CLAUDE.md'
                         - '!release-please-config.json'
                         - '!.release-please-manifest.json'
+                      # A gitlink change is reported as the single path
+                      # "rrweb", both by the PR files API and by git diff on
+                      # pushes to main. Match it exactly for the strict
+                      # candidate replay gate.
+                      rrweb:
+                        - 'rrweb'
 
     yarn-monorepo:
         name: Build Yarn Turborepo
         needs: detect-changes
-        if: needs.detect-changes.outputs.yarn-test == 'true' || github.event_name == 'workflow_dispatch'
+        if: needs.detect-changes.outputs.yarn-test == 'true' || needs.detect-changes.outputs.rrweb == 'true' || github.event_name == 'workflow_dispatch'
         timeout-minutes: 60
         runs-on: ubuntu-22.04-8core-32gb
         # configures turborepo Remote Caching
@@ -138,6 +145,15 @@ jobs:
               env:
                   NEXT_PUBLIC_HIGHLIGHT_PROJECT_ID: 1jdkoe52
                   REACT_APP_COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
+            # A gitlink-only change must not be skipped by the JS path
+            # detector or Turbo's package cache. The test:rrweb:candidate task
+            # is cache:false, and the verifier checks the submodule HEAD
+            # against the checked-out gitlink. A failure stops the job before
+            # publishing.
+            - name: Verify rrweb candidate fixes (strict)
+              if: needs.detect-changes.outputs.rrweb == 'true'
+              run: yarn test:rrweb:candidate
 
             # Guard against shipping unresolvable types: install the freshly
             # built package into a clean consumer and type-check it with
