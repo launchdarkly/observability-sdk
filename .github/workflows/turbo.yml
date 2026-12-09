@@ -96,6 +96,11 @@ jobs:
         env:
             TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
             TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
+            # The runner behind this label now boots Ubuntu 26.04, which
+            # Playwright has no browser builds for, so rrvideo's
+            # `playwright install` fails during `yarn install`. Use the 24.04
+            # builds until Playwright supports 26.04.
+            PLAYWRIGHT_HOST_PLATFORM_OVERRIDE: ubuntu24.04-x64
         steps:
             - name: Checkout
               uses: actions/checkout@v4
