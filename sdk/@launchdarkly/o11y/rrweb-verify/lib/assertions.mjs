@@ -369,6 +369,7 @@ export function assertStylesheetResyncSession(
 	{ expectResync = true, scenario = 'stylesheet-resync' } = {},
 ) {
 	const label = `${scenario} session`
+	assert.ok(replayResult?.rules, `${label}: replay result unavailable`)
 	assert.ok(events.length > 0, `${label}: no events captured`)
 	assert.ok(
 		fullSnapshots(events).length >= 1,

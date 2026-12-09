@@ -61,3 +61,7 @@ export function sortAndDedupeEvents(events) {
 		...[...bySid.values()].sort((a, b) => a._sid - b._sid),
 	]
 }
+
+export function isIframeScenario(scenario) {
+	return scenario.startsWith('iframe-')
+}

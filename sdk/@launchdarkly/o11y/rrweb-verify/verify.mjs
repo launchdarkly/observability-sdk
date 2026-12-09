@@ -14,7 +14,7 @@ import {
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { gunzipSync, gzipSync } from 'node:zlib'
+import { gunzipSync } from 'node:zlib'
 import puppeteer from 'puppeteer-core'
 import { SENTINELS } from './fixture.mjs'
 import {
@@ -26,9 +26,12 @@ import {
 	assertStrictSession,
 	assertStylesheetResyncSession,
 } from './lib/assertions.mjs'
+import { closeBrowserThenServer } from './lib/lifecycle.mjs'
 import { recordSession } from './lib/record.mjs'
 import { replayEvents } from './lib/replay.mjs'
+import { resolveSavedPrivacy, writeBaselineFixture } from './lib/session.mjs'
 import { startVerifierServer } from './lib/server.mjs'
+import { isIframeScenario } from './lib/util.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const O11Y_DIR = path.resolve(HERE, '..')
@@ -590,7 +593,7 @@ async function main() {
 									: 'control',
 							),
 						)
-					} else {
+					} else if (isIframeScenario(scenario)) {
 						behavior.replay = runAssertion('iframe-replay', () =>
 							assertIframeReplay(replay.result, scenario, {
 								candidateFixes: args.candidateFixes,
@@ -684,29 +687,20 @@ async function main() {
 		}
 
 		if (args.updateBaseline) {
-			assert.ok(
-				strictEvents,
-				strictValidationFailed
-					? '--update-baseline refused: strict session failed validation'
-					: '--update-baseline requires a strict recording',
-			)
-			await mkdir(path.dirname(BASELINE_PATH), { recursive: true })
-			await writeFile(
-				BASELINE_PATH,
-				gzipSync(
-					JSON.stringify({
-						format: 1,
-						createdBy: {
-							sdkVersion: provenance.sdkVersion,
-							rrwebSha: provenance.rrwebSha,
-							rrwebVersion: provenance.rrwebVersion,
-							date: startedAt.toISOString(),
-						},
-						privacySetting: 'strict',
-						events: strictEvents,
-					}),
-				),
-			)
+			await writeBaselineFixture({
+				file: BASELINE_PATH,
+				events: strictEvents,
+				validationFailed: strictValidationFailed,
+				metadata: {
+					format: 1,
+					createdBy: {
+						sdkVersion: provenance.sdkVersion,
+						rrwebSha: provenance.rrwebSha,
+						rrwebVersion: provenance.rrwebVersion,
+						date: startedAt.toISOString(),
+					},
+				},
+			})
 			console.log(`  wrote baseline fixture ${BASELINE_PATH}`)
 		}
 
@@ -720,10 +714,7 @@ async function main() {
 		for (const { name, file } of savedSessions) {
 			const saved = await readSession(file)
 			const savedEvents = saved.events ?? saved
-			const privacy =
-				saved.privacySetting ??
-				saved.metadata?.privacySetting ??
-				'strict'
+			const privacy = resolveSavedPrivacy(saved)
 			if (privacy === 'strict') {
 				assertStrictSession(savedEvents)
 			} else if (privacy === 'none') {
@@ -753,13 +744,7 @@ async function main() {
 			)
 		}
 	} finally {
-		// Close the browser first so keep-alive recording/replay sockets do
-		// not hold up server shutdown.
-		try {
-			await browser.close()
-		} finally {
-			await server.close()
-		}
+		await closeBrowserThenServer({ browser, server })
 	}
 
 	const summary = {

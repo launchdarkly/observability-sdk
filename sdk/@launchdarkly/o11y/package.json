@@ -33,13 +33,14 @@
 		"dev:server": "vite dev",
 		"dev:watch": "yarn build:watch",
 		"enforce-size": "size-limit",
-		"test": "vitest --run",
+		"test": "vitest --run && node --test rrweb-verify/test/*.test.mjs",
 		"test:watch": "vitest",
 		"typegen": "yarn typegen:check && FORMAT=d.ts node ./node_modules/vite6/bin/vite.js build",
 		"typegen:check": "tsc --noEmit",
 		"docs": "typedoc",
-		"test:rrweb": "node rrweb-verify/verify.mjs",
-		"test:rrweb:candidate": "node rrweb-verify/verify.mjs --candidate-fixes"
+		"test:rrweb": "node --test rrweb-verify/test/*.test.mjs && node rrweb-verify/verify.mjs",
+		"test:rrweb:candidate": "node --test rrweb-verify/test/*.test.mjs && node rrweb-verify/verify.mjs --candidate-fixes",
+		"test:rrweb:unit": "node --test rrweb-verify/test/*.test.mjs"
 	},
 	"type": "module",
 	"types": "./dist/index.d.ts",
