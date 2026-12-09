@@ -2,9 +2,7 @@ import LaunchDarkly
 import Foundation
 import LaunchDarklyObservability
 import OSLog
-#if !LD_COCOAPODS
-    import Common
-#endif
+import Common
 
 public final class SessionReplay: Plugin {
     /// One hook per environment, keyed by mobile key. Only the primary environment's hook is given a

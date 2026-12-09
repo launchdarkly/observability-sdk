@@ -1,8 +1,4 @@
-#if LD_COCOAPODS
-import LaunchDarklyObservability
-#else
 import LaunchDarklyOtel
-#endif
 import Foundation
 
 /// `AppleCrashPayload` is the structured crash representation ("ld-apple-1") the

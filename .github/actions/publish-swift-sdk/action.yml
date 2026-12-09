@@ -21,8 +21,6 @@ inputs:
 runs:
     using: 'composite'
     steps:
-        # The podspecs and Version.swift are all bumped by release-please; a
-        # mismatch means one was left out of its extra-files.
         - name: Read the version
           id: version
           shell: bash
@@ -30,13 +28,10 @@ runs:
           run: |
               set -euo pipefail
               version=$(sed -nE 's/.*sdkVersion = "([^"]+)".*/\1/p' Sources/LaunchDarklyOtel/Version.swift)
-              for podspec in *.podspec; do
-                podspec_version=$(sed -nE 's/.*s\.version *= *"([^"]+)".*/\1/p' "$podspec")
-                if [ "$podspec_version" != "$version" ]; then
-                  echo "::error title=Version mismatch::${podspec} is ${podspec_version}, Version.swift is ${version}."
-                  exit 1
-                fi
-              done
+              if [ -z "$version" ]; then
+                echo "::error title=Missing version::Could not read sdkVersion from Version.swift."
+                exit 1
+              fi
               echo "version=${version}" >> "$GITHUB_OUTPUT"
 
         - uses: launchdarkly/gh-actions/actions/release-secrets@release-secrets/v1.2.2

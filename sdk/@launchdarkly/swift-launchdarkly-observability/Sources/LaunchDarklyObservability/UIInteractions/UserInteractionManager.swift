@@ -1,12 +1,8 @@
-#if !LD_COCOAPODS
 import LaunchDarklyOtel
-#endif
 import Foundation
 import Combine
 
-#if !LD_COCOAPODS
-    import Common
-#endif
+import Common
 
 public final class UserInteractionManager: UserInteractionManaging, Instrumentation {
     private var inputCaptureCoordinator: InputCaptureCoordinator

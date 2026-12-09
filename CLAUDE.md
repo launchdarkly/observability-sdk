@@ -53,7 +53,7 @@ yarn publish:highlight    # highlight.run + @highlight-run/* packages
 | `observability-python` | Python SDK |
 | `observability-dotnet` | .NET SDK |
 | `observability-android` | Android SDK |
-| `swift-launchdarkly-observability` | iOS SDK (Swift Package Manager; CocoaPods trunk frozen at 0.57.2), see below |
+| `swift-launchdarkly-observability` | iOS SDK (Swift Package Manager only; CocoaPods ended at 0.57.2), see below |
 | `mobile-dotnet` | .NET MAUI SDK, wrapping the Android and iOS SDKs |
 | `observability-java` | Java SDK |
 
