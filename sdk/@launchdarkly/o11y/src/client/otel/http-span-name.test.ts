@@ -55,6 +55,6 @@ describe('getHttpSpanName', () => {
 		expect(getHttpSpanName(undefined, '/a')).toBe('GET /a')
 	})
 	it('returns undefined for invalid urls', () => {
-		expect(getHttpSpanName('GET', 'http://[bad')).toBeUndefined()
+		expect(getHttpSpanName('GET', 'https://[bad')).toBeUndefined()
 	})
 })
