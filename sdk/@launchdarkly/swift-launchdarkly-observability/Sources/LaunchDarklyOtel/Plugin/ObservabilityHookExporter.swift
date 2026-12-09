@@ -1,8 +1,6 @@
 import Foundation
 import LaunchDarkly
-#if !LD_COCOAPODS
 import Common
-#endif
 
 /// Pure data-sending logic for observability hook tracing.
 ///

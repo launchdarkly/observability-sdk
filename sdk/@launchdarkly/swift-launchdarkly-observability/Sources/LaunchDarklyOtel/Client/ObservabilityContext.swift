@@ -1,9 +1,7 @@
 import Combine
 import OpenTelemetryApi
 import OpenTelemetrySdk
-#if !LD_COCOAPODS
-    import Common
-#endif
+import Common
 
 /** Shared info between plugins */
 public class ObservabilityContext {

@@ -1,9 +1,7 @@
 import OpenTelemetrySdk
 import Foundation
-#if !LD_COCOAPODS
 import JSONExporters
 import Common
-#endif
 
 final class OtlpTraceEventExporter: EventExporting {
     private let otlpHttpClient: OtlpHttpClient

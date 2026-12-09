@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Publishes the Swift SDK directory to its mirror repository, which is what Swift
-# Package Manager and CocoaPods fetch from. Each release is one commit on the
+# Package Manager fetches from. Each release is one commit on the
 # mirror's main whose tree is exactly that directory, tagged with the bare version
 # (SPM only resolves plain semver tags).
 #

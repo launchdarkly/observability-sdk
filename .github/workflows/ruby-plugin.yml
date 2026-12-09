@@ -33,7 +33,7 @@ jobs:
               with:
                   token: ${{ secrets.GITHUB_TOKEN }}
             - name: Install Ruby
-              uses: ruby/setup-ruby@3ff19f5e2baf30647122352b96108b1fbe250c64 # v1
+              uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
               with:
                   ruby-version: ${{ matrix.ruby }}
                   bundler-cache: true
@@ -58,7 +58,7 @@ jobs:
               with:
                   token: ${{ secrets.GITHUB_TOKEN }}
             - name: Install Ruby
-              uses: ruby/setup-ruby@3ff19f5e2baf30647122352b96108b1fbe250c64 # v1
+              uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
               with:
                   ruby-version: '3.3'
                   # bundler-cache implies frozen (deployment) mode. These e2e apps use the local
@@ -83,7 +83,7 @@ jobs:
               with:
                   token: ${{ secrets.GITHUB_TOKEN }}
             - name: Install Ruby
-              uses: ruby/setup-ruby@3ff19f5e2baf30647122352b96108b1fbe250c64 # v1
+              uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
               with:
                   ruby-version: '3.3'
                   # bundler-cache implies frozen (deployment) mode. These e2e apps use the local
@@ -115,7 +115,7 @@ jobs:
               with:
                   token: ${{ secrets.GITHUB_TOKEN }}
             - name: Install Ruby
-              uses: ruby/setup-ruby@3ff19f5e2baf30647122352b96108b1fbe250c64 # v1
+              uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
               with:
                   ruby-version: '3.3'
                   # See the note above: install non-frozen to absorb release-please version bumps.
