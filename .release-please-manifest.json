@@ -1,8 +1,8 @@
 {
 	"go": "1.4.1",
-	"sdk/@launchdarkly/o11y": "1.8.0",
-	"sdk/@launchdarkly/observability": "1.6.0",
-	"sdk/@launchdarkly/observability-next": "0.3.9",
+	"sdk/@launchdarkly/o11y": "1.9.0",
+	"sdk/@launchdarkly/observability": "1.6.1",
+	"sdk/@launchdarkly/observability-next": "0.3.10",
 	"sdk/@launchdarkly/observability-android": "0.71.0",
 	"sdk/@launchdarkly/observability-java": "0.2.0",
 	"sdk/@launchdarkly/launchdarkly-java-client/plugin": "0.2.0",
@@ -12,8 +12,8 @@
 	"sdk/@launchdarkly/observability-python": "1.4.1",
 	"sdk/@launchdarkly/observability-react-native": "0.22.0",
 	"sdk/@launchdarkly/react-native-ld-session-replay": "0.25.5",
-	"sdk/@launchdarkly/session-replay": "1.2.9",
-	"sdk/highlight-run": "10.8.9",
+	"sdk/@launchdarkly/session-replay": "1.2.10",
+	"sdk/highlight-run": "10.8.10",
 	"sdk/@launchdarkly/observability-ruby": "0.3.0",
 	"sdk/@launchdarkly/swift-launchdarkly-observability": "0.59.0"
 }
