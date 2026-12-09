@@ -3,7 +3,7 @@ FROM ${IMAGE_BASE_NAME}
 
 RUN gpg --keyserver keyserver.ubuntu.com --recv-keys 409B6B1796C275462A1703113804BB82D39DC0E3 7D2BAF1CF37B13E2069D6956105BD0E739499BDB
 RUN apt update && apt install -y curl
-RUN curl -sSL https://get.rvm.io | bash
+RUN curl -sSL https://raw.githubusercontent.com/rvm/rvm/master/binscripts/rvm-installer | bash -s stable
 ENV PATH="/usr/local/rvm/bin:${PATH}"
 RUN rvm install ruby-3.3.4
 ENV PATH="/usr/local/rvm/rubies/ruby-3.3.4/bin:${PATH}"
