@@ -7,11 +7,13 @@ import { fileURLToPath } from 'node:url'
 import { gunzipSync } from 'node:zlib'
 
 import { EventType, IncrementalSource } from '@highlight-run/rrweb-types'
+import { IFRAME_SENTINELS, SENTINELS, TITLE_TEXT } from '../fixture.mjs'
 import { assertStylesheetResyncSession } from '../lib/assertions.mjs'
 import { closeBrowserThenServer } from '../lib/lifecycle.mjs'
 import { recordSession } from '../lib/record.mjs'
 import { replayEvents } from '../lib/replay.mjs'
 import { resolveSavedPrivacy, writeBaselineFixture } from '../lib/session.mjs'
+import { evaluateSessionAssertions } from '../lib/session-assertions.mjs'
 import { isIframeScenario } from '../lib/util.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -194,4 +196,170 @@ test('stylesheet resync assertions handle replay results explicitly', () => {
 		{ expectResync: false, scenario: 'stylesheet-resync-disabled' },
 	)
 	assert.deepEqual(result.replayedRuleOrder, ['.first', '.second', '.third'])
+})
+
+function fullSnapshot() {
+	return { type: EventType.FullSnapshot, data: { node: {} } }
+}
+
+function stylesheetRuleEvent(rule, index) {
+	return {
+		type: EventType.IncrementalSnapshot,
+		data: {
+			source: IncrementalSource.StyleSheetRule,
+			adds: [{ rule, index }],
+			removes: [],
+		},
+	}
+}
+
+function iframeScenarioState() {
+	return {
+		present: true,
+		childHasContent: true,
+		childText: IFRAME_SENTINELS.content,
+	}
+}
+
+test('stylesheet resync success runs only its own event assertions', () => {
+	const { behavior, failures } = evaluateSessionAssertions({
+		name: 'stylesheet-resync',
+		scenario: 'stylesheet-resync',
+		privacySetting: 'none',
+		events: [
+			fullSnapshot(),
+			stylesheetRuleEvent('.missed { color: red; }', 1),
+		],
+		replay: {
+			result: {
+				rules: [
+					'.first { color: red; }',
+					'.missed { color: red; }',
+					'.second { color: green; }',
+					'.third { color: blue; }',
+				],
+			},
+		},
+	})
+
+	assert.deepEqual(failures, [])
+	assert.deepEqual(behavior.events.replayedRuleOrder, [
+		'.first',
+		'.missed',
+		'.second',
+		'.third',
+	])
+	assert.equal(behavior.replay, undefined)
+	assert.equal(JSON.stringify(behavior).includes('iframe'), false)
+})
+
+test('stylesheet replay failure preserves only the original replay error', () => {
+	const replayError = new Error('induced stylesheet replay explosion')
+	const { behavior, failures } = evaluateSessionAssertions({
+		name: 'stylesheet-resync',
+		scenario: 'stylesheet-resync',
+		privacySetting: 'none',
+		events: [fullSnapshot()],
+		replayError,
+	})
+
+	assert.equal(failures.length, 1)
+	assert.equal(failures[0].check, 'replay')
+	assert.equal(failures[0].error, replayError.message)
+	assert.match(failures[0].stack, /induced stylesheet replay explosion/)
+	assert.equal(behavior.events, undefined)
+	assert.equal(behavior.replay, undefined)
+	const serialized = JSON.stringify({ behavior, failures })
+	assert.equal(serialized.includes('TypeError'), false)
+	assert.equal(serialized.includes('replay result unavailable'), false)
+	assert.equal(serialized.includes('iframe-replay'), false)
+})
+
+test('standard replay still runs its own assertions without iframe fields', () => {
+	const { behavior, failures } = evaluateSessionAssertions({
+		name: 'standard-replay-unit',
+		scenario: 'standard',
+		privacySetting: 'strict',
+		events: [fullSnapshot()],
+		replay: {
+			result: {
+				titleText: TITLE_TEXT,
+				overrideText: SENTINELS.override,
+				secretText: '',
+				inputValue: '',
+				bodyText: '',
+				hasSecretText: true,
+				hasSecretInput: true,
+				hasMutationTarget: true,
+				mutationAttr: 'applied',
+				itemIds: ['item-1', 'item-2'],
+				hasRemoveMe: false,
+				hasBlocked: false,
+				backgroundColor: 'rgb(4, 5, 6)',
+				rules: [],
+			},
+		},
+	})
+
+	assert.deepEqual(failures, [])
+	assert.equal(behavior.replay, undefined)
+	assert.equal(JSON.stringify(behavior).includes('iframe'), false)
+})
+
+test('iframe blocked replay keeps event and replay assertions applicable', () => {
+	const { behavior, failures } = evaluateSessionAssertions({
+		name: 'iframe-blocked',
+		scenario: 'iframe-blocked',
+		privacySetting: 'none',
+		candidateFixes: true,
+		events: [fullSnapshot()],
+		scenarioState: iframeScenarioState(),
+		replay: { result: { frames: [] } },
+	})
+
+	assert.deepEqual(failures, [])
+	assert.equal(behavior.events.attachMutations, 0)
+	assert.equal(behavior.events.childContentCaptured, false)
+	assert.equal(behavior.replay.childContentReplayed, false)
+})
+
+test('iframe duplicate replay keeps event and replay assertions applicable', () => {
+	const iframeMutation = (text) => ({
+		type: EventType.IncrementalSnapshot,
+		data: {
+			source: IncrementalSource.Mutation,
+			adds: [{ node: { textContent: text } }],
+		},
+	})
+	const { behavior, failures } = evaluateSessionAssertions({
+		name: 'iframe-duplicates',
+		scenario: 'iframe-duplicates',
+		privacySetting: 'none',
+		candidateFixes: true,
+		events: [
+			fullSnapshot(),
+			fullSnapshot(),
+			fullSnapshot(),
+			fullSnapshot(),
+			iframeMutation(IFRAME_SENTINELS.firstMutation),
+			iframeMutation(IFRAME_SENTINELS.secondMutation),
+		],
+		scenarioState: iframeScenarioState(),
+		replay: {
+			result: {
+				frames: [
+					{
+						insideText: '',
+						childBodyText: `${IFRAME_SENTINELS.firstMutation} ${IFRAME_SENTINELS.secondMutation}`,
+						afterSnapshots: 1,
+					},
+				],
+			},
+		},
+	})
+
+	assert.deepEqual(failures, [])
+	assert.equal(behavior.events.firstMutationEvents, 1)
+	assert.equal(behavior.events.secondMutationEvents, 1)
+	assert.equal(behavior.replay.afterSnapshots, 1)
 })

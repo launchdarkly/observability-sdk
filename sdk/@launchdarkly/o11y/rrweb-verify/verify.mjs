@@ -17,21 +17,13 @@ import { fileURLToPath } from 'node:url'
 import { gunzipSync } from 'node:zlib'
 import puppeteer from 'puppeteer-core'
 import { SENTINELS } from './fixture.mjs'
-import {
-	assertControlSession,
-	assertIframeBlockedSession,
-	assertIframeDuplicatesSession,
-	assertIframeReplay,
-	assertReplay,
-	assertStrictSession,
-	assertStylesheetResyncSession,
-} from './lib/assertions.mjs'
+import { assertReplay, assertStrictSession } from './lib/assertions.mjs'
 import { closeBrowserThenServer } from './lib/lifecycle.mjs'
 import { recordSession } from './lib/record.mjs'
 import { replayEvents } from './lib/replay.mjs'
 import { resolveSavedPrivacy, writeBaselineFixture } from './lib/session.mjs'
+import { evaluateSessionAssertions } from './lib/session-assertions.mjs'
 import { startVerifierServer } from './lib/server.mjs'
-import { isIframeScenario } from './lib/util.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const O11Y_DIR = path.resolve(HERE, '..')
@@ -511,7 +503,7 @@ async function main() {
 					continue
 				}
 				let replay
-				const sessionFailures = []
+				let replayError
 				try {
 					replay = await replayEvents({
 						browser,
@@ -519,88 +511,20 @@ async function main() {
 						events: captured.events,
 					})
 				} catch (error) {
-					sessionFailures.push({
-						check: 'replay',
-						error: error?.message ?? String(error),
-						stack: error?.stack,
+					replayError = error
+				}
+
+				const { behavior, failures: sessionFailures } =
+					evaluateSessionAssertions({
+						name,
+						scenario,
+						privacySetting,
+						candidateFixes: args.candidateFixes,
+						events: captured.events,
+						scenarioState: captured.scenarioState,
+						replay,
+						replayError,
 					})
-				}
-
-				const behavior = {}
-				const runAssertion = (check, fn) => {
-					try {
-						return fn()
-					} catch (error) {
-						sessionFailures.push({
-							check,
-							error: error?.message ?? String(error),
-							stack: error?.stack,
-						})
-						return undefined
-					}
-				}
-
-				if (name === 'strict' || name === 'legacy') {
-					runAssertion('events', () =>
-						assertStrictSession(captured.events),
-					)
-				} else if (name === 'control') {
-					runAssertion('events', () =>
-						assertControlSession(captured.events),
-					)
-				} else if (
-					scenario === 'iframe-blocked' ||
-					scenario === 'iframe-blocked-class'
-				) {
-					behavior.events = runAssertion(scenario, () =>
-						assertIframeBlockedSession(
-							captured.events,
-							captured.scenarioState,
-							{
-								candidateFixes: args.candidateFixes,
-								scenario,
-							},
-						),
-					)
-				} else if (scenario === 'iframe-duplicates') {
-					behavior.events = runAssertion('iframe-duplicates', () =>
-						assertIframeDuplicatesSession(
-							captured.events,
-							captured.scenarioState,
-							{ candidateFixes: args.candidateFixes },
-						),
-					)
-				} else if (scenario.startsWith('stylesheet-resync')) {
-					behavior.events = runAssertion(scenario, () =>
-						assertStylesheetResyncSession(
-							captured.events,
-							replay?.result,
-							{
-								expectResync: scenario === 'stylesheet-resync',
-								scenario,
-							},
-						),
-					)
-				}
-
-				if (replay) {
-					if (scenario === 'standard') {
-						runAssertion('replay', () =>
-							assertReplay(
-								replay.result,
-								privacySetting === 'strict'
-									? 'strict'
-									: 'control',
-							),
-						)
-					} else if (isIframeScenario(scenario)) {
-						behavior.replay = runAssertion('iframe-replay', () =>
-							assertIframeReplay(replay.result, scenario, {
-								candidateFixes: args.candidateFixes,
-							}),
-						)
-					}
-				}
 
 				const baselineIssue =
 					behavior.events?.baselineIssue === true ||
