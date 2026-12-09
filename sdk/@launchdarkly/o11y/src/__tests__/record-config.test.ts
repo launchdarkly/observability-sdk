@@ -62,6 +62,7 @@ describe('RecordSDK -> rrweb.record config wiring', () => {
 	})
 
 	it('respects overridden ignore/block/mask options', async () => {
+		const isRecordableText = (text: string) => text === 'Close'
 		const sdk = new RecordSDK({
 			organizationID: '1',
 			sessionSecureID: 'seed',
@@ -71,6 +72,7 @@ describe('RecordSDK -> rrweb.record config wiring', () => {
 			blockSelector: '.block-me',
 			maskTextClass: 'mask-this',
 			maskTextSelector: '.mask-me',
+			isRecordableText,
 		})
 
 		await sdk.start()
@@ -83,5 +85,6 @@ describe('RecordSDK -> rrweb.record config wiring', () => {
 		expect(arg.blockSelector).toBe('.block-me')
 		expect(arg.maskTextClass).toBe('mask-this')
 		expect(arg.maskTextSelector).toBe('.mask-me')
+		expect(arg.isRecordableText).toBe(isRecordableText)
 	})
 })
