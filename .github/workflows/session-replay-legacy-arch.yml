@@ -104,12 +104,12 @@ jobs:
               working-directory: ${{ env.EXAMPLE_DIR }}/ios
               env:
                   RCT_NEW_ARCH_ENABLED: '0'
-              # The committed Podfile.lock lags the SDK podspec whenever the
-              # native LaunchDarkly pods are bumped, so let CocoaPods move just
-              # those pods (and their deps) to what the podspec asks for.
+              # The native LaunchDarkly iOS SDK isn't a pod: the podspec adds it
+              # as a Swift package (spm_dependency), which Xcode resolves during
+              # the build.
               run: |
                   bundle install
-                  bundle exec pod update LaunchDarklySessionReplay LaunchDarklyObservability --repo-update
+                  bundle exec pod install
 
             - name: Build iOS (Debug, simulator)
               working-directory: ${{ env.EXAMPLE_DIR }}/ios

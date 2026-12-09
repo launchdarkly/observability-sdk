@@ -25,14 +25,6 @@ target 'SessionReplayLegacyExample' do
   # bridge's tests: the LDObservabilityReactNative-Unit-Tests scheme.
   pod 'LDObservabilityReactNative', :path => '../../../observability-react-native', :testspecs => ['Tests']
 
-  # LD_USE_LOCAL_NATIVE builds against the in-repo iOS SDK instead of the published pods.
-  # CocoaPods still enforces the version range the adapter's podspec pins.
-  if %w[1 true yes].include?(ENV['LD_USE_LOCAL_NATIVE'].to_s.downcase)
-    swift_sdk = '../../../swift-launchdarkly-observability'
-    pod 'LaunchDarklyObservability', :path => swift_sdk
-    pod 'LaunchDarklySessionReplay', :path => swift_sdk
-  end
-
   config = use_native_modules!
 
   use_react_native!(
@@ -49,5 +41,32 @@ target 'SessionReplayLegacyExample' do
       :mac_catalyst_enabled => false,
       # :ccache_enabled => true
     )
+
+    # LD_USE_LOCAL_NATIVE builds against the in-repo iOS SDK instead of the released Swift package.
+    if %w[1 true yes].include?(ENV['LD_USE_LOCAL_NATIVE'].to_s.downcase)
+      use_local_swift_sdk(installer, File.expand_path('../../../swift-launchdarkly-observability', __dir__))
+    end
   end
+end
+
+# React Native 0.78's spm_dependency only takes remote URLs, so swap the package reference it added
+# for a local one.
+def use_local_swift_sdk(installer, path)
+  project = installer.pods_project
+  remote = project.root_object.package_references.find do |ref|
+    ref.isa == 'XCRemoteSwiftPackageReference' && ref.repositoryURL.include?('swift-launchdarkly-observability')
+  end
+  return unless remote
+
+  local = project.new(Xcodeproj::Project::Object::XCLocalSwiftPackageReference)
+  local.relative_path = Pathname.new(path).relative_path_from(Pathname.new(project.project_dir)).to_s
+  project.root_object.package_references << local
+  project.native_targets.each do |target|
+    target.package_product_dependencies.each do |dependency|
+      dependency.package = local if dependency.package == remote
+    end
+  end
+  project.root_object.package_references.delete(remote)
+  remote.remove_from_project
+  Pod::UI.puts "[SPM] Using the in-repo iOS SDK at #{path}"
 end
