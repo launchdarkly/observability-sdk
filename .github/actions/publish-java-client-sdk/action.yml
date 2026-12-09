@@ -34,7 +34,7 @@ runs:
 
         # Same Sonatype Central account and code-signing key as the Android
         # and Java server plugins; all publish under the com.launchdarkly namespace.
-        - uses: launchdarkly/gh-actions/actions/release-secrets@release-secrets-v1.2.0
+        - uses: launchdarkly/gh-actions/actions/release-secrets@release-secrets/v1.2.2
           name: Get secrets
           with:
               aws_assume_role: ${{ inputs.aws-role-arn }}
