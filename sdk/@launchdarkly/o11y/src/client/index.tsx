@@ -673,6 +673,8 @@ export class Highlight {
 						this.options?.serviceName ?? 'highlight-browser',
 					instrumentations: this.options?.otel?.instrumentations,
 					onHttpRequestSpan: this.options?.otel?.onHttpRequestSpan,
+					httpSpanNameIncludesPath:
+						this.options?.otel?.httpSpanNameIncludesPath,
 					getIntegrations: () => [...this._integrations],
 					productAnalyticsEvents: this._productAnalyticsEvents(),
 				},

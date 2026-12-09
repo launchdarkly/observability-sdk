@@ -141,3 +141,74 @@ describe('onHttpRequestSpan wiring', () => {
 		expect(span.name).toBe(`GET ${ROUTE}`)
 	})
 })
+
+describe('default http span names', () => {
+	const setup = (extra: Record<string, unknown>) => {
+		captured.fetch = captured.xhr = undefined
+		setupBrowserTracing(
+			{
+				projectId: 'p',
+				sessionSecureId: 's',
+				otlpEndpoint: 'https://otel.invalid',
+				backendUrl: 'https://pub.invalid',
+				networkRecordingOptions: { enabled: true },
+				...extra,
+			},
+			sampler,
+		)
+	}
+
+	afterEach(async () => {
+		await shutdown()
+	})
+
+	it('names fetch spans METHOD /path by default', () => {
+		setup({})
+		const span = makeSpan(
+			'https://app.example.com/api/v2/product/123?q=secret',
+			'GET',
+		)
+		captured.fetch.applyCustomAttributesOnSpan(
+			span,
+			{ method: 'GET' },
+			new Response('{}', { status: 200 }),
+		)
+		expect(span.name).toBe('GET /api/v2/product/{id}')
+	})
+
+	it('names xhr spans METHOD /path by default', () => {
+		setup({})
+		const url = 'https://app.example.com/api/v2/guest/checkOut_Guest'
+		const span = makeSpan(url, 'POST')
+		span.name = 'POST'
+		captured.xhr.applyCustomAttributesOnSpan(span, {
+			_method: 'POST',
+			_url: url,
+			responseType: '',
+			getAllResponseHeaders: () => '',
+		})
+		expect(span.name).toBe('POST /api/v2/guest/checkOut_Guest')
+	})
+
+	it('lets onHttpRequestSpan override the default name', () => {
+		setup({ onHttpRequestSpan: (span: any) => span.updateName('custom') })
+		const span = makeSpan('https://app.example.com/a/1', 'GET')
+		captured.fetch.applyCustomAttributesOnSpan(
+			span,
+			{ method: 'GET' },
+			new Response('{}', { status: 200 }),
+		)
+		expect(span.name).toBe('custom')
+	})
+
+	it('keeps the original name when httpSpanNameIncludesPath is false', () => {
+		setup({ httpSpanNameIncludesPath: false })
+		const span = makeSpan('https://app.example.com/a/1', 'GET')
+		captured.fetch.applyCustomAttributesOnSpan(
+			span,
+			{ method: 'GET' },
+			new Response('{}', { status: 200 }),
+		)
+		expect(span.name).toBe('HTTP GET')
+	})
+})
