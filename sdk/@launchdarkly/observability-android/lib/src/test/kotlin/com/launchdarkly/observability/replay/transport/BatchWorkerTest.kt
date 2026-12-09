@@ -3,6 +3,7 @@ package com.launchdarkly.observability.replay.transport
 import android.os.SystemClock
 import com.launchdarkly.observability.context.ObserveLogger
 import com.launchdarkly.observability.coroutines.DispatcherProvider
+import com.launchdarkly.observability.otlp.OtlpHttpException
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -159,6 +160,42 @@ class BatchWorkerTest {
 
         assertTrue(exporter.exported.isEmpty())
         unmockkStatic(SystemClock::class)
+    }
+
+    @Test
+    fun `a batch the server permanently rejects is dropped`() = runTest {
+        assertEquals(0, itemsLeftAfterOneExportFailingWith(400))
+    }
+
+    @Test
+    fun `a batch the server fails to take for now stays queued`() = runTest {
+        assertEquals(1, itemsLeftAfterOneExportFailingWith(503))
+        assertEquals(1, itemsLeftAfterOneExportFailingWith(429))
+    }
+
+    private fun kotlinx.coroutines.test.TestScope.itemsLeftAfterOneExportFailingWith(status: Int): Int {
+        mockkStatic(SystemClock::class)
+        every { SystemClock.elapsedRealtime() } returns 0L
+
+        val eventQueue = EventQueue()
+        val worker = BatchWorker(eventQueue, mockk(relaxed = true), TestDispatcherProvider(StandardTestDispatcher(testScheduler)))
+        worker.addExporter(RejectingExporter(status))
+        eventQueue.send(TestPayload(timestamp = 0L, exporterClass = RejectingExporter::class.java))
+
+        worker.start()
+        advanceTimeBy(INTERVAL_MS)
+        runCurrent()
+        worker.stop()
+        runCurrent()
+        unmockkStatic(SystemClock::class)
+
+        return eventQueue.earliest(costBudget = Int.MAX_VALUE, limit = 10, except = emptySet())?.items?.size ?: 0
+    }
+
+    private class RejectingExporter(private val status: Int) : EventExporting {
+        override suspend fun export(items: List<EventQueueItem>) {
+            throw OtlpHttpException(status, "HTTP $status")
+        }
     }
 
     private class TestDispatcherProvider(

@@ -1,8 +1,6 @@
 import Foundation
 import OSLog
-#if !LD_COCOAPODS
-    import Common
-#endif
+import Common
 
 public final actor BatchWorker {
     enum Constants {
@@ -107,7 +105,12 @@ public final actor BatchWorker {
     }
     
     private func finishExport(exporterId: ObjectIdentifier, itemsCount: Int, cost: Int, error: Error?) async {
-        if let error {
+        if let error, Self.isPermanentRejection(error) {
+            // Sent again, the batch would be rejected again, holding back everything queued behind it.
+            os_log("%{public}@", log: log, type: .error, "Exporter \(exporterId) was rejected, dropping \(itemsCount) items: \(error)")
+            await eventQueue.removeFirst(id: exporterId, count: itemsCount)
+            exporterBackoff[exporterId] = nil
+        } else if let error {
             os_log("%{public}@", log: log, type: .error, "Exporter \(exporterId) failed with error \(error)")
             let attempts = (exporterBackoff[exporterId]?.attempts ?? 0) + 1
             let backoff = min(Constants.baseBackoffSeconds * pow(2, Double(max(0, attempts - 1))), Constants.maxBackoffSeconds)
@@ -124,6 +127,14 @@ public final actor BatchWorker {
         costInFlight -= cost
     }
     
+    /// Whether sending the same request again would be rejected again: a client error other than a timeout or too many
+    /// requests.
+    static func isPermanentRejection(_ error: Error) -> Bool {
+        guard case NetworkError.httpStatus(let status, _) = error
+        else { return false }
+        return (400...499).contains(status) && status != 408 && status != 429
+    }
+
     public func stop() async {
         await flushableWorker?.stop()
     }

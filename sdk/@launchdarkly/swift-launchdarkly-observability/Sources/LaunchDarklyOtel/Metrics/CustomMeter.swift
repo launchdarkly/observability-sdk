@@ -1,7 +1,5 @@
 import OpenTelemetrySdk
-#if !LD_COCOAPODS
-    import Common
-#endif
+import Common
 
 /// Implementation using OpenTelemetrySdk
 /// Don't use, will be remove at some point in favor of MeterFacade

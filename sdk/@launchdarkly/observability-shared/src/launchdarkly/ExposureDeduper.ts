@@ -1,8 +1,10 @@
 /**
- * Default exposure dedupe window, in milliseconds. `0` means deduplication is
- * disabled by default; callers opt in by configuring a positive window.
+ * Default exposure dedupe window, in milliseconds (5 minutes). Long enough to
+ * collapse React re-render noise on web without thinning session timelines as
+ * aggressively as the mobile DedupingHook's 10-minute default. Set to `0` to
+ * disable deduplication and emit an exposure for every evaluation.
  */
-export const DEFAULT_FLAG_EXPOSURE_DEDUPE_WINDOW_MILLIS = 0
+export const DEFAULT_FLAG_EXPOSURE_DEDUPE_WINDOW_MILLIS = 300_000
 
 /**
  * Default maximum number of exposure keys tracked at once. When exceeded, the

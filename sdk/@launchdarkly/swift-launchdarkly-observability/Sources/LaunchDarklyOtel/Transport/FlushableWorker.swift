@@ -1,7 +1,5 @@
 import Foundation
-#if !LD_COCOAPODS
-    import Common
-#endif
+import Common
 
 actor FlushableWorker {
     typealias Work = @Sendable (_ isFlushing: Bool) async -> Void

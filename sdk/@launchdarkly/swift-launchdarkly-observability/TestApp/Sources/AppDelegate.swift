@@ -4,6 +4,16 @@ import LaunchDarklyObservability
 import LaunchDarklySessionReplay
 import LaunchDarklyKSCrash
 
+/// Test-app settings that the SDK reads once at start, so a change takes effect at the next launch.
+enum TestAppSettings {
+    /// Whether undelivered logs, traces and metrics are kept on disk for the next launch. On unless switched off,
+    /// as in the SDK.
+    static let eventPersistenceKey = "testApp.eventPersistence"
+
+    static var isEventPersistenceEnabled: Bool {
+        UserDefaults.standard.object(forKey: eventPersistenceKey) as? Bool ?? true
+    }
+}
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(
@@ -29,7 +39,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                     backendUrl: backendUrl,
                     resourceAttributes: ["test-options-attribute": .string("ios-test-app")],
                     sessionBackgroundTimeout: 3,
-                    crashReporting: .ksCrash
+                    crashReporting: .ksCrash,
+                    persistence: TestAppSettings.isEventPersistenceEnabled ? .enabled : .disabled
                    )),
                 SessionReplay(options: .init(
                     isEnabled: true,

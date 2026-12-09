@@ -170,6 +170,7 @@ open class BaseApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        observabilityOptions = observabilityOptions.copy(persistence = TestAppSettings.persistence(this))
         realInit()
     }
 }

@@ -38,7 +38,7 @@ runs:
           uses: abatilo/actions-poetry@7b6d33e44b4f08d7021a1dee3c044e9c253d6439
 
         - name: Get PyPI token
-          uses: launchdarkly/gh-actions/actions/release-secrets@release-secrets-v1.2.0
+          uses: launchdarkly/gh-actions/actions/release-secrets@release-secrets/v1.2.2
           with:
               aws_assume_role: ${{ inputs.aws-role-arn }}
               ssm_parameter_pairs: ${{ inputs.pypi-token-parameter }}

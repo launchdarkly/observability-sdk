@@ -1,8 +1,4 @@
-#if LD_COCOAPODS
-import LaunchDarklyObservability
-#else
 import LaunchDarklyOtel
-#endif
 import Foundation
 
 /// Crash reporting backed by KSCrash, symbolicated from uploaded dSYMs.
