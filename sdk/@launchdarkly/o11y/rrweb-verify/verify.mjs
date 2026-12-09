@@ -17,7 +17,11 @@ import { fileURLToPath } from 'node:url'
 import { gunzipSync } from 'node:zlib'
 import puppeteer from 'puppeteer-core'
 import { SENTINELS } from './fixture.mjs'
-import { assertReplay, assertStrictSession } from './lib/assertions.mjs'
+import {
+	assertControlSession,
+	assertReplay,
+	assertStrictSession,
+} from './lib/assertions.mjs'
 import { closeBrowserThenServer } from './lib/lifecycle.mjs'
 import { recordSession } from './lib/record.mjs'
 import { replayEvents } from './lib/replay.mjs'
@@ -284,6 +288,14 @@ async function findChrome() {
 		}
 	}
 	return candidates.find((candidate) => existsSync(candidate))
+}
+
+export function assertSavedSessionEvents(events, privacy) {
+	if (privacy === 'none') {
+		assertControlSession(events)
+	} else {
+		assertStrictSession(events)
+	}
 }
 
 async function readSession(file) {
@@ -639,13 +651,7 @@ async function main() {
 			const saved = await readSession(file)
 			const savedEvents = saved.events ?? saved
 			const privacy = resolveSavedPrivacy(saved)
-			if (privacy === 'strict') {
-				assertStrictSession(savedEvents)
-			} else if (privacy === 'none') {
-				assertControlSession(savedEvents)
-			} else {
-				assertStrictSession(savedEvents)
-			}
+			assertSavedSessionEvents(savedEvents, privacy)
 			const replay = await replayEvents({
 				browser,
 				rrwebUmd,
@@ -728,28 +734,34 @@ async function main() {
 	console.log('rrweb verifier: PASS')
 }
 
-main().catch(async (error) => {
-	console.error('rrweb verifier: FAIL')
-	console.error(error?.stack ?? error)
-	try {
-		const args = parseArgs(process.argv.slice(2))
-		await mkdir(args.artifactsDir, { recursive: true })
-		await writeFile(
-			path.join(args.artifactsDir, 'failure.json'),
-			JSON.stringify(
-				{
-					status: 'failed',
-					finishedAt: new Date().toISOString(),
-					error: error?.message ?? String(error),
-					stack: error?.stack,
-					failures: error?.failures,
-				},
-				null,
-				2,
-			),
-		)
-	} catch {
-		// Preserve the original failure.
-	}
-	process.exitCode = 1
-})
+const isMain =
+	process.argv[1] &&
+	path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+
+if (isMain) {
+	main().catch(async (error) => {
+		console.error('rrweb verifier: FAIL')
+		console.error(error?.stack ?? error)
+		try {
+			const args = parseArgs(process.argv.slice(2))
+			await mkdir(args.artifactsDir, { recursive: true })
+			await writeFile(
+				path.join(args.artifactsDir, 'failure.json'),
+				JSON.stringify(
+					{
+						status: 'failed',
+						finishedAt: new Date().toISOString(),
+						error: error?.message ?? String(error),
+						stack: error?.stack,
+						failures: error?.failures,
+					},
+					null,
+					2,
+				),
+			)
+		} catch {
+			// Preserve the original failure.
+		}
+		process.exitCode = 1
+	})
+}

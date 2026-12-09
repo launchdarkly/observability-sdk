@@ -12,6 +12,7 @@ import { assertStylesheetResyncSession } from '../lib/assertions.mjs'
 import { closeBrowserThenServer } from '../lib/lifecycle.mjs'
 import { recordSession } from '../lib/record.mjs'
 import { replayEvents } from '../lib/replay.mjs'
+import { assertSavedSessionEvents } from '../verify.mjs'
 import { resolveSavedPrivacy, writeBaselineFixture } from '../lib/session.mjs'
 import { evaluateSessionAssertions } from '../lib/session-assertions.mjs'
 import { isIframeScenario } from '../lib/util.mjs'
@@ -124,6 +125,20 @@ test('saved replay resolves nested privacy and preserves top-level override', ()
 		'none',
 	)
 	assert.equal(resolveSavedPrivacy({}), 'strict')
+})
+
+test('saved control sessions use the control privacy assertions', () => {
+	const saved = { privacySetting: 'none', events: [] }
+
+	assert.throws(
+		() =>
+			assertSavedSessionEvents(saved.events, resolveSavedPrivacy(saved)),
+		/control session: no events captured/,
+	)
+	assert.throws(
+		() => assertSavedSessionEvents([], 'strict'),
+		/strict session: no events captured/,
+	)
 })
 
 test('failed strict validation leaves the existing baseline bytes untouched', async () => {

@@ -37,22 +37,36 @@ describe('preserveInlineWorkerSourceMapNewline', () => {
 })
 
 describe('preserveInlineWorkerSourceMapNewlinePlugin', () => {
-	it('only transforms rrweb modules', () => {
+	it('repairs final chunks for workers from any source package', () => {
 		const plugin = preserveInlineWorkerSourceMapNewlinePlugin()
-		const transform = plugin.transform as (
+		const renderChunk = plugin.renderChunk as (
 			code: string,
-			id: string,
 		) => { code: string; map: null } | null
-		const input = String.raw`var worker = "//# sourceMappingURL=worker-abc123.js.map";`
+		const input = [
+			'const worker = `(function(){})()',
+			'//# sourceMappingURL=highlight-client-worker-abc123.js.map`;',
+			'const other = "//# sourceMappingURL=image-bitmap-data-url-worker-abc123.js.map";',
+			'const alreadySafe = "//# sourceMappingURL=index.js.map\\n";',
+		].join('\n')
 
-		expect(
-			transform(input, '/repo/sdk/@launchdarkly/o11y/src/client.ts'),
-		).toBeNull()
-		expect(
-			transform(input, '/repo/rrweb/packages/rrweb/dist/rrweb.js'),
-		).toEqual({
-			code: String.raw`var worker = "//# sourceMappingURL=worker-abc123.js.map\n";`,
+		expect(renderChunk(input)).toEqual({
+			code: [
+				'const worker = `(function(){})()',
+				'//# sourceMappingURL=highlight-client-worker-abc123.js.map',
+				'`;',
+				'const other = "//# sourceMappingURL=image-bitmap-data-url-worker-abc123.js.map\\n";',
+				'const alreadySafe = "//# sourceMappingURL=index.js.map\\n";',
+			].join('\n'),
 			map: null,
 		})
+	})
+
+	it('leaves final chunks without inline worker sourcemaps unchanged', () => {
+		const plugin = preserveInlineWorkerSourceMapNewlinePlugin()
+		const renderChunk = plugin.renderChunk as (
+			code: string,
+		) => { code: string; map: null } | null
+
+		expect(renderChunk('const answer = 42\n')).toBeNull()
 	})
 })
