@@ -4,11 +4,7 @@ import UIKit
 #endif
 import LaunchDarklyObservability
 import OSLog
-#if LD_COCOAPODS
-    import LaunchDarklyObservability
-#else
-    import Common
-#endif
+import Common
 
 enum RRWebPlayerConstants {
     // padding requiered by used html dom structure

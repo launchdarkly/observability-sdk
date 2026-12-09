@@ -148,6 +148,21 @@ individual call take precedence, and keys in the SDK's own namespaces
 ignored. Attributes are also added to metrics, where each distinct value creates
 a new series, so avoid high-cardinality values such as user ids.
 
+### Feature flag evaluation spans
+
+By default, the plugin emits a `feature_flag` exposure span for each LaunchDarkly
+flag evaluation. Identical evaluations (same flag key, value, variation, reason,
+and context) within a **5-minute** window are deduplicated so frequent re-evals
+do not flood traces. The window resets on `identify`. Value or context changes
+still emit a new span immediately.
+
+```typescript
+new Observability({
+  // Default is 5 minutes (300_000). Set to 0 to emit every evaluation.
+  flagExposureDedupeWindowMillis: 300_000,
+});
+```
+
 ### Manual tracing
 
 Use the `LDObserve` singleton to create spans by hand. `withSpan` runs your

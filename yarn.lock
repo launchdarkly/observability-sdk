@@ -9973,7 +9973,7 @@ __metadata:
     turbo: "npm:^2.5.6"
     typescript: "npm:^5.9.2"
   peerDependencies:
-    "@launchdarkly/observability-react-native": ">=0.22.0"
+    "@launchdarkly/observability-react-native": ">=0.23.0"
     "@launchdarkly/react-native-client-sdk": ^10.12.5
     react: "*"
     react-native: "*"

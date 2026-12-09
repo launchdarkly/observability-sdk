@@ -1,6 +1,6 @@
 {
   "name": "@launchdarkly/session-replay-react-native",
-  "version": "0.25.4",
+  "version": "0.25.5",
   "description": "session replay for react native",
   "main": "./lib/module/index.js",
   "types": "./lib/typescript/src/index.d.ts",
@@ -85,7 +85,7 @@
     "typescript": "^5.9.2"
   },
   "peerDependencies": {
-    "@launchdarkly/observability-react-native": ">=0.22.0",
+    "@launchdarkly/observability-react-native": ">=0.23.0",
     "@launchdarkly/react-native-client-sdk": "^10.12.5",
     "react": "*",
     "react-native": "*"

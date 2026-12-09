@@ -1,8 +1,6 @@
 import Foundation
 import Combine
-#if !LD_COCOAPODS
-    import Common
-#endif
+import Common
 
 public struct EventQueueItem {
     public var payload: EventQueueItemPayload

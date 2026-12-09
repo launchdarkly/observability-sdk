@@ -2,9 +2,7 @@ import Foundation
 import Darwin
 import OSLog
 import OpenTelemetrySdk
-#if !LD_COCOAPODS
-    import Common
-#endif
+import Common
 
 /// Keeps a copy of undelivered queue items on disk, so that a later launch delivers what this one could not.
 ///

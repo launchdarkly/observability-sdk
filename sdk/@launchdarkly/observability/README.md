@@ -111,6 +111,20 @@ Values set this way are your app's, so a later SPA landing with new UTM paramete
 
 By default, when the page was opened from another site, the SDK adds `landing.referrer` to all telemetry for the page load: the `document.referrer` URL with its query string, fragment and credentials stripped (origin and path only, e.g. `https://www.google.com/search`), so tokens or personal data in the referring URL are not recorded. A same-origin or empty referrer sets nothing, and the value is not updated on SPA navigation. Turn it off with `captureReferrer: false`.
 
+## Feature flag evaluation spans
+
+By default, the plugin emits a `feature_flag` exposure span for each LaunchDarkly flag evaluation. Identical evaluations (same flag key, value, variation, reason, and context) within a **5-minute** window are deduplicated so React re-renders and other hot-path re-evals do not flood traces. The window resets on `identify`. Value or context changes still emit a new span immediately.
+
+```ts
+new Observability({
+	// Default is 5 minutes (300_000). Set to 0 to emit every evaluation.
+	flagExposureDedupeWindowMillis: 300_000,
+})
+
+// Stop emitting evaluation spans entirely (other telemetry stays on):
+new Observability({ enableFlagEvaluationSpans: false })
+```
+
 ## Session continuity
 
 A session continues across full page loads on the same origin until it has been idle for 15 minutes; a full page load on a different origin starts a new session.

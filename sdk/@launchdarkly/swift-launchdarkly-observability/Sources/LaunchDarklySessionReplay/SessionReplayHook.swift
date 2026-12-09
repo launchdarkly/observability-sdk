@@ -1,11 +1,7 @@
 import Foundation
 import LaunchDarkly
 import LaunchDarklyObservability
-#if LD_COCOAPODS
-    import LaunchDarklyObservability
-#else
-    import Common
-#endif
+import Common
 
 /// Hook protocol adapter for native Swift SDK usage.
 /// Extracts data from SDK types and delegates to SessionReplayHookExporter.

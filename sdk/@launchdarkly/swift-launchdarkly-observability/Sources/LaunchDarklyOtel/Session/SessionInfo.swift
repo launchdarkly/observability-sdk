@@ -1,7 +1,5 @@
 import Foundation
-#if !LD_COCOAPODS
-    import Common
-#endif
+import Common
 
 public struct SessionInfo: Sendable, Equatable {
     public let id: String
