@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.9](https://github.com/launchdarkly/observability-sdk/compare/observability-next-0.3.8...observability-next-0.3.9) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @launchdarkly/observability bumped to 1.6.0
+    * @launchdarkly/session-replay bumped to 1.2.9
+
 ## [0.3.8](https://github.com/launchdarkly/observability-sdk/compare/observability-next-0.3.7...observability-next-0.3.8) (2026-11-30)
 
 

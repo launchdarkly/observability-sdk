@@ -3,9 +3,7 @@ import Foundation
 import OpenTelemetrySdk
 import OSLog
 import LaunchDarkly
-#if !LD_COCOAPODS
-    import Common
-#endif
+import Common
 
 /// The OpenTelemetry pipeline: sampling, session stamping, batching and OTLP export for
 /// logs, metrics and traces, plus the manual recording API and the analytics taxonomy

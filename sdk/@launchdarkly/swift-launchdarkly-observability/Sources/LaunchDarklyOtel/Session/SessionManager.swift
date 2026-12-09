@@ -2,9 +2,7 @@ import Foundation
 import Combine
 import UIKit.UIApplication
 import OSLog
-#if !LD_COCOAPODS
-    import Common
-#endif
+import Common
 
 public protocol SessionManaging {
     func publisher() -> AnyPublisher<SessionInfo, Never>

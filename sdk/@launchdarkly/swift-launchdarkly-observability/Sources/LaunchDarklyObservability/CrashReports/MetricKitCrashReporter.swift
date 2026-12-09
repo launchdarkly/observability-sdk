@@ -1,6 +1,4 @@
-#if !LD_COCOAPODS
 import LaunchDarklyOtel
-#endif
 #if os(iOS)
 import Foundation
 import MetricKit

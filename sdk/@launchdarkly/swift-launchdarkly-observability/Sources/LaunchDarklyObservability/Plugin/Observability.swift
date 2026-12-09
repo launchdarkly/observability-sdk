@@ -1,8 +1,6 @@
 import OSLog
 @_exported import LaunchDarkly
-#if !LD_COCOAPODS
 @_exported import LaunchDarklyOtel
-#endif
 
 /// The full LaunchDarkly observability plugin: the OpenTelemetry pipeline plus automatic
 /// instrumentation — URLSession tracing, tap and screen capture, resource sampling and
