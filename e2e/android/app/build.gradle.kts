@@ -70,6 +70,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
+        // OpenTelemetry Java uses Java 8 library APIs that Android only has from API 24 to 26.
+        isCoreLibraryDesugaringEnabled = true
     }
     kotlinOptions {
         jvmTarget = "11"
@@ -97,6 +99,8 @@ tasks.withType<Test>().configureEach {
 }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+
     // Uncomment to use the local project
     implementation(project(":observability-android"))
     // Uncomment to use the publicly released version (note this may be behind branch/main)

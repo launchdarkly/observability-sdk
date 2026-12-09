@@ -1,8 +1,6 @@
 import UIKit
 import Combine
-#if !LD_COCOAPODS
-    import Common
-#endif
+import Common
 
 public enum AppLifeCycleEvent {
     case didFinishLaunching

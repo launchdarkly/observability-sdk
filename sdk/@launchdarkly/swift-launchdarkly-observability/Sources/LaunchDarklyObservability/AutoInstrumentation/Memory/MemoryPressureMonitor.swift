@@ -1,6 +1,4 @@
-#if !LD_COCOAPODS
 import LaunchDarklyOtel
-#endif
 import Foundation
 import OpenTelemetryApi
 import OpenTelemetrySdk

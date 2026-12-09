@@ -1,6 +1,4 @@
-#if !LD_COCOAPODS
 import LaunchDarklyOtel
-#endif
 import Foundation
 
 /// Resolves the product-milestone of a launch (`install` / `update` / `relaunch`,

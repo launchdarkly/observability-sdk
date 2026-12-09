@@ -1,9 +1,7 @@
 import Foundation
 import LaunchDarkly
 
-#if !LD_COCOAPODS
 import Common
-#endif
 
 /// @objc adapter for the C# / MAUI bridge.
 /// Converts Foundation types (NSObject, NSDictionary) to Swift types

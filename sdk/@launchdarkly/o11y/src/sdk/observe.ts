@@ -422,6 +422,8 @@ export class ObserveSDK implements Observe {
 					serviceVersion: this._options?.version,
 					instrumentations: this._options?.otel?.instrumentations,
 					onHttpRequestSpan: this._options?.otel?.onHttpRequestSpan,
+					httpSpanNameIncludesPath:
+						this._options?.otel?.httpSpanNameIncludesPath,
 					productAnalyticsEvents: this._productAnalyticsEvents(),
 					getLDContextKeyAttributes: () =>
 						this.getLDContextKeyAttributes(),
