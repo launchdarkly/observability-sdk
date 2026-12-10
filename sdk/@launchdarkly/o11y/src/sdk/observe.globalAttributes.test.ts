@@ -15,6 +15,7 @@ import { recordException } from '../client/otel/recordException'
 import { LocationChangeInstrumentation } from '../client/otel/location-change'
 import { UserInteractionInstrumentation } from '../client/otel/user-interaction'
 import { LD_PAGE_VIEW_SPAN_NAME } from '../integrations/launchdarkly'
+import * as webVitalsListener from '../client/listeners/web-vitals-listener/web-vitals-listener'
 
 const newObserveSDK = () =>
 	new ObserveSDK({
@@ -565,5 +566,72 @@ describe('LDObserve.setAttributes buffering', () => {
 		expect(observe.getGlobalAttributes()).toEqual({
 			utm_campaign: 'spring',
 		})
+	})
+})
+
+describe('WebVitals URL attributes', () => {
+	afterEach(() => {
+		vi.restoreAllMocks()
+	})
+
+	it('derives the group from the sanitized href path and preserves the default', () => {
+		const originalPath = `${window.location.pathname}${window.location.search}${window.location.hash}`
+		window.history.replaceState(null, '', '/private?mode=private')
+		let webVitalsCallback:
+			| Parameters<typeof webVitalsListener.WebVitalsListener>[0]
+			| undefined
+		vi.spyOn(webVitalsListener, 'WebVitalsListener').mockImplementation(
+			(callback) => {
+				webVitalsCallback = callback
+				return () => {}
+			},
+		)
+
+		const createObserve = (sanitizeUrl?: (url: string) => string) =>
+			new ObserveSDK({
+				backendUrl: 'https://pub.example.com',
+				otel: { otlpEndpoint: 'https://otel.example.com' },
+				projectId: '1',
+				sessionSecureId: 'test-session',
+				environment: 'test',
+				disableConsoleRecording: true,
+				enablePerformanceRecording: false,
+				enableLongtaskRecording: false,
+				enableReportingObserver: false,
+				sanitizeUrl,
+			})
+
+		const recordWebVital = (observe: ObserveSDK) => {
+			const recordGauge = vi
+				.spyOn(observe, 'recordGauge')
+				.mockImplementation(() => {})
+			;(observe as any).setupListeners()
+			recordGauge.mockClear()
+			webVitalsCallback?.({
+				name: 'TTFB',
+				value: 1,
+				attribution: {},
+			} as any)
+			return recordGauge.mock.calls[0]?.[0]
+		}
+
+		try {
+			const sanitizedMetric = recordWebVital(
+				createObserve((url) =>
+					url.includes('?mode=private')
+						? url.replace(
+								'/private?mode=private',
+								'/from-full-href',
+							)
+						: url.replace('/private', '/from-path'),
+				),
+			)
+			const defaultMetric = recordWebVital(createObserve())
+
+			expect(sanitizedMetric?.attributes?.group).toBe('/from-full-href')
+			expect(defaultMetric?.attributes?.group).toBe('/private')
+		} finally {
+			window.history.replaceState(null, '', originalPath)
+		}
 	})
 })
