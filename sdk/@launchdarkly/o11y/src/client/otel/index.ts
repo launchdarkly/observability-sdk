@@ -817,75 +817,88 @@ const rewriteUrlSpanAttributes = (
 ) => {
 	if (!hostSanitizer) return
 
-	const attributes = span.attributes as Record<string, unknown>
-	const sanitizedValues = new Map<string, string>()
-	const sanitize = (value: string) => {
-		const cached = sanitizedValues.get(value)
-		if (cached !== undefined) return cached
-		const sanitized = recordedUrl(value, hostSanitizer)
-		sanitizedValues.set(value, sanitized)
-		return sanitized
-	}
-	const updates: Record<string, unknown> = {}
-
-	for (const [key, value] of Object.entries(attributes)) {
-		if (isUrlSpanAttribute(key) && typeof value === 'string') {
-			updates[key] = sanitize(value)
+	try {
+		const attributes = span.attributes as Record<string, unknown>
+		const sanitizedValues = new Map<string, string>()
+		const sanitize = (value: string) => {
+			const cached = sanitizedValues.get(value)
+			if (cached !== undefined) return cached
+			const sanitized = recordedUrl(value, hostSanitizer)
+			sanitizedValues.set(value, sanitized)
+			return sanitized
 		}
-	}
+		const updates: Record<string, unknown> = {}
 
-	for (const event of span.events) {
-		const stackTrace = event.attributes?.['exception.stacktrace']
-		if (typeof stackTrace === 'string') {
-			Object.assign(event.attributes, {
-				'exception.stacktrace': rewriteStackTraceUrls(
-					stackTrace,
-					sanitize,
-				),
-			})
+		for (const [key, value] of Object.entries(attributes)) {
+			if (isUrlSpanAttribute(key) && typeof value === 'string') {
+				updates[key] = sanitize(value)
+			}
 		}
-	}
 
-	const sourceKey = [
-		'url.full',
-		'http.url',
-		'http.target',
-		'event.url',
-		'page_view.url',
-	].find((key) => typeof attributes[key] === 'string')
-	const rawSource = sourceKey
-		? String(attributes[sourceKey])
-		: `${String(attributes['url.path'] ?? '')}${String(attributes['url.query'] ?? '')}`
-	const sanitizedSource = rawSource ? sanitize(rawSource) : undefined
-	const parsed = sanitizedSource ? safeParseUrl(sanitizedSource) : undefined
+		for (const event of span.events) {
+			const eventAttributes = event.attributes
+			const stackTrace = eventAttributes?.['exception.stacktrace']
+			if (eventAttributes && typeof stackTrace === 'string') {
+				Object.assign(eventAttributes, {
+					'exception.stacktrace': rewriteStackTraceUrls(
+						stackTrace,
+						sanitize,
+					),
+				})
+			}
+		}
 
-	if (attributes['url.path'] !== undefined) {
-		updates['url.path'] = parsed
-			? parsed.pathname
-			: sanitize(String(attributes['url.path']))
-	}
-	if (attributes['url.query'] !== undefined) {
-		updates['url.query'] = parsed
-			? parsed.search
-			: sanitize(String(attributes['url.query']))
-	}
+		const sourceKey = [
+			'url.full',
+			'http.url',
+			'http.target',
+			'event.url',
+			'page_view.url',
+		].find((key) => typeof attributes[key] === 'string')
+		const rawSource = sourceKey
+			? String(attributes[sourceKey])
+			: `${String(attributes['url.path'] ?? '')}${String(attributes['url.query'] ?? '')}`
+		const sanitizedSource = rawSource ? sanitize(rawSource) : undefined
+		let parsed: URL | undefined
+		if (sanitizedSource) {
+			try {
+				parsed = safeParseUrl(sanitizedSource)
+			} catch {
+				parsed = undefined
+			}
+		}
 
-	const queryParamKeys = Object.keys(attributes).filter(
-		(key) =>
-			key.startsWith('url.query_params.') || key === 'url.query_params',
-	)
-	for (const key of queryParamKeys) {
-		delete attributes[key]
-	}
-	const queryAttributes = parsed
-		? convertSearchParamsToOtelAttributes(
-				parsed.searchParams,
-				'url.query_params',
-			)
-		: {}
+		if (attributes['url.path'] !== undefined) {
+			updates['url.path'] = parsed
+				? parsed.pathname
+				: sanitize(String(attributes['url.path']))
+		}
+		if (attributes['url.query'] !== undefined) {
+			updates['url.query'] = parsed
+				? parsed.search
+				: sanitize(String(attributes['url.query']))
+		}
 
-	// Span attributes cannot be changed with setAttribute after end.
-	Object.assign(attributes, updates, queryAttributes)
+		const queryParamKeys = Object.keys(attributes).filter(
+			(key) =>
+				key.startsWith('url.query_params.') ||
+				key === 'url.query_params',
+		)
+		for (const key of queryParamKeys) {
+			delete attributes[key]
+		}
+		const queryAttributes = parsed
+			? convertSearchParamsToOtelAttributes(
+					parsed.searchParams,
+					'url.query_params',
+				)
+			: {}
+
+		// Span attributes cannot be changed with setAttribute after end.
+		Object.assign(attributes, updates, queryAttributes)
+	} catch {
+		return
+	}
 }
 
 export class CustomBatchSpanProcessor extends BatchSpanProcessor {

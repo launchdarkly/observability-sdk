@@ -434,7 +434,9 @@ describe('ObserveSDK global attributes', () => {
 		await processor.forceFlush()
 
 		const recordedSpan = exporter.getFinishedSpans()[0]
-		expect(recordedSpan.events[0].attributes['exception.stacktrace']).toBe(
+		expect(
+			recordedSpan.events[0]?.attributes?.['exception.stacktrace'],
+		).toBe(
 			[
 				'Error: failed',
 				'    at fetch (https://app.example.com/flags?project=REDACTED:12:34)',
@@ -445,6 +447,33 @@ describe('ObserveSDK global attributes', () => {
 			'https://app.example.com/flags?project=secret',
 		)
 		expect(sanitizeUrl).toHaveBeenCalledWith('/src/feature.ts')
+		await processor.shutdown()
+	})
+
+	it('does not throw when sanitized span URLs cannot be parsed', async () => {
+		const exporter = new InMemorySpanExporter()
+		const processor = new CustomBatchSpanProcessor(
+			exporter,
+			{},
+			undefined,
+			() => 'https://[redacted]/x',
+		)
+		const provider = new WebTracerProvider({
+			spanProcessors: [processor],
+		})
+		const span = provider
+			.getTracer('invalid-url-sanitization')
+			.startSpan('request', {
+				attributes: {
+					'url.full': 'https://app.example.com/private?key=secret',
+					'url.path': '/private',
+					'url.query': '?key=secret',
+				},
+			})
+
+		expect(() => span.end()).not.toThrow()
+		await processor.forceFlush()
+		expect(exporter.getFinishedSpans()).toHaveLength(1)
 		await processor.shutdown()
 	})
 })
