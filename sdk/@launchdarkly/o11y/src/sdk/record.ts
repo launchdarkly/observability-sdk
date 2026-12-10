@@ -879,7 +879,10 @@ SessionSecureID: ${this.sessionData.sessionSecureID}`,
 					}
 					this.addCustomEvent('Click', {
 						clickTarget,
-						clickTextContent: textContent,
+						clickTextContent:
+							this.privacySetting === 'strict'
+								? null
+								: textContent,
 						clickSelector: selector,
 					})
 				}),

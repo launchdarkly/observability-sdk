@@ -399,3 +399,41 @@ describe('LaunchDarkly integration edge cases', () => {
 		expect(client.track).not.toHaveBeenCalled()
 	})
 })
+
+describe('click text privacy', () => {
+	function clickTextContentFor(privacySetting: 'strict' | 'none') {
+		const highlight = new Highlight({
+			organizationID: '1',
+			sessionSecureID: '',
+			privacySetting,
+		})
+		const addCustomEvent = vi.spyOn(highlight, 'addCustomEvent')
+		const button = document.createElement('button')
+		button.textContent = 'clicked text'
+		document.body.append(button)
+
+		let clickCall: unknown[] | undefined
+		try {
+			highlight._setupWindowListeners()
+			button.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+			clickCall = addCustomEvent.mock.calls.find(
+				([eventName]) => eventName === 'Click',
+			)
+		} finally {
+			highlight.stopRecording()
+			button.remove()
+		}
+
+		return (
+			clickCall?.[1] as { clickTextContent: string | null } | undefined
+		)?.clickTextContent
+	}
+
+	it('omits click text in strict privacy', () => {
+		expect(clickTextContentFor('strict')).toBeNull()
+	})
+
+	it('records click text with none privacy', () => {
+		expect(clickTextContentFor('none')).toBe('clicked text')
+	})
+})

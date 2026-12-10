@@ -32,6 +32,34 @@ vi.mock('../client/workers/highlight-client-worker?worker&inline', () => ({
 describe('RecordSDK -> rrweb.record config wiring', () => {
 	const originalWindow = global.window
 
+	function clickTextContentFor(privacySetting: 'strict' | 'none') {
+		const sdk = new RecordSDK({
+			organizationID: '1',
+			sessionSecureID: 'seed',
+			privacySetting,
+		})
+		const addCustomEvent = vi.spyOn(sdk, 'addCustomEvent')
+		const button = document.createElement('button')
+		button.textContent = 'clicked text'
+		document.body.append(button)
+
+		let clickCall: unknown[] | undefined
+		try {
+			sdk._setupWindowListeners()
+			button.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+			clickCall = addCustomEvent.mock.calls.find(
+				([eventName]) => eventName === 'Click',
+			)
+		} finally {
+			sdk.stop()
+			button.remove()
+		}
+
+		return (
+			clickCall?.[1] as { clickTextContent: string | null } | undefined
+		)?.clickTextContent
+	}
+
 	beforeEach(() => {
 		vi.useFakeTimers()
 		recordSpy.mockClear()
@@ -83,5 +111,13 @@ describe('RecordSDK -> rrweb.record config wiring', () => {
 		expect(arg.blockSelector).toBe('.block-me')
 		expect(arg.maskTextClass).toBe('mask-this')
 		expect(arg.maskTextSelector).toBe('.mask-me')
+	})
+
+	it('omits click text in strict privacy', () => {
+		expect(clickTextContentFor('strict')).toBeNull()
+	})
+
+	it('records click text with none privacy', () => {
+		expect(clickTextContentFor('none')).toBe('clicked text')
 	})
 })
