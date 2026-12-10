@@ -510,7 +510,10 @@ export class ObserveSDK implements Observe {
 				...metadata,
 			})
 			if (this._options.reportConsoleErrors && level === 'error') {
-				const err = new Error(msg)
+				const err =
+					redactErrorMessages && message instanceof Error
+						? message
+						: new Error(msg)
 				const errorType = getExceptionType(err)
 				recordException(
 					span,

@@ -279,6 +279,28 @@ describe('ObserveSDK log and error hygiene', () => {
 		).not.toContain(message)
 	})
 
+	it('preserves the Error type when minimizing console errors', () => {
+		const observe = new ObserveSDK({
+			...baseOptions,
+			reportConsoleErrors: true,
+			redactErrorMessages: true,
+		})
+		observe.recordLog(new TypeError('secret'), 'error')
+
+		const exceptionEvents = addEvent.mock.calls.filter(
+			([name]) => name === 'exception',
+		)
+		expect(exceptionEvents).toHaveLength(2)
+		for (const [, attributes] of exceptionEvents) {
+			expect(attributes).toMatchObject({ 'exception.type': 'TypeError' })
+			expect(attributes).not.toHaveProperty('exception.message')
+		}
+		expect(setStatus).toHaveBeenCalledWith(
+			expect.objectContaining({ message: 'TypeError' }),
+		)
+		expect(JSON.stringify(addEvent.mock.calls)).not.toContain('secret')
+	})
+
 	it('leaves exception messages unchanged when minimization is disabled', () => {
 		const observe = new ObserveSDK(baseOptions)
 		const message = 'flag acme-key missing'
