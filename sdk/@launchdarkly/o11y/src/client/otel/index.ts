@@ -946,7 +946,6 @@ export class CustomBatchSpanProcessor extends BatchSpanProcessor {
 		if (span.attributes[RECORD_ATTRIBUTE] === false) {
 			return // don't record spans that are marked as not to be recorded
 		}
-		rewriteUrlSpanAttributes(span, this._sanitizeUrl)
 
 		// Observe-only sessions have no push loop to refresh their
 		// `lastPushTime` (RecordSDK._save does it for replay), so exported
@@ -973,17 +972,22 @@ export class CustomBatchSpanProcessor extends BatchSpanProcessor {
 				})
 				.finally(() => {
 					pendingResponseAttributes.delete(key)
-					this._pendingSpans.delete(completion)
-					// Re-check RECORD_ATTRIBUTE in case the sanitizer
-					// returned null and marked the span as not-to-record.
-					if (span.attributes[RECORD_ATTRIBUTE] !== false) {
-						super.onEnd(span)
+					try {
+						// Re-check RECORD_ATTRIBUTE in case the sanitizer
+						// returned null and marked the span as not-to-record.
+						if (span.attributes[RECORD_ATTRIBUTE] !== false) {
+							rewriteUrlSpanAttributes(span, this._sanitizeUrl)
+							super.onEnd(span)
+						}
+					} finally {
+						this._pendingSpans.delete(completion)
 					}
 				})
 			this._pendingSpans.add(completion)
 			return
 		}
 
+		rewriteUrlSpanAttributes(span, this._sanitizeUrl)
 		super.onEnd(span)
 	}
 
@@ -1180,11 +1184,7 @@ export const enhanceSpanWithHttpRequestAttributes = (
 	}
 	const readableSpan = span as unknown as ReadableSpan
 	const url = getUrlFromSpan(readableSpan)
-	const sanitizedUrl = recordedUrl(
-		url,
-		otelConfig?.sanitizeUrl,
-		sanitizeUrl(url),
-	)
+	const sanitizedUrl = sanitizeUrl(url)
 	const sanitizedUrlObject = safeParseUrl(sanitizedUrl)
 
 	// Bodies and headers arrive in many shapes (FormData, URLSearchParams,
