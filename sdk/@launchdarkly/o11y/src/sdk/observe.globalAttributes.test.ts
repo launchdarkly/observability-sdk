@@ -15,6 +15,8 @@ import { recordException } from '../client/otel/recordException'
 import { LocationChangeInstrumentation } from '../client/otel/location-change'
 import { UserInteractionInstrumentation } from '../client/otel/user-interaction'
 import { LD_PAGE_VIEW_SPAN_NAME } from '../integrations/launchdarkly'
+import * as longtaskListener from '../client/listeners/longtask-listener'
+import * as performanceListener from '../client/listeners/performance-listener/performance-listener'
 import * as webVitalsListener from '../client/listeners/web-vitals-listener/web-vitals-listener'
 
 const newObserveSDK = () =>
@@ -645,5 +647,112 @@ describe('WebVitals URL attributes', () => {
 		} finally {
 			window.history.replaceState(null, '', originalPath)
 		}
+	})
+})
+
+describe('performance URL attributes', () => {
+	afterEach(() => {
+		vi.restoreAllMocks()
+	})
+
+	it('sanitizes the group on performance gauges', () => {
+		const originalPath = `${window.location.pathname}${window.location.search}${window.location.hash}`
+		window.history.replaceState(null, '', '/private?mode=private')
+		let performanceCallback:
+			| Parameters<typeof performanceListener.PerformanceListener>[0]
+			| undefined
+		vi.spyOn(performanceListener, 'PerformanceListener').mockImplementation(
+			(callback) => {
+				performanceCallback = callback
+				return () => {}
+			},
+		)
+		vi.spyOn(webVitalsListener, 'WebVitalsListener').mockImplementation(
+			() => () => {},
+		)
+
+		const observe = new ObserveSDK({
+			backendUrl: 'https://pub.example.com',
+			otel: { otlpEndpoint: 'https://otel.example.com' },
+			projectId: '1',
+			sessionSecureId: 'test-session',
+			environment: 'test',
+			disableConsoleRecording: true,
+			enableLongtaskRecording: false,
+			enableReportingObserver: false,
+			sanitizeUrl: (url) => url.replace('?mode=private', ''),
+		})
+		const recordGauge = vi
+			.spyOn(observe, 'recordGauge')
+			.mockImplementation(() => {})
+
+		try {
+			;(observe as any).setupListeners()
+			recordGauge.mockClear()
+			performanceCallback?.({
+				usedJSHeapSize: 1,
+				relativeTimestamp: 1,
+			})
+
+			expect(recordGauge).toHaveBeenCalledWith(
+				expect.objectContaining({
+					name: 'usedJSHeapSize',
+					attributes: expect.objectContaining({
+						group: `${window.location.origin}/private`,
+					}),
+				}),
+			)
+		} finally {
+			window.history.replaceState(null, '', originalPath)
+		}
+	})
+
+	it('sanitizes long-task container source URLs', () => {
+		let longtaskCallback:
+			| Parameters<typeof longtaskListener.LongtaskListener>[0]
+			| undefined
+		vi.spyOn(longtaskListener, 'LongtaskListener').mockImplementation(
+			(callback) => {
+				longtaskCallback = callback
+				return () => {}
+			},
+		)
+		vi.spyOn(webVitalsListener, 'WebVitalsListener').mockImplementation(
+			() => () => {},
+		)
+
+		const observe = new ObserveSDK({
+			backendUrl: 'https://pub.example.com',
+			otel: { otlpEndpoint: 'https://otel.example.com' },
+			projectId: '1',
+			sessionSecureId: 'test-session',
+			environment: 'test',
+			disableConsoleRecording: true,
+			enablePerformanceRecording: false,
+			enableLongtaskRecording: true,
+			enableReportingObserver: false,
+			sanitizeUrl: (url) => url.replace('?mode=private', ''),
+		})
+		const recordHistogram = vi
+			.spyOn(observe, 'recordHistogram')
+			.mockImplementation(() => {})
+
+		;(observe as any).setupListeners()
+		recordHistogram.mockClear()
+		longtaskCallback?.({
+			name: 'self',
+			duration: 100,
+			startTime: 0,
+			containerSrc: 'https://app.example.com/frame?mode=private',
+		})
+
+		expect(recordHistogram).toHaveBeenCalledWith(
+			expect.objectContaining({
+				name: 'long_task.duration',
+				attributes: expect.objectContaining({
+					container_src: 'https://app.example.com/frame',
+				}),
+			}),
+		)
 	})
 })

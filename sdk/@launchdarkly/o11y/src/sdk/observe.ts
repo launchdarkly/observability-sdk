@@ -1106,7 +1106,10 @@ export class ObserveSDK implements Observe {
 					attributes['container_type'] = entry.containerType
 				}
 				if (entry.containerSrc) {
-					attributes['container_src'] = entry.containerSrc
+					attributes['container_src'] = recordedUrl(
+						entry.containerSrc,
+						this._options.sanitizeUrl,
+					)
 				}
 				if (entry.containerId) {
 					attributes['container_id'] = entry.containerId
