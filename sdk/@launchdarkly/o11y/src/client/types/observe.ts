@@ -3,9 +3,10 @@ import type {
 	NetworkRecordingOptions,
 	OtelOptions,
 } from './client'
-import type { CommonOptions } from './types'
+import type { CommonOptions, SanitizeUrlFn } from './types'
 
 export type ObserveOptions = CommonOptions & {
+	sanitizeUrl?: SanitizeUrlFn
 	/**
 	 * Specifies where the backend of the app lives. If specified, the SDK will attach the
 	 * traceparent header to outgoing requests whose destination URLs match a substring

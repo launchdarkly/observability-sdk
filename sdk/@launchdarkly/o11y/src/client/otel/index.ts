@@ -82,6 +82,8 @@ import {
 } from '../utils/sessionStorage/highlightSession'
 import { isSdkDebugLogging, sdkLog } from '../utils/sdkLogger'
 import { ProductAnalyticsEvents } from '../types/observe'
+import type { SanitizeUrlFn } from '../types/types'
+import { recordedUrl } from '../utils/recorded-url'
 
 export type Callback = (span?: Span) => any
 
@@ -103,6 +105,7 @@ export type BrowserTracingConfig = {
 	getGlobalAttributes?: () => Attributes
 	onHttpRequestSpan?: OtelOptions['onHttpRequestSpan']
 	httpSpanNameIncludesPath?: boolean
+	sanitizeUrl?: SanitizeUrlFn
 }
 
 let providers: {
@@ -152,7 +155,7 @@ export const applyDefaultHttpSpanName = (
 		}
 		const name = getHttpSpanName(
 			method ? String(method) : undefined,
-			String(url),
+			recordedUrl(String(url), otelConfig?.sanitizeUrl),
 		)
 		if (name) {
 			span.updateName(name)
@@ -278,6 +281,7 @@ export const setupBrowserTracing = (
 			config.getLDContextKeyAttributes?.(),
 			config.getGlobalAttributes?.(),
 		],
+		config.sanitizeUrl,
 	)
 
 	const resource = new Resource({
@@ -346,12 +350,17 @@ export const setupBrowserTracing = (
 		instrumentations.push(
 			new UserInteractionInstrumentation({
 				productAnalyticsEvents: config.productAnalyticsEvents,
+				sanitizeUrl: config.sanitizeUrl,
 			}),
 		)
 	}
 
 	if (config.productAnalyticsEvents?.pageViews !== false) {
-		instrumentations.push(new LocationChangeInstrumentation())
+		instrumentations.push(
+			new LocationChangeInstrumentation({
+				sanitizeUrl: config.sanitizeUrl,
+			}),
+		)
 	}
 
 	if (config.networkRecordingOptions?.enabled) {
@@ -776,6 +785,87 @@ export const setSessionSpanAttributes = (span: api.Span): void => {
 	}
 }
 
+const URL_SPAN_ATTRIBUTES = new Set([
+	'url.full',
+	'http.url',
+	'http.target',
+	'url.path',
+	'url.query',
+	'event.url',
+	'page_view.url',
+	'page_view.previous_url',
+])
+
+const isUrlSpanAttribute = (key: string): boolean =>
+	URL_SPAN_ATTRIBUTES.has(key) ||
+	(/^(location|document(?:-load)?|page_view)\./i.test(key) &&
+		/(url|href|location|path|query|hash|referrer)/i.test(key))
+
+const rewriteUrlSpanAttributes = (
+	span: ReadableSpan,
+	hostSanitizer?: SanitizeUrlFn,
+) => {
+	if (!hostSanitizer) return
+
+	const attributes = span.attributes as Record<string, unknown>
+	const sanitizedValues = new Map<string, string>()
+	const sanitize = (value: string) => {
+		const cached = sanitizedValues.get(value)
+		if (cached !== undefined) return cached
+		const sanitized = recordedUrl(value, hostSanitizer)
+		sanitizedValues.set(value, sanitized)
+		return sanitized
+	}
+	const updates: Record<string, unknown> = {}
+
+	for (const [key, value] of Object.entries(attributes)) {
+		if (isUrlSpanAttribute(key) && typeof value === 'string') {
+			updates[key] = sanitize(value)
+		}
+	}
+
+	const sourceKey = [
+		'url.full',
+		'http.url',
+		'http.target',
+		'event.url',
+		'page_view.url',
+	].find((key) => typeof attributes[key] === 'string')
+	const rawSource = sourceKey
+		? String(attributes[sourceKey])
+		: `${String(attributes['url.path'] ?? '')}${String(attributes['url.query'] ?? '')}`
+	const sanitizedSource = rawSource ? sanitize(rawSource) : undefined
+	const parsed = sanitizedSource ? safeParseUrl(sanitizedSource) : undefined
+
+	if (attributes['url.path'] !== undefined) {
+		updates['url.path'] = parsed
+			? parsed.pathname
+			: sanitize(String(attributes['url.path']))
+	}
+	if (attributes['url.query'] !== undefined) {
+		updates['url.query'] = parsed
+			? parsed.search
+			: sanitize(String(attributes['url.query']))
+	}
+
+	const queryParamKeys = Object.keys(attributes).filter(
+		(key) =>
+			key.startsWith('url.query_params.') || key === 'url.query_params',
+	)
+	for (const key of queryParamKeys) {
+		delete attributes[key]
+	}
+	const queryAttributes = parsed
+		? convertSearchParamsToOtelAttributes(
+				parsed.searchParams,
+				'url.query_params',
+			)
+		: {}
+
+	// Span attributes cannot be changed with setAttribute after end.
+	Object.assign(attributes, updates, queryAttributes)
+}
+
 export class CustomBatchSpanProcessor extends BatchSpanProcessor {
 	private _pendingSpans = new Set<Promise<void>>()
 	// When set, forceFlush/shutdown return immediately without waiting for
@@ -796,6 +886,7 @@ export class CustomBatchSpanProcessor extends BatchSpanProcessor {
 			| Attributes
 			| undefined
 		)[],
+		private readonly _sanitizeUrl?: SanitizeUrlFn,
 	) {
 		super(exporter, config)
 	}
@@ -820,6 +911,7 @@ export class CustomBatchSpanProcessor extends BatchSpanProcessor {
 		if (span.attributes[RECORD_ATTRIBUTE] === false) {
 			return // don't record spans that are marked as not to be recorded
 		}
+		rewriteUrlSpanAttributes(span, this._sanitizeUrl)
 
 		// Observe-only sessions have no push loop to refresh their
 		// `lastPushTime` (RecordSDK._save does it for replay), so exported
@@ -1053,7 +1145,11 @@ export const enhanceSpanWithHttpRequestAttributes = (
 	}
 	const readableSpan = span as unknown as ReadableSpan
 	const url = getUrlFromSpan(readableSpan)
-	const sanitizedUrl = sanitizeUrl(url)
+	const sanitizedUrl = recordedUrl(
+		url,
+		otelConfig?.sanitizeUrl,
+		sanitizeUrl(url),
+	)
 	const sanitizedUrlObject = safeParseUrl(sanitizedUrl)
 
 	// Bodies and headers arrive in many shapes (FormData, URLSearchParams,

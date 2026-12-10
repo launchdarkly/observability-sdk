@@ -361,6 +361,46 @@ describe('ObserveSDK global attributes', () => {
 			expect(add.mock.calls[0][1]).not.toHaveProperty('utm_campaign')
 		})
 	})
+
+	it('rewrites URL attributes on ended spans when a sanitizer is configured', async () => {
+		const exporter = new InMemorySpanExporter()
+		const sanitizeUrl = (url: string) => {
+			const parsed = new URL(url)
+			return `${parsed.origin}${parsed.pathname}`
+		}
+		const processor = new CustomBatchSpanProcessor(
+			exporter,
+			{},
+			undefined,
+			sanitizeUrl,
+		)
+		const provider = new WebTracerProvider({
+			spanProcessors: [processor],
+		})
+		const span = provider
+			.getTracer('url-sanitization')
+			.startSpan('request', {
+				attributes: {
+					'url.full':
+						'https://app.example.com/flags?projectKey=acme-prod',
+					'url.query': '?projectKey=acme-prod',
+					'url.query_params.projectKey': 'acme-prod',
+				},
+			})
+		span.end()
+
+		await processor.forceFlush()
+
+		const recordedSpan = exporter.getFinishedSpans()[0]
+		expect(recordedSpan.attributes['url.full']).toBe(
+			'https://app.example.com/flags',
+		)
+		expect(recordedSpan.attributes['url.query']).toBe('')
+		expect(
+			recordedSpan.attributes['url.query_params.projectKey'],
+		).toBeUndefined()
+		await processor.shutdown()
+	})
 })
 
 describe('ObserveSDK.start', () => {

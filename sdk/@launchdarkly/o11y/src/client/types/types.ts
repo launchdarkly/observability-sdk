@@ -13,6 +13,8 @@ import type { LDClient } from '../../integrations/launchdarkly'
 import type { LDPluginEnvironmentMetadata } from '../../plugins/plugin'
 import type { LDContext } from '@launchdarkly/js-client-sdk'
 
+export type SanitizeUrlFn = (url: string) => string
+
 export interface Metadata {
 	[key: string]: any
 }
@@ -251,6 +253,7 @@ export type HighlightOptions = CommonOptions & {
 	 * @see {@link https://docs.highlight.run/docs/privacy} for more information.
 	 */
 	privacySetting?: PrivacySettingOption
+	sanitizeUrl?: SanitizeUrlFn
 
 	/**
 	 * Specifies whether to record canvas elements or not.

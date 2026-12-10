@@ -3,6 +3,8 @@ import { getPersistentSessionSecureID } from '../../../utils/sessionStorage/high
 import { RequestResponsePair } from './models'
 import { sanitizeResource } from './network-sanitizer'
 import { isLDContextUrl } from '../../../../integrations/launchdarkly/urlFilters'
+import { recordedUrl } from '../../../utils/recorded-url'
+import type { SanitizeUrlFn } from '../../../types/types'
 
 export const HIGHLIGHT_REQUEST_HEADER = 'X-Highlight-Request'
 
@@ -41,6 +43,7 @@ type SanitizeOptions = {
 	requestResponseSanitizer?: (
 		pair: RequestResponsePair,
 	) => RequestResponsePair | null
+	sanitizeUrl?: SanitizeUrlFn
 }
 
 const sanitizeRequestResponsePair = (
@@ -49,6 +52,7 @@ const sanitizeRequestResponsePair = (
 		headersToRedact,
 		headersToRecord,
 		requestResponseSanitizer,
+		sanitizeUrl,
 	}: SanitizeOptions,
 ): RequestResponsePair | null => {
 	// body keys are already be redacted at this point (see getBodyThatShouldBeRecorded)
@@ -100,9 +104,17 @@ const sanitizeRequestResponsePair = (
 
 	// step 2: redact any specified headers
 	const { request, response, ...rest } = sanitizedPair
+	const sanitizedRequest = sanitizeResource(
+		request,
+		headersToRedact,
+		headersToRecord,
+	)
 
 	return {
-		request: sanitizeResource(request, headersToRedact, headersToRecord),
+		request: {
+			...sanitizedRequest,
+			url: recordedUrl(sanitizedRequest.url, sanitizeUrl),
+		},
 		response: sanitizeResource(response, headersToRedact, headersToRecord),
 		...rest,
 	}

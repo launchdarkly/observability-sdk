@@ -19,6 +19,7 @@ import type {
 	Metadata,
 	Metric,
 	OnHighlightReadyOptions,
+	SanitizeUrlFn,
 	SessionDetails,
 } from './client/types/types'
 import {
@@ -37,6 +38,7 @@ import {
 	loadCookieSessionData,
 } from './client/utils/sessionStorage/highlightSession.js'
 import { setCookieWriteEnabled } from './client/utils/storage'
+import { recordedUrl } from './client/utils/recorded-url'
 import { Attributes, Context, Span, SpanOptions } from '@opentelemetry/api'
 import version from './version.js'
 import { listenToChromeExtensionMessage } from './browserExtension/extensionListener.js'
@@ -375,7 +377,10 @@ const H: HighlightPublicInterface = {
 				highlight_obj.recordGauge({
 					...metric,
 					tags: metric.tags ?? [],
-					group: window.location.href,
+					group: recordedUrl(
+						window.location.href,
+						highlight_obj.options.sanitizeUrl,
+					),
 					category: MetricCategory.Frontend,
 				})
 			})
@@ -643,6 +648,7 @@ export {
 }
 export type {
 	HighlightOptions,
+	SanitizeUrlFn,
 	ViewportResizeListenerArgs,
 	Metadata,
 	RequestResponsePair,

@@ -1,4 +1,6 @@
 import { getSimpleSelector } from '../../utils/dom'
+import type { SanitizeUrlFn } from '../../types/types'
+import { recordedUrl } from '../../utils/recorded-url'
 
 // samples taken to calculate expected RAF
 const RAF_SAMPLES = 30
@@ -29,6 +31,7 @@ const getExpectedRAFDuration = async () => {
 export const JankListener = (
 	callback: (payload: JankPayload) => void,
 	recordingStartTime: number,
+	sanitizeUrl?: SanitizeUrlFn,
 ) => {
 	let jankState: { event?: UIEvent; location?: string; timerStart?: number } =
 		{}
@@ -70,7 +73,7 @@ export const JankListener = (
 			querySelector: generateQuerySelector(),
 			newLocation:
 				window.location.href != jankState.location
-					? window.location.href
+					? recordedUrl(window.location.href, sanitizeUrl)
 					: undefined,
 		})
 	}

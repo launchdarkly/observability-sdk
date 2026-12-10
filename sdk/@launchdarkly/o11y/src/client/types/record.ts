@@ -2,6 +2,7 @@ import type { IntegrationOptions, SessionShortcutOptions } from './client'
 import type {
 	CommonOptions,
 	PrivacySettingOption,
+	SanitizeUrlFn,
 	SamplingStrategy,
 } from './types'
 
@@ -55,6 +56,7 @@ export type RecordOptions = CommonOptions & {
 	 * @see {@link https://launchdarkly.com/docs/sdk/features/session-replay-config#privacy} for more information.
 	 */
 	privacySetting?: PrivacySettingOption
+	sanitizeUrl?: SanitizeUrlFn
 
 	/**
 	 * Enable masking all <input/> elements. Only applies if privacySetting is `none`.
