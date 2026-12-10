@@ -493,7 +493,7 @@ export class ObserveSDK implements Observe {
 			const redactErrorMessages =
 				this._options.redactErrorMessages === true
 			const logMessage =
-				redactErrorMessages && level === 'error'
+				redactErrorMessages && String(level).toLowerCase() === 'error'
 					? getExceptionType(
 							message instanceof Error ? message : new Error(msg),
 						)

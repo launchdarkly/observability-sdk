@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ObserveSDK } from './observe'
 import * as otel from '../client/otel'
+import type { ConsoleMethods } from '../client/types/client'
 import type { ErrorMessage } from '../client/types/shared-types'
 import {
 	isSdkDebugLogging,
@@ -78,6 +79,21 @@ describe('ObserveSDK log and error hygiene', () => {
 		const [, attributes] = addEvent.mock.calls[0]
 		expect(attributes[otel.ATTR_LOG_MESSAGE]).toBe('checkout complete')
 		expect(attributes.orderId).toBe('o-1')
+	})
+
+	it('redacts console error levels case-insensitively', () => {
+		const observe = new ObserveSDK({
+			...baseOptions,
+			redactErrorMessages: true,
+		})
+		;(
+			observe as unknown as {
+				_recordLog: (message: string, level: ConsoleMethods) => void
+			}
+		)._recordLog('secret key', 'Error' as ConsoleMethods)
+
+		const logEvent = addEvent.mock.calls.find(([name]) => name === 'log')
+		expect(logEvent?.[1][otel.ATTR_LOG_MESSAGE]).toBe('Error')
 	})
 
 	it('records only the exception type and parsed frames when enabled', () => {
