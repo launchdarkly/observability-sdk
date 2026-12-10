@@ -407,9 +407,7 @@ describe('ObserveSDK global attributes', () => {
 	it('sanitizes URLs in exception stack traces when ending spans', async () => {
 		const exporter = new InMemorySpanExporter()
 		const sanitizeUrl = vi.fn((url: string) =>
-			url
-				.replace('project=secret', 'project=REDACTED')
-				.replace('/src/feature.ts', '/src/REDACTED.ts'),
+			url.split('?')[0].replace('/src/feature.ts', '/src/REDACTED.ts'),
 		)
 		const processor = new CustomBatchSpanProcessor(
 			exporter,
@@ -426,11 +424,16 @@ describe('ObserveSDK global attributes', () => {
 			'    at fetch (https://app.example.com/flags?project=secret:12:34)',
 			'    at /src/feature.ts:56:78',
 		].join('\n')
+		const logStackTrace = [
+			'Error: log',
+			'    at fetch (https://app.example.com/static/app.js?token=secret:10:5)',
+		].join('\n')
 		const span = provider
 			.getTracer('exception-sanitization')
 			.startSpan('error')
 
 		recordException(span, error, {})
+		span.addEvent('log', { 'code.stacktrace': logStackTrace })
 		span.end()
 		await processor.forceFlush()
 
@@ -440,14 +443,23 @@ describe('ObserveSDK global attributes', () => {
 		).toBe(
 			[
 				'Error: failed',
-				'    at fetch (https://app.example.com/flags?project=REDACTED:12:34)',
+				'    at fetch (https://app.example.com/flags:12:34)',
 				'    at /src/REDACTED.ts:56:78',
+			].join('\n'),
+		)
+		expect(recordedSpan.events[1]?.attributes?.['code.stacktrace']).toBe(
+			[
+				'Error: log',
+				'    at fetch (https://app.example.com/static/app.js:10:5)',
 			].join('\n'),
 		)
 		expect(sanitizeUrl).toHaveBeenCalledWith(
 			'https://app.example.com/flags?project=secret',
 		)
 		expect(sanitizeUrl).toHaveBeenCalledWith('/src/feature.ts')
+		expect(sanitizeUrl).toHaveBeenCalledWith(
+			'https://app.example.com/static/app.js?token=REDACTED',
+		)
 		await processor.shutdown()
 	})
 

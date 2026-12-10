@@ -837,14 +837,13 @@ const rewriteUrlSpanAttributes = (
 
 		for (const event of span.events) {
 			const eventAttributes = event.attributes
-			const stackTrace = eventAttributes?.['exception.stacktrace']
-			if (eventAttributes && typeof stackTrace === 'string') {
-				Object.assign(eventAttributes, {
-					'exception.stacktrace': rewriteStackTraceUrls(
-						stackTrace,
-						sanitize,
-					),
-				})
+			for (const key of ['exception.stacktrace', 'code.stacktrace']) {
+				const stackTrace = eventAttributes?.[key]
+				if (eventAttributes && typeof stackTrace === 'string') {
+					Object.assign(eventAttributes, {
+						[key]: rewriteStackTraceUrls(stackTrace, sanitize),
+					})
+				}
 			}
 		}
 
