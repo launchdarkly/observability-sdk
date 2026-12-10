@@ -201,6 +201,21 @@ describe('ObserveSDK log and error hygiene', () => {
 		expect(JSON.stringify(addEvent.mock.calls)).not.toContain(message)
 	})
 
+	it('handles error records without a message when minimizing', () => {
+		const observe = new ObserveSDK({
+			...baseOptions,
+			redactErrorMessages: true,
+		})
+
+		expect(() => observe.recordError({ code: 'E1' })).not.toThrow()
+
+		const exceptionEvent = addEvent.mock.calls.find(
+			([name]) => name === 'exception',
+		)?.[1] as Record<string, unknown>
+		expect(exceptionEvent['exception.type']).toBe('E1')
+		expect(exceptionEvent).not.toHaveProperty('exception.message')
+	})
+
 	it('omits the stacktrace when no parsed frames are available', () => {
 		const observe = new ObserveSDK({
 			...baseOptions,

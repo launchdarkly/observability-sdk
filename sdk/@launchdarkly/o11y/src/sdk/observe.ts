@@ -567,7 +567,7 @@ export class ObserveSDK implements Observe {
 		const redactErrorMessages = this._options.redactErrorMessages === true
 		const exception = errorMsg.error ?? new Error(errorMsg.event)
 		const event = redactErrorMessages
-			? `${errorMsg.event.startsWith('ErrorBoundary: ') ? 'ErrorBoundary: ' : ''}${getExceptionType(exception)}`
+			? `${errorMsg.event?.startsWith('ErrorBoundary: ') ? 'ErrorBoundary: ' : ''}${getExceptionType(exception)}`
 			: errorMsg.event
 		if (redactErrorMessages) {
 			const { ['exception.cause']: _exceptionCause, ...safePayload } =
