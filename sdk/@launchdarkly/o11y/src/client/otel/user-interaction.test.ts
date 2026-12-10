@@ -13,6 +13,7 @@ import { UserInteractionInstrumentation } from './user-interaction'
 describe('UserInteractionInstrumentation addEventListener patch', () => {
 	let instrumentation: UserInteractionInstrumentation
 	let exporter: InMemorySpanExporter
+	let provider: WebTracerProvider
 	let cleanups: (() => void)[]
 
 	// Adds a listener and removes it after the test so listeners don't leak
@@ -30,12 +31,35 @@ describe('UserInteractionInstrumentation addEventListener patch', () => {
 	const mouseup = (target: EventTarget) =>
 		target.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
 
+	const configureInstrumentation = (
+		isRecordableText?: (text: string) => boolean,
+	) => {
+		instrumentation.disable()
+		instrumentation = new UserInteractionInstrumentation({
+			enabled: false,
+			isRecordableText,
+		})
+		instrumentation.setTracerProvider(provider)
+		instrumentation.enable()
+	}
+
+	const clickSpan = (text: string) => {
+		const button = document.createElement('button')
+		button.textContent = text
+		document.body.appendChild(button)
+		const event = new MouseEvent('click', { bubbles: true })
+		button.dispatchEvent(event)
+		const span = (instrumentation as any)._createSpan(event)
+		span.end()
+		return exporter.getFinishedSpans()[0]
+	}
+
 	beforeEach(() => {
 		vi.useFakeTimers({ toFake: ['Date'] })
 		vi.setSystemTime(1_000_000)
 		cleanups = []
 		exporter = new InMemorySpanExporter()
-		const provider = new WebTracerProvider({
+		provider = new WebTracerProvider({
 			spanProcessors: [new SimpleSpanProcessor(exporter)],
 		})
 		instrumentation = new UserInteractionInstrumentation({
@@ -179,5 +203,31 @@ describe('UserInteractionInstrumentation addEventListener patch', () => {
 		expect(fired).toBe(4)
 		expect(exporter.getFinishedSpans()).toHaveLength(2)
 		expect(exporter.getFinishedSpans()[0].name).toBe('click')
+	})
+
+	it('keeps event text when the callback approves its trimmed value', () => {
+		const isRecordableText = vi.fn((text: string) => text === 'Save')
+		configureInstrumentation(isRecordableText)
+
+		const span = clickSpan('  Save  ')
+
+		expect(isRecordableText).toHaveBeenCalledWith('Save')
+		expect(span.attributes['event.text']).toBe('  Save  ')
+	})
+
+	it('omits event text when the callback rejects its trimmed value', () => {
+		const isRecordableText = vi.fn(() => false)
+		configureInstrumentation(isRecordableText)
+
+		const span = clickSpan('Private content')
+
+		expect(isRecordableText).toHaveBeenCalledWith('Private content')
+		expect(span.attributes).not.toHaveProperty('event.text')
+	})
+
+	it('records event text unchanged by default', () => {
+		const span = clickSpan('  Default text  ')
+
+		expect(span.attributes['event.text']).toBe('  Default text  ')
 	})
 })

@@ -425,6 +425,7 @@ export class ObserveSDK implements Observe {
 					httpSpanNameIncludesPath:
 						this._options?.otel?.httpSpanNameIncludesPath,
 					productAnalyticsEvents: this._productAnalyticsEvents(),
+					isRecordableText: this._options.isRecordableText,
 					getLDContextKeyAttributes: () =>
 						this.getLDContextKeyAttributes(),
 					getGlobalAttributes: () => this.getGlobalAttributes(),

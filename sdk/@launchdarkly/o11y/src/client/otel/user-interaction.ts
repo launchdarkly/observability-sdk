@@ -19,6 +19,7 @@ const EVENT_NAVIGATION_NAME = 'Navigation:'
 
 export type UserInteractionConfig = UserInteractionInstrumentationConfig & {
 	productAnalyticsEvents?: ProductAnalyticsEvents
+	isRecordableText?: (text: string) => boolean
 }
 
 function defaultShouldPreventSpanCreation() {
@@ -47,6 +48,7 @@ export class UserInteractionInstrumentation extends InstrumentationBase {
 	>()
 	private _eventNames: Set<EventName>
 	private _shouldPreventSpanCreation: ShouldPreventSpanCreation
+	private _isRecordableText?: (text: string) => boolean
 
 	constructor(config: UserInteractionConfig = {}) {
 		super(
@@ -64,6 +66,7 @@ export class UserInteractionInstrumentation extends InstrumentationBase {
 			typeof config?.shouldPreventSpanCreation === 'function'
 				? config.shouldPreventSpanCreation
 				: defaultShouldPreventSpanCreation
+		this._isRecordableText = config.isRecordableText
 	}
 
 	init() {}
@@ -122,6 +125,15 @@ export class UserInteractionInstrumentation extends InstrumentationBase {
 			return undefined
 		}
 		const xpath = getElementXPath(element, true)
+		const text = element.textContent ?? ''
+		let shouldRecordText = !this._isRecordableText
+		if (this._isRecordableText) {
+			try {
+				shouldRecordText = this._isRecordableText(text.trim())
+			} catch {
+				shouldRecordText = false
+			}
+		}
 		try {
 			const span = this.tracer.startSpan(
 				eventName,
@@ -134,7 +146,7 @@ export class UserInteractionInstrumentation extends InstrumentationBase {
 						['event.xpath']: xpath,
 						['event.id']: element.id,
 						['event.classname']: element.className,
-						['event.text']: element.textContent ?? '',
+						...(shouldRecordText ? { ['event.text']: text } : {}),
 						['event.url']: window.location.href,
 						['viewport.width']: window.innerWidth,
 						['viewport.height']: window.innerHeight,

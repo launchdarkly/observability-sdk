@@ -368,11 +368,19 @@ describe('ObserveSDK.start', () => {
 		vi.restoreAllMocks()
 	})
 
-	it('gives setupBrowserTracing the global attributes getter', async () => {
+	it('passes global attributes and the text predicate to tracing', async () => {
 		const setupBrowserTracing = vi
 			.spyOn(otel, 'setupBrowserTracing')
 			.mockImplementation(() => undefined as any)
-		const observe = newObserveSDK()
+		const isRecordableText = (text: string) => text === 'Save'
+		const observe = new ObserveSDK({
+			backendUrl: 'https://pub.example.com',
+			otel: { otlpEndpoint: 'https://otel.example.com' },
+			projectId: '1',
+			sessionSecureId: 'test-session',
+			environment: 'test',
+			isRecordableText,
+		})
 		vi.spyOn(observe as any, 'configureSampling').mockResolvedValue(
 			undefined,
 		)
@@ -388,6 +396,7 @@ describe('ObserveSDK.start', () => {
 		expect(config.getGlobalAttributes?.()).toEqual({
 			utm_campaign: 'spring',
 		})
+		expect(config.isRecordableText).toBe(isRecordableText)
 	})
 })
 
