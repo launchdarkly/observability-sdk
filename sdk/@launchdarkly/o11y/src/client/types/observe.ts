@@ -11,6 +11,13 @@ export type ObserveOptions = CommonOptions & {
 	 */
 	isRecordableText?: (text: string) => boolean
 	/**
+	 * Specifies whether element identifiers are included in telemetry.
+	 * When disabled, click spans omit IDs, classes and XPath, long-task metrics
+	 * omit container IDs and names, and jank metrics use the target tag name.
+	 * @default true
+	 */
+	recordElementIdentifiers?: boolean
+	/**
 	 * Specifies where the backend of the app lives. If specified, the SDK will attach the
 	 * traceparent header to outgoing requests whose destination URLs match a substring
 	 * or regexp from this list, so that backend errors can be linked back to the session.

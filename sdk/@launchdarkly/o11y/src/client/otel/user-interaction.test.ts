@@ -33,11 +33,13 @@ describe('UserInteractionInstrumentation addEventListener patch', () => {
 
 	const configureInstrumentation = (
 		isRecordableText?: (text: string) => boolean,
+		recordElementIdentifiers?: boolean,
 	) => {
 		instrumentation.disable()
 		instrumentation = new UserInteractionInstrumentation({
 			enabled: false,
 			isRecordableText,
+			recordElementIdentifiers,
 		})
 		instrumentation.setTracerProvider(provider)
 		instrumentation.enable()
@@ -45,6 +47,8 @@ describe('UserInteractionInstrumentation addEventListener patch', () => {
 
 	const clickSpan = (text: string) => {
 		const button = document.createElement('button')
+		button.id = 'private-click-target'
+		button.className = 'private-class'
 		button.textContent = text
 		document.body.appendChild(button)
 		const event = new MouseEvent('click', { bubbles: true })
@@ -229,5 +233,23 @@ describe('UserInteractionInstrumentation addEventListener patch', () => {
 		const span = clickSpan('  Default text  ')
 
 		expect(span.attributes['event.text']).toBe('  Default text  ')
+	})
+
+	it('omits element identifiers when disabled', () => {
+		configureInstrumentation(undefined, false)
+
+		const span = clickSpan('Save')
+
+		expect(span.attributes).not.toHaveProperty('event.id')
+		expect(span.attributes).not.toHaveProperty('event.classname')
+		expect(span.attributes).not.toHaveProperty('event.xpath')
+	})
+
+	it('records element identifiers by default', () => {
+		const span = clickSpan('Save')
+
+		expect(span.attributes['event.id']).toBe('private-click-target')
+		expect(span.attributes['event.classname']).toBe('private-class')
+		expect(span.attributes['event.xpath']).toBeTruthy()
 	})
 })

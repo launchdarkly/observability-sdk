@@ -8,6 +8,9 @@ import * as otel from '../client/otel'
 import { Highlight } from '../client'
 import { Observe } from '../api/observe'
 import { ObserveSDK } from '../sdk/observe'
+import * as jankListenerModule from '../client/listeners/jank-listener/jank-listener'
+import * as performanceListenerModule from '../client/listeners/performance-listener/performance-listener'
+import type { JankPayload } from '../client/listeners/jank-listener/jank-listener'
 
 const sessionData = {
 	sessionSecureID: 'foo',
@@ -400,8 +403,8 @@ describe('LaunchDarkly integration edge cases', () => {
 	})
 })
 
-describe('click text privacy', () => {
-	function clickTextContentFor(privacySetting: 'strict' | 'none') {
+describe('click privacy', () => {
+	function clickPayloadFor(privacySetting: 'strict' | 'none') {
 		const highlight = new Highlight({
 			organizationID: '1',
 			sessionSecureID: '',
@@ -409,6 +412,8 @@ describe('click text privacy', () => {
 		})
 		const addCustomEvent = vi.spyOn(highlight, 'addCustomEvent')
 		const button = document.createElement('button')
+		button.id = 'private-click-target'
+		button.className = 'private-class'
 		button.textContent = 'clicked text'
 		document.body.append(button)
 
@@ -424,16 +429,83 @@ describe('click text privacy', () => {
 			button.remove()
 		}
 
-		return (
-			clickCall?.[1] as { clickTextContent: string | null } | undefined
-		)?.clickTextContent
+		return clickCall?.[1] as
+			| {
+					clickTarget: string
+					clickTextContent: string | null
+					clickSelector: string | null
+			  }
+			| undefined
 	}
 
 	it('omits click text in strict privacy', () => {
-		expect(clickTextContentFor('strict')).toBeNull()
+		expect(clickPayloadFor('strict')?.clickTextContent).toBeNull()
 	})
 
 	it('records click text with none privacy', () => {
-		expect(clickTextContentFor('none')).toBe('clicked text')
+		expect(clickPayloadFor('none')?.clickTextContent).toBe('clicked text')
+	})
+
+	it('uses the lowercase tag name for click identifiers in strict privacy', () => {
+		const payload = clickPayloadFor('strict')
+
+		expect(payload?.clickTarget).toBe('button')
+		expect(payload?.clickSelector).toBe('button')
+	})
+
+	it('preserves click identifiers with none privacy', () => {
+		const payload = clickPayloadFor('none')
+
+		expect(payload?.clickTarget).not.toBe('button')
+		expect(payload?.clickSelector).toBe('#private-click-target')
+	})
+})
+
+describe('strict jank metric grouping', () => {
+	it('uses the lowercase target tag name as the group', () => {
+		let callback: ((payload: JankPayload) => void) | undefined
+		const jankSpy = vi
+			.spyOn(jankListenerModule, 'JankListener')
+			.mockImplementation((onJank) => {
+				callback = onJank
+				return () => {}
+			})
+		const performanceSpy = vi
+			.spyOn(performanceListenerModule, 'PerformanceListener')
+			.mockImplementation(() => () => {})
+		const highlight = new Highlight({
+			organizationID: '1',
+			sessionSecureID: '',
+			privacySetting: 'strict',
+		})
+		const addCustomEvent = vi
+			.spyOn(highlight, 'addCustomEvent')
+			.mockImplementation(() => {})
+		const recordGauge = vi
+			.spyOn(highlight, 'recordGauge')
+			.mockImplementation(() => {})
+
+		try {
+			highlight._setupWindowListeners()
+			callback?.({
+				relativeTimestamp: 0,
+				jankAmount: 1,
+				querySelector: '#private-click-target',
+				tagName: 'button',
+			})
+
+			expect(recordGauge).toHaveBeenCalledWith(
+				expect.objectContaining({
+					name: 'Jank',
+					group: 'button',
+				}),
+			)
+		} finally {
+			highlight.stopRecording()
+			addCustomEvent.mockRestore()
+			recordGauge.mockRestore()
+			performanceSpy.mockRestore()
+			jankSpy.mockRestore()
+		}
 	})
 })

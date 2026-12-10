@@ -20,6 +20,7 @@ const EVENT_NAVIGATION_NAME = 'Navigation:'
 export type UserInteractionConfig = UserInteractionInstrumentationConfig & {
 	productAnalyticsEvents?: ProductAnalyticsEvents
 	isRecordableText?: (text: string) => boolean
+	recordElementIdentifiers?: boolean
 }
 
 function defaultShouldPreventSpanCreation() {
@@ -49,6 +50,7 @@ export class UserInteractionInstrumentation extends InstrumentationBase {
 	private _eventNames: Set<EventName>
 	private _shouldPreventSpanCreation: ShouldPreventSpanCreation
 	private _isRecordableText?: (text: string) => boolean
+	private _recordElementIdentifiers: boolean
 
 	constructor(config: UserInteractionConfig = {}) {
 		super(
@@ -67,6 +69,8 @@ export class UserInteractionInstrumentation extends InstrumentationBase {
 				? config.shouldPreventSpanCreation
 				: defaultShouldPreventSpanCreation
 		this._isRecordableText = config.isRecordableText
+		this._recordElementIdentifiers =
+			config.recordElementIdentifiers !== false
 	}
 
 	init() {}
@@ -143,9 +147,13 @@ export class UserInteractionInstrumentation extends InstrumentationBase {
 							window.location.href,
 						['event.type']: eventName,
 						['event.tag']: element.tagName,
-						['event.xpath']: xpath,
-						['event.id']: element.id,
-						['event.classname']: element.className,
+						...(this._recordElementIdentifiers
+							? {
+									['event.xpath']: xpath,
+									['event.id']: element.id,
+									['event.classname']: element.className,
+								}
+							: {}),
 						...(shouldRecordText ? { ['event.text']: text } : {}),
 						['event.url']: window.location.href,
 						['viewport.width']: window.innerWidth,

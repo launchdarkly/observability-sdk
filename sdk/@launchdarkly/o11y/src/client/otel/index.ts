@@ -104,6 +104,7 @@ export type BrowserTracingConfig = {
 	onHttpRequestSpan?: OtelOptions['onHttpRequestSpan']
 	httpSpanNameIncludesPath?: boolean
 	isRecordableText?: (text: string) => boolean
+	recordElementIdentifiers?: boolean
 }
 
 let providers: {
@@ -348,6 +349,7 @@ export const setupBrowserTracing = (
 			new UserInteractionInstrumentation({
 				productAnalyticsEvents: config.productAnalyticsEvents,
 				isRecordableText: config.isRecordableText,
+				recordElementIdentifiers: config.recordElementIdentifiers,
 			}),
 		)
 	}
