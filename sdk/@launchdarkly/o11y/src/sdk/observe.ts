@@ -80,7 +80,10 @@ import {
 import { LongtaskListener } from '../client/listeners/longtask-listener'
 import { ReportingObserverListener } from '../client/listeners/reporting-observer-listener'
 import randomUuidV4 from '../client/utils/randomUuidV4'
-import { recordException } from '../client/otel/recordException'
+import {
+	getExceptionType,
+	recordException,
+} from '../client/otel/recordException'
 import { ObserveOptions, ProductAnalyticsEvents } from '../client/types/observe'
 import { isMetricSafeNumber } from '../client/utils/utils'
 import * as SemanticAttributes from '@opentelemetry/semantic-conventions'
@@ -487,23 +490,42 @@ export class ObserveSDK implements Observe {
 			const msg = redactLaunchDarklyContext(
 				typeof message === 'string' ? message : stringify(message),
 			)
+			const redactErrorMessages =
+				this._options.redactErrorMessages === true
+			const logMessage =
+				redactErrorMessages && level === 'error'
+					? getExceptionType(
+							message instanceof Error ? message : new Error(msg),
+						)
+					: msg
 			const stackTrace = trace
 				? trace.map((s) => s.toString()).join('\n')
 				: undefined
 			span?.addEvent('log', {
 				...this._globalAttributesSnapshot,
 				[ATTR_LOG_SEVERITY]: level,
-				[ATTR_LOG_MESSAGE]: msg,
+				[ATTR_LOG_MESSAGE]: logMessage,
 				'code.stacktrace': stackTrace,
 				...(this._ldContextKeys ?? {}),
 				...metadata,
 			})
 			if (this._options.reportConsoleErrors && level === 'error') {
 				const err = new Error(msg)
-				span?.recordException(err)
+				const errorType = getExceptionType(err)
+				recordException(
+					span,
+					err,
+					{},
+					redactErrorMessages
+						? {
+								redactErrorMessages: true,
+								stackTrace: trace ?? parseError(err),
+							}
+						: undefined,
+				)
 				span?.setStatus({
 					code: SpanStatusCode.ERROR,
-					message: msg,
+					message: redactErrorMessages ? errorType : msg,
 				})
 				if (trace) {
 					// Pass the pre-parsed trace through directly. The prior
@@ -542,30 +564,61 @@ export class ObserveSDK implements Observe {
 				}
 			}
 		} catch (e) {}
+		const redactErrorMessages = this._options.redactErrorMessages === true
+		const exception = errorMsg.error ?? new Error(errorMsg.event)
+		const event = redactErrorMessages
+			? `${errorMsg.event.startsWith('ErrorBoundary: ') ? 'ErrorBoundary: ' : ''}${getExceptionType(exception)}`
+			: errorMsg.event
+		if (redactErrorMessages) {
+			const { ['exception.cause']: _exceptionCause, ...safePayload } =
+				payload ?? {}
+			payload = safePayload
+		}
 		this.startSpan('highlight.exception', (span) => {
 			// This is handled in the callsites, but this redundancy handles it from a pure
 			// type safety perspective.
-			recordException(span, errorMsg.error ?? new Error(errorMsg.event), {
-				[ATTR_EXCEPTION_ID]: errorMsg.id,
-			})
+			recordException(
+				span,
+				exception,
+				{
+					[ATTR_EXCEPTION_ID]: errorMsg.id,
+				},
+				redactErrorMessages
+					? {
+							redactErrorMessages: true,
+							stackTrace: errorMsg.stackTrace,
+						}
+					: undefined,
+			)
 			// LD context keys are applied to the span by the startSpan
 			// wrapper above; only the error-specific attributes are added here.
 			span?.setAttributes({
-				event: errorMsg.event,
+				...(redactErrorMessages ? (payload ?? {}) : {}),
+				event,
 				type: errorMsg.type,
 				url: errorMsg.url,
 				source: errorMsg.source,
 				lineNumber: errorMsg.lineNumber,
 				columnNumber: errorMsg.columnNumber,
-				...payload,
+				...(!redactErrorMessages ? (payload ?? {}) : {}),
 			})
 		})
 		const { payload: _, ...errorWithoutPayload } = errorMsg
 		for (const integration of this._integrations) {
-			integration.error(getPersistentSessionSecureID(), {
-				...errorWithoutPayload,
-				payload: JSON.stringify(payload),
-			})
+			if (redactErrorMessages) {
+				const { error: _error, ...minimizedError } = errorWithoutPayload
+				integration.error(getPersistentSessionSecureID(), {
+					...minimizedError,
+					event,
+					stackTrace: errorMsg.stackTrace,
+					payload: JSON.stringify(payload),
+				})
+			} else {
+				integration.error(getPersistentSessionSecureID(), {
+					...errorWithoutPayload,
+					payload: JSON.stringify(payload),
+				})
+			}
 		}
 	}
 
@@ -576,8 +629,12 @@ export class ObserveSDK implements Observe {
 		source?: string,
 		type?: ErrorMessageType,
 	) {
+		const redactErrorMessages = this._options.redactErrorMessages === true
+		if (redactErrorMessages && typeof error === 'string') {
+			error = new Error(error)
+		}
 		error = error || new Error('Unknown error')
-		if (error instanceof Error && error.cause) {
+		if (!redactErrorMessages && error instanceof Error && error.cause) {
 			payload = {
 				...payload,
 				'exception.cause': JSON.stringify(error.cause),

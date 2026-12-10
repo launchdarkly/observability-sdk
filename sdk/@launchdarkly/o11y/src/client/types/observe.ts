@@ -29,6 +29,12 @@ export type ObserveOptions = CommonOptions & {
 	 */
 	reportConsoleErrors?: boolean
 	/**
+	 * Specifies whether recorded errors omit message text and include only the
+	 * exception type and parsed stack frames.
+	 * @default false
+	 */
+	redactErrorMessages?: boolean
+	/**
 	 * Specifies which console methods to record.
 	 * The value here will be ignored if `disabledConsoleRecording` is `true`.
 	 * @default All console methods.
