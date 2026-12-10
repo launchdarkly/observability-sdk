@@ -253,6 +253,11 @@ export type HighlightOptions = CommonOptions & {
 	 * @see {@link https://docs.highlight.run/docs/privacy} for more information.
 	 */
 	privacySetting?: PrivacySettingOption
+	/**
+	 * Receives absolute and relative URLs. It may be called more than once
+	 * with its own output, so it must be idempotent. If it throws, only the
+	 * origin is recorded.
+	 */
 	sanitizeUrl?: SanitizeUrlFn
 
 	/**
