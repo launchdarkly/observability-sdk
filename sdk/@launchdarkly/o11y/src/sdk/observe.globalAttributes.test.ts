@@ -11,6 +11,7 @@ import { ObserveSDK } from './observe'
 import { LDObserve } from './LDObserve'
 import * as otel from '../client/otel'
 import { CustomBatchSpanProcessor } from '../client/otel'
+import { recordException } from '../client/otel/recordException'
 import { LocationChangeInstrumentation } from '../client/otel/location-change'
 import { UserInteractionInstrumentation } from '../client/otel/user-interaction'
 import { LD_PAGE_VIEW_SPAN_NAME } from '../integrations/launchdarkly'
@@ -399,6 +400,51 @@ describe('ObserveSDK global attributes', () => {
 		expect(
 			recordedSpan.attributes['url.query_params.projectKey'],
 		).toBeUndefined()
+		await processor.shutdown()
+	})
+
+	it('sanitizes URLs in exception stack traces when ending spans', async () => {
+		const exporter = new InMemorySpanExporter()
+		const sanitizeUrl = vi.fn((url: string) =>
+			url
+				.replace('project=secret', 'project=REDACTED')
+				.replace('/src/feature.ts', '/src/REDACTED.ts'),
+		)
+		const processor = new CustomBatchSpanProcessor(
+			exporter,
+			{},
+			undefined,
+			sanitizeUrl,
+		)
+		const provider = new WebTracerProvider({
+			spanProcessors: [processor],
+		})
+		const error = new Error('failed')
+		error.stack = [
+			'Error: failed',
+			'    at fetch (https://app.example.com/flags?project=secret:12:34)',
+			'    at /src/feature.ts:56:78',
+		].join('\n')
+		const span = provider
+			.getTracer('exception-sanitization')
+			.startSpan('error')
+
+		recordException(span, error, {})
+		span.end()
+		await processor.forceFlush()
+
+		const recordedSpan = exporter.getFinishedSpans()[0]
+		expect(recordedSpan.events[0].attributes['exception.stacktrace']).toBe(
+			[
+				'Error: failed',
+				'    at fetch (https://app.example.com/flags?project=REDACTED:12:34)',
+				'    at /src/REDACTED.ts:56:78',
+			].join('\n'),
+		)
+		expect(sanitizeUrl).toHaveBeenCalledWith(
+			'https://app.example.com/flags?project=secret',
+		)
+		expect(sanitizeUrl).toHaveBeenCalledWith('/src/feature.ts')
 		await processor.shutdown()
 	})
 })

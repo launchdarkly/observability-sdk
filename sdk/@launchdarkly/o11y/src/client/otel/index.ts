@@ -801,6 +801,16 @@ const isUrlSpanAttribute = (key: string): boolean =>
 	(/^(location|document(?:-load)?|page_view)\./i.test(key) &&
 		/(url|href|location|path|query|hash|referrer)/i.test(key))
 
+const rewriteStackTraceUrls = (
+	stackTrace: string,
+	sanitize: (url: string) => string,
+): string =>
+	stackTrace.replace(/https?:\/\/[^\s)]+|\/[^\s()]+:\d+:\d+/g, (token) => {
+		const lineColumn = token.match(/:\d+:\d+$/)?.[0] ?? ''
+		const url = lineColumn ? token.slice(0, -lineColumn.length) : token
+		return `${sanitize(url)}${lineColumn}`
+	})
+
 const rewriteUrlSpanAttributes = (
 	span: ReadableSpan,
 	hostSanitizer?: SanitizeUrlFn,
@@ -821,6 +831,18 @@ const rewriteUrlSpanAttributes = (
 	for (const [key, value] of Object.entries(attributes)) {
 		if (isUrlSpanAttribute(key) && typeof value === 'string') {
 			updates[key] = sanitize(value)
+		}
+	}
+
+	for (const event of span.events) {
+		const stackTrace = event.attributes?.['exception.stacktrace']
+		if (typeof stackTrace === 'string') {
+			Object.assign(event.attributes, {
+				'exception.stacktrace': rewriteStackTraceUrls(
+					stackTrace,
+					sanitize,
+				),
+			})
 		}
 	}
 
