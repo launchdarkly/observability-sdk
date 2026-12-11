@@ -40,7 +40,7 @@ export function applyErrorMessageSanitizer(
 	}
 }
 
-function formatSanitizedCause(
+export function formatSanitizedCause(
 	cause: unknown,
 	sanitize: ErrorMessageSanitizer,
 ): string | undefined {

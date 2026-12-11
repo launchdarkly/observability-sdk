@@ -82,6 +82,7 @@ import { ReportingObserverListener } from '../client/listeners/reporting-observe
 import randomUuidV4 from '../client/utils/randomUuidV4'
 import {
 	applyErrorMessageSanitizer,
+	formatSanitizedCause,
 	getExceptionType,
 	recordException,
 } from '../client/otel/recordException'
@@ -613,9 +614,30 @@ export class ObserveSDK implements Observe {
 					? `${eventPrefix}${exceptionType}`
 					: errorMsg.event
 		if (sanitizeErrorMessage) {
-			const { ['exception.cause']: _exceptionCause, ...safePayload } =
+			const { ['exception.cause']: payloadCause, ...safePayload } =
 				payload ?? {}
 			payload = safePayload
+			if (
+				payloadCause !== undefined &&
+				(exception as Error).cause === undefined
+			) {
+				let cause: unknown = payloadCause
+				try {
+					if (typeof payloadCause === 'string') {
+						cause = JSON.parse(payloadCause)
+					}
+				} catch (e) {}
+				const sanitizedCause = formatSanitizedCause(
+					cause,
+					sanitizeErrorMessage,
+				)
+				if (sanitizedCause !== undefined) {
+					payload = {
+						...safePayload,
+						'exception.cause': sanitizedCause,
+					}
+				}
+			}
 		}
 		this.startSpan('highlight.exception', (span) => {
 			// This is handled in the callsites, but this redundancy handles it from a pure

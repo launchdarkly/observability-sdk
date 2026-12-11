@@ -320,6 +320,141 @@ describe('ObserveSDK log and error hygiene', () => {
 		expect(spanAttributes.event).toBe(event)
 	})
 
+	it('sanitizes a payload cause when the error has no cause', () => {
+		const sanitizeErrorMessage = vi.fn((message: string) =>
+			message.replace('acme-key', 'safe-key'),
+		)
+		const observe = new ObserveSDK({
+			...baseOptions,
+			sanitizeErrorMessage,
+		})
+		const cause = 'cause-acme-key'
+		const errorMessage: ErrorMessage = {
+			event: 'outer error',
+			type: 'custom',
+			url: window.location.href,
+			source: 'frontend',
+			lineNumber: 0,
+			columnNumber: 0,
+			stackTrace: [],
+			timestamp: new Date().toISOString(),
+			error: new Error('outer error'),
+			payload: JSON.stringify({
+				'exception.cause': JSON.stringify(cause),
+			}),
+			id: 'test-error',
+		}
+		const integrationError = vi.fn()
+		;(
+			observe as unknown as {
+				_integrations: Array<{ error: ReturnType<typeof vi.fn> }>
+			}
+		)._integrations.push({ error: integrationError })
+		;(
+			observe as unknown as {
+				_recordErrorMessage: (errorMessage: ErrorMessage) => void
+			}
+		)._recordErrorMessage(errorMessage)
+
+		const spanAttributes = setAttributes.mock.calls
+			.map(([attributes]) => attributes)
+			.find((attributes) => attributes.event !== undefined)
+		const integrationPayload = integrationError.mock.calls[0][1]
+		expect(spanAttributes['exception.cause']).toBe(
+			JSON.stringify('cause-safe-key'),
+		)
+		expect(integrationPayload.payload).toBe(
+			JSON.stringify({
+				'exception.cause': JSON.stringify('cause-safe-key'),
+			}),
+		)
+		expect(sanitizeErrorMessage).toHaveBeenCalledWith(cause, undefined)
+		expect(
+			JSON.stringify({
+				events: addEvent.mock.calls,
+				spanAttributes,
+				integrationPayload,
+			}),
+		).not.toContain(cause)
+	})
+
+	it('drops a payload cause when the error has its own cause', () => {
+		const sanitizeErrorMessage = vi.fn((message: string) =>
+			message.replace('acme-key', 'safe-key'),
+		)
+		const observe = new ObserveSDK({
+			...baseOptions,
+			sanitizeErrorMessage,
+		})
+		const ownCause = new Error('own-cause-acme-key')
+		const error = new Error('outer error')
+		error.cause = ownCause
+		const payloadCause = 'payload-cause-acme-key'
+		const errorMessage: ErrorMessage = {
+			event: 'outer error',
+			type: 'custom',
+			url: window.location.href,
+			source: 'frontend',
+			lineNumber: 0,
+			columnNumber: 0,
+			stackTrace: [],
+			timestamp: new Date().toISOString(),
+			error,
+			payload: JSON.stringify({
+				'exception.cause': JSON.stringify(payloadCause),
+			}),
+			id: 'test-error',
+		}
+		const integrationError = vi.fn()
+		;(
+			observe as unknown as {
+				_integrations: Array<{ error: ReturnType<typeof vi.fn> }>
+			}
+		)._integrations.push({ error: integrationError })
+		;(
+			observe as unknown as {
+				_recordErrorMessage: (errorMessage: ErrorMessage) => void
+			}
+		)._recordErrorMessage(errorMessage)
+
+		const exceptionEvent = addEvent.mock.calls.find(
+			([name]) => name === 'exception',
+		)?.[1] as Record<string, unknown>
+		const spanAttributes = setAttributes.mock.calls
+			.map(([attributes]) => attributes)
+			.find((attributes) => attributes.event !== undefined)
+		const integrationPayload = integrationError.mock.calls[0][1]
+		expect(exceptionEvent['exception.cause']).toBe(
+			JSON.stringify('own-cause-safe-key'),
+		)
+		expect(spanAttributes).not.toHaveProperty('exception.cause')
+		expect(JSON.parse(integrationPayload.payload)).not.toHaveProperty(
+			'exception.cause',
+		)
+		expect(sanitizeErrorMessage).toHaveBeenCalledWith(
+			ownCause.message,
+			ownCause,
+		)
+		expect(sanitizeErrorMessage).not.toHaveBeenCalledWith(
+			payloadCause,
+			undefined,
+		)
+		expect(
+			JSON.stringify({
+				events: addEvent.mock.calls,
+				spanAttributes,
+				integrationPayload,
+			}),
+		).not.toContain(ownCause.message)
+		expect(
+			JSON.stringify({
+				events: addEvent.mock.calls,
+				spanAttributes,
+				integrationPayload,
+			}),
+		).not.toContain(payloadCause)
+	})
+
 	it('sanitizes string exceptions as Errors', () => {
 		const sanitizeErrorMessage = vi.fn(() => 'sanitized')
 		const observe = new ObserveSDK({
