@@ -121,6 +121,7 @@ class _OTELConfiguration:
                     )
                 )
             ],
+            capture_content=self._config.capture_content,
         )
         otel_trace.set_tracer_provider(self._tracer_provider)
         self._tracer = self._tracer_provider.get_tracer(__name__)

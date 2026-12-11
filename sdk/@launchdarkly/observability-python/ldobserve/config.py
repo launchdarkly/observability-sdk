@@ -19,6 +19,14 @@ _DEFAULT_DISABLE_EXPORT_ERROR_LOGGING = False
 _DEFAULT_LOG_CORRELATION = True
 _DEFAULT_PROCESS_RESOURCES = True
 _DEFAULT_OS_RESOURCES = True
+_DEFAULT_CAPTURE_CONTENT = True
+
+TRACELOOP_TRACE_CONTENT = "TRACELOOP_TRACE_CONTENT"
+"""
+Environment variable read by the bundled OpenLLMetry (Traceloop) LLM instrumentations on every call.
+Content is recorded when it is unset, empty, or "true" in any casing. Any other value, such as
+"1" or "yes", turns content off.
+"""
 
 
 @dataclass(kw_only=True)
@@ -138,6 +146,36 @@ class ObservabilityConfig:
     Defaults to True.
     """
 
+    capture_content: Optional[bool] = None
+    """
+    Determines if prompt and response content is recorded on spans from the bundled LLM
+    instrumentations (OpenAI, Anthropic, Amazon Bedrock, Cohere, LangChain, LlamaIndex, Haystack,
+    Replicate, Vertex AI, and watsonx).
+
+    When True or not set, prompts, completions, and tool call arguments are recorded.
+    When False, content is omitted. Model names, token usage, and timing are still recorded.
+
+    These instrumentations read the TRACELOOP_TRACE_CONTENT environment variable. When this option
+    is False and that variable is not set, the plugin sets it to "false". If the variable is
+    already set, it is left unchanged and takes precedence over this option. The variable applies
+    to the whole process and stays set. Content is recorded when the variable is unset, empty, or
+    "true" in any casing; any other value turns it off.
+
+    The Vertex AI, Haystack, OpenAI Assistants, and watsonx instrumentations record some content
+    without reading the variable, and so does Hugging Face Transformers if you instrument it
+    yourself. When content capture is off, the plugin removes `gen_ai.prompt.*` and
+    `gen_ai.completion.*` attributes from their spans before they reach `span_processors` and the
+    exporter. Content outside those attributes, such as span events, is not removed.
+
+    This setting is separate from the `capture_content` option of the LaunchDarkly AI SDK, which
+    only controls spans that the AI SDK creates. To keep content out of all spans, set both.
+
+    Vector database instrumentations (Chroma, Pinecone, Qdrant, Weaviate) do not read this
+    setting. To stop recording their query data, disable them with `disabled_instrumentations`.
+
+    Defaults to True.
+    """
+
     span_processors: Optional[Sequence[SpanProcessor]] = None
     """
     Additional OpenTelemetry span processors, invoked in order for every span.
@@ -182,6 +220,7 @@ class _ProcessedConfig:
     backend_url: str
     process_resources: bool
     os_resources: bool
+    capture_content: bool
     span_processors: list[SpanProcessor]
     log_processors: list[LogRecordProcessor]
 
@@ -239,6 +278,19 @@ class _ProcessedConfig:
             config.os_resources
             if config.os_resources is not None
             else _DEFAULT_OS_RESOURCES
+        )
+
+        # The bundled LLM instrumentations read TRACELOOP_TRACE_CONTENT directly, and a value
+        # set by the user takes precedence over the option. Reflect the effective setting.
+        env_trace_content = os.getenv(TRACELOOP_TRACE_CONTENT)
+        self.capture_content = (
+            env_trace_content.lower() == "true"
+            if env_trace_content
+            else (
+                config.capture_content
+                if config.capture_content is not None
+                else _DEFAULT_CAPTURE_CONTENT
+            )
         )
 
         self.span_processors = list(config.span_processors or [])
