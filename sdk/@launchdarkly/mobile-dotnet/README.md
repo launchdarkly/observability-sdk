@@ -147,6 +147,7 @@ public static class MauiProgram
 | `Attributes` | `null` | Extra resource attributes attached to every exported signal, such as `deployment.environment`. |
 | `CustomHeaders` | `null` | Extra HTTP headers added to OTLP exports, for example for a proxy or authentication. |
 | `LogsApiLevel` | `ObservabilityLogLevel.Info` | Minimum severity of exported logs. `ObservabilityLogLevel.None` disables log export. |
+| `FlagExposureDedupeWindow` | 10 minutes | How long an identical flag evaluation is suppressed before it is recorded again. See [Feature flag evaluations](#feature-flag-evaluations). |
 | `Instrumentation` | All enabled | `NetworkRequests` and `LaunchTimes` toggles. |
 
 ```csharp
@@ -159,6 +160,20 @@ var observabilityOptions = new ObservabilityOptions(
 ```
 
 After initialization, `LDObserve.NativeVersion` returns the version of the underlying native observability SDK, which is useful in diagnostics and support requests.
+
+### Feature flag evaluations
+
+A page that reads a flag re-evaluates it on every redraw, which would record the same exposure over and over. The SDK therefore records an evaluation only when its result changes, or when `FlagExposureDedupeWindow` has passed since the same result was last recorded. Two evaluations have the same result when they agree on the flag key, value, variation, reason and context. The window is cleared by `Identify`, so the first evaluation of each flag for a new context is always recorded.
+
+The window defaults to 10 minutes, matching the Android and iOS SDKs. Set it to `TimeSpan.Zero` to record every evaluation:
+
+```csharp
+var observabilityOptions = new ObservabilityOptions(
+    flagExposureDedupeWindow: TimeSpan.FromMinutes(1) // or TimeSpan.Zero
+);
+```
+
+Deduplication affects telemetry only. Analytics events are unchanged, so the evaluation counts LaunchDarkly reports for your flags stay the same.
 
 ### Recording Observability Data
 

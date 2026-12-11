@@ -14,6 +14,7 @@
 
 	<ItemGroup>
 		<Compile Include="..\..\observability\observe\api\GlobalAttributesBuffer.cs" Link="Linked\GlobalAttributesBuffer.cs" />
+		<Compile Include="..\..\observability\observe\api\ExposureDeduper.cs" Link="Linked\ExposureDeduper.cs" />
 	</ItemGroup>
 
 	<ItemGroup>
