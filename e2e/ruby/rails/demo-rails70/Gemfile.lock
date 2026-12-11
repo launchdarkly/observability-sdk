@@ -102,7 +102,7 @@ GEM
       securerandom (>= 0.3)
       tzinfo (~> 2.0, >= 2.0.5)
       uri (>= 0.13.1)
-    addressable (2.9.0)
+    addressable (2.10.0)
       public_suffix (>= 2.0.2, < 8.0)
     base64 (0.3.0)
     benchmark (0.5.0)
@@ -176,7 +176,7 @@ GEM
     jbuilder (2.15.1)
       actionview (>= 7.0.0)
       activesupport (>= 7.0.0)
-    json (2.19.9)
+    json (3.2.0)
     launchdarkly-server-sdk (8.20.0)
       benchmark (~> 0.1, >= 0.1.1)
       concurrent-ruby (~> 1.1)
@@ -337,7 +337,7 @@ GEM
       prettyprint
     prettyprint (0.2.0)
     prism (1.9.0)
-    public_suffix (7.0.5)
+    public_suffix (7.1.0)
     puma (7.2.1)
       nio4r (~> 2.0)
     racc (1.8.1)
@@ -438,10 +438,10 @@ GEM
       railties (>= 6.0.0)
     webrick (1.9.2)
     websocket (1.2.11)
-    websocket-driver (0.8.2)
+    websocket-driver (0.9.1)
       base64
-      websocket-extensions (>= 0.1.0)
-    websocket-extensions (0.1.5)
+      websocket-extensions (>= 0.2.0)
+    websocket-extensions (0.3.0)
     xpath (3.2.0)
       nokogiri (~> 1.8)
     zeitwerk (2.8.3)
@@ -466,7 +466,7 @@ DEPENDENCIES
   debug
   importmap-rails
   jbuilder
-  json (~> 2.19.9)
+  json (~> 3.2.0)
   launchdarkly-observability!
   launchdarkly-server-sdk (~> 8.0)
   minitest (~> 5.0)
