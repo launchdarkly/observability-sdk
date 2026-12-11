@@ -130,7 +130,8 @@ def _configure_content_capture(capture_content: Optional[bool]) -> None:
     """
     current = os.getenv(TRACELOOP_TRACE_CONTENT)
     if current:
-        # Match the instrumentations, which record content only when the value is "true".
+        # Match the instrumentations, which record content only when the value is "true"
+        # (any casing).
         env_capture_content = current.lower() == "true"
         if capture_content is not None and env_capture_content != capture_content:
             logging.getLogger(__name__).warning(

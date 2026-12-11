@@ -17,9 +17,11 @@ attributes.
 import logging
 import typing
 
+from opentelemetry.attributes import BoundedAttributes
 from opentelemetry.context import Context
 from opentelemetry.sdk._logs import LogData, LoggerProvider, LogRecordProcessor
 from opentelemetry.sdk.trace import ReadableSpan, Span, SpanProcessor, TracerProvider
+from opentelemetry.sdk.util import BoundedList
 
 from ldobserve._otel.global_attributes import (
     GlobalAttributesLogRecordProcessor,
@@ -30,14 +32,27 @@ _logger = logging.getLogger(__name__)
 
 UNGATED_CONTENT_SCOPES = frozenset(
     {
+        "opentelemetry.instrumentation.haystack",
+        "opentelemetry.instrumentation.openai.v0",
+        "opentelemetry.instrumentation.openai.v1",
         "opentelemetry.instrumentation.transformers",
+        "opentelemetry.instrumentation.vertexai",
         "opentelemetry.instrumentation.watsonx",
     }
 )
 """
-Instrumentation scopes of bundled LLM instrumentations that record prompt or completion
-content without reading TRACELOOP_TRACE_CONTENT. In 0.40.14, the transformers instrumentation
-never reads it, and the watsonx instrumentation reads it for prompts but not for completions.
+Instrumentation scopes of LLM instrumentations that record some prompt or completion content
+without reading TRACELOOP_TRACE_CONTENT. In 0.40.14:
+
+- haystack never reads it for OpenAI generator prompts and completions.
+- openai.v1 never reads it for Assistants runs (instructions, messages and replies). Both
+  openai scopes write the prompt filter results and API errors under ``gen_ai.prompt.``
+  without reading it.
+- transformers never reads it.
+- vertexai reads it for positional prompts, but not for the ``prompt`` keyword or completions.
+- watsonx reads it for prompts but not for completions.
+
+Keep this in step with the bundled instrumentation versions in pyproject.toml.
 """
 
 _CONTENT_ATTRIBUTE_PREFIXES = ("gen_ai.prompt.", "gen_ai.completion.")
@@ -59,15 +74,22 @@ def _without_content(span: ReadableSpan) -> ReadableSpan:
     if len(kept) == len(attributes):
         return span
 
+    filtered_attributes = BoundedAttributes(attributes=kept)
+    filtered_attributes.dropped = span.dropped_attributes
+    events = BoundedList.from_seq(None, span.events)
+    events.dropped = span.dropped_events
+    links = BoundedList.from_seq(None, span.links)
+    links.dropped = span.dropped_links
+
     return ReadableSpan(
         name=span.name,
         context=span.get_span_context(),
         parent=span.parent,
         resource=span.resource,
         instrumentation_scope=span.instrumentation_scope,
-        attributes=kept,
-        events=span.events,
-        links=span.links,
+        attributes=filtered_attributes,
+        events=events,
+        links=links,
         status=span.status,
         start_time=span.start_time,
         end_time=span.end_time,
@@ -81,6 +103,10 @@ class ContentFilteringSpanProcessor(SpanProcessor):
 
     def __init__(self, processor: SpanProcessor):
         self._processor = processor
+
+    def __repr__(self) -> str:
+        # SafeSpanProcessor logs this when the wrapped processor raises.
+        return repr(self._processor)
 
     def on_start(
         self, span: Span, parent_context: typing.Optional[Context] = None

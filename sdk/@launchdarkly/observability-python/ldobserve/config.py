@@ -24,7 +24,8 @@ _DEFAULT_CAPTURE_CONTENT = True
 TRACELOOP_TRACE_CONTENT = "TRACELOOP_TRACE_CONTENT"
 """
 Environment variable read by the bundled OpenLLMetry (Traceloop) LLM instrumentations on every call.
-Content is recorded unless it is set to a value other than "true" (case-insensitive).
+Content is recorded when it is unset, empty, or "true" in any casing. Any other value, such as
+"1" or "yes", turns content off.
 """
 
 
@@ -148,18 +149,23 @@ class ObservabilityConfig:
     capture_content: Optional[bool] = None
     """
     Determines if prompt and response content is recorded on spans from the bundled LLM
-    instrumentations (OpenAI, Anthropic, Cohere, LangChain, LlamaIndex, Haystack, Replicate,
-    Vertex AI, watsonx, and Hugging Face Transformers).
+    instrumentations (OpenAI, Anthropic, Amazon Bedrock, Cohere, LangChain, LlamaIndex, Haystack,
+    Replicate, Vertex AI, and watsonx).
 
     When True or not set, prompts, completions, and tool call arguments are recorded.
     When False, content is omitted. Model names, token usage, and timing are still recorded.
 
     These instrumentations read the TRACELOOP_TRACE_CONTENT environment variable. When this option
     is False and that variable is not set, the plugin sets it to "false". If the variable is
-    already set, it is left unchanged and takes precedence over this option. The watsonx and
-    Transformers instrumentations do not read the variable for all content, so when content
-    capture is off, the plugin removes prompt and completion attributes from their spans before
-    they reach `span_processors` and the exporter.
+    already set, it is left unchanged and takes precedence over this option. The variable applies
+    to the whole process and stays set. Content is recorded when the variable is unset, empty, or
+    "true" in any casing; any other value turns it off.
+
+    The Vertex AI, Haystack, OpenAI Assistants, and watsonx instrumentations record some content
+    without reading the variable, and so does Hugging Face Transformers if you instrument it
+    yourself. When content capture is off, the plugin removes `gen_ai.prompt.*` and
+    `gen_ai.completion.*` attributes from their spans before they reach `span_processors` and the
+    exporter. Content outside those attributes, such as span events, is not removed.
 
     This setting is separate from the `capture_content` option of the LaunchDarkly AI SDK, which
     only controls spans that the AI SDK creates. To keep content out of all spans, set both.
