@@ -594,7 +594,11 @@ export class ObserveSDK implements Observe {
 			: errorMsg.event
 		const exceptionType = getExceptionType(exception)
 		let sanitizableEventMessage = eventMessage
-		if (sanitizeErrorMessage && eventMessage !== undefined) {
+		if (
+			sanitizeErrorMessage &&
+			errorMsg.type === 'window.onerror' &&
+			eventMessage !== undefined
+		) {
 			try {
 				const parsedEventMessage: unknown = JSON.parse(eventMessage)
 				if (typeof parsedEventMessage === 'string') {

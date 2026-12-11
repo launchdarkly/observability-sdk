@@ -231,6 +231,41 @@ describe('ObserveSDK log and error hygiene', () => {
 		const error = new Error(message)
 		const errorMessage: ErrorMessage = {
 			event: JSON.stringify(message),
+			type: 'window.onerror',
+			url: window.location.href,
+			source: 'frontend',
+			lineNumber: 0,
+			columnNumber: 0,
+			stackTrace: [],
+			timestamp: new Date().toISOString(),
+			error,
+			id: 'test-error',
+		}
+		;(
+			observe as unknown as {
+				_recordErrorMessage: (errorMessage: ErrorMessage) => void
+			}
+		)._recordErrorMessage(errorMessage)
+
+		const spanAttributes = setAttributes.mock.calls
+			.map(([attributes]) => attributes)
+			.find((attributes) => attributes.event !== undefined)
+		expect(sanitizeErrorMessage).toHaveBeenNthCalledWith(1, message, error)
+		expect(spanAttributes.event).toBe(`sanitized:${message}`)
+	})
+
+	it('preserves JSON-like custom error messages while sanitizing them', () => {
+		const sanitizeErrorMessage = vi.fn(
+			(message: string) => `sanitized:${message}`,
+		)
+		const observe = new ObserveSDK({
+			...baseOptions,
+			sanitizeErrorMessage,
+		})
+		const message = '"abc"'
+		const error = new Error(message)
+		const errorMessage: ErrorMessage = {
+			event: message,
 			type: 'custom',
 			url: window.location.href,
 			source: 'frontend',
@@ -271,7 +306,7 @@ describe('ObserveSDK log and error hygiene', () => {
 			const error = new Error('original error')
 			const errorMessage: ErrorMessage = {
 				event,
-				type: 'custom',
+				type: 'window.onerror',
 				url: window.location.href,
 				source: 'frontend',
 				lineNumber: 0,
@@ -298,7 +333,7 @@ describe('ObserveSDK log and error hygiene', () => {
 		const event = JSON.stringify('flag acme-key missing')
 		const errorMessage: ErrorMessage = {
 			event,
-			type: 'custom',
+			type: 'window.onerror',
 			url: window.location.href,
 			source: 'frontend',
 			lineNumber: 0,
