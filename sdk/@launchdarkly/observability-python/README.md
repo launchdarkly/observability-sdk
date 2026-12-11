@@ -63,9 +63,9 @@ observe.remove_attributes(["deployment.region"])
 ## LLM prompt and response content
 
 The plugin automatically instruments common LLM libraries (OpenAI, Anthropic, Cohere, LangChain,
-LlamaIndex, Haystack, Replicate, Vertex AI, and watsonx). By default, these spans include prompt
-and response content. Set `capture_content=False` to leave content out. Model names, token usage,
-and timing are still recorded.
+LlamaIndex, Haystack, Replicate, Vertex AI, watsonx, and Hugging Face Transformers). By default,
+these spans include prompt and response content. Set `capture_content=False` to leave content out.
+Model names, token usage, and timing are still recorded.
 
 ```python
 ObservabilityPlugin(
@@ -80,6 +80,10 @@ ObservabilityPlugin(
   record a span. When `capture_content=False` and the variable is not set, the plugin sets it to
   `false`. If you set the variable yourself, the plugin leaves it unchanged and it takes
   precedence. Content is recorded only when the variable is unset, empty, or `true`.
+- The watsonx and Transformers instrumentations record completions (and, for Transformers,
+  prompts) without reading the variable. When content capture is off, the plugin removes the
+  `gen_ai.prompt.*` and `gen_ai.completion.*` attributes from their spans before the spans reach
+  your `span_processors` and the exporter.
 - If you also use the LaunchDarkly AI SDK, its `capture_content` setting only covers spans the AI
   SDK creates. To keep content out of all spans, turn it off in both places:
 
