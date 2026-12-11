@@ -7,6 +7,7 @@ export interface JankPayload {
 	relativeTimestamp: number
 	jankAmount: number
 	querySelector: string
+	tagName: string
 	newLocation?: string
 }
 
@@ -64,10 +65,12 @@ export const JankListener = (
 	const reportJank = (jank: number) => {
 		const relativeTimestamp =
 			(new Date().getTime() - recordingStartTime) / 1000
+		const target = jankState?.event?.target as { tagName?: string } | null
 		callback({
 			relativeTimestamp,
 			jankAmount: jank,
 			querySelector: generateQuerySelector(),
+			tagName: target?.tagName?.toLowerCase() ?? '',
 			newLocation:
 				window.location.href != jankState.location
 					? window.location.href

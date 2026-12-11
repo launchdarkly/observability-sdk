@@ -425,6 +425,9 @@ export class ObserveSDK implements Observe {
 					httpSpanNameIncludesPath:
 						this._options?.otel?.httpSpanNameIncludesPath,
 					productAnalyticsEvents: this._productAnalyticsEvents(),
+					isRecordableText: this._options.isRecordableText,
+					recordElementIdentifiers:
+						this._options.recordElementIdentifiers,
 					getLDContextKeyAttributes: () =>
 						this.getLDContextKeyAttributes(),
 					getGlobalAttributes: () => this.getGlobalAttributes(),
@@ -891,7 +894,10 @@ export class ObserveSDK implements Observe {
 					value: payload.jankAmount,
 					attributes: {
 						category: MetricCategory.WebVital,
-						group: payload.querySelector,
+						group:
+							this._options.recordElementIdentifiers === false
+								? payload.tagName
+								: payload.querySelector,
 					},
 				})
 			}, 0)
@@ -1039,10 +1045,16 @@ export class ObserveSDK implements Observe {
 				if (entry.containerSrc) {
 					attributes['container_src'] = entry.containerSrc
 				}
-				if (entry.containerId) {
+				if (
+					this._options.recordElementIdentifiers !== false &&
+					entry.containerId
+				) {
 					attributes['container_id'] = entry.containerId
 				}
-				if (entry.containerName) {
+				if (
+					this._options.recordElementIdentifiers !== false &&
+					entry.containerName
+				) {
 					attributes['container_name'] = entry.containerName
 				}
 				this.recordHistogram({

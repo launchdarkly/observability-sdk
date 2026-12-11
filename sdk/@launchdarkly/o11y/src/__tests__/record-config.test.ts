@@ -32,6 +32,40 @@ vi.mock('../client/workers/highlight-client-worker?worker&inline', () => ({
 describe('RecordSDK -> rrweb.record config wiring', () => {
 	const originalWindow = global.window
 
+	function clickPayloadFor(privacySetting: 'strict' | 'none') {
+		const sdk = new RecordSDK({
+			organizationID: '1',
+			sessionSecureID: 'seed',
+			privacySetting,
+		})
+		const addCustomEvent = vi.spyOn(sdk, 'addCustomEvent')
+		const button = document.createElement('button')
+		button.id = 'private-click-target'
+		button.className = 'private-class'
+		button.textContent = 'clicked text'
+		document.body.append(button)
+
+		let clickCall: unknown[] | undefined
+		try {
+			sdk._setupWindowListeners()
+			button.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+			clickCall = addCustomEvent.mock.calls.find(
+				([eventName]) => eventName === 'Click',
+			)
+		} finally {
+			sdk.stop()
+			button.remove()
+		}
+
+		return clickCall?.[1] as
+			| {
+					clickTarget: string
+					clickTextContent: string | null
+					clickSelector: string | null
+			  }
+			| undefined
+	}
+
 	beforeEach(() => {
 		vi.useFakeTimers()
 		recordSpy.mockClear()
@@ -83,5 +117,27 @@ describe('RecordSDK -> rrweb.record config wiring', () => {
 		expect(arg.blockSelector).toBe('.block-me')
 		expect(arg.maskTextClass).toBe('mask-this')
 		expect(arg.maskTextSelector).toBe('.mask-me')
+	})
+
+	it('omits click text in strict privacy', () => {
+		expect(clickPayloadFor('strict')?.clickTextContent).toBeNull()
+	})
+
+	it('records click text with none privacy', () => {
+		expect(clickPayloadFor('none')?.clickTextContent).toBe('clicked text')
+	})
+
+	it('uses the lowercase tag name for click identifiers in strict privacy', () => {
+		const payload = clickPayloadFor('strict')
+
+		expect(payload?.clickTarget).toBe('button')
+		expect(payload?.clickSelector).toBe('button')
+	})
+
+	it('preserves click identifiers with none privacy', () => {
+		const payload = clickPayloadFor('none')
+
+		expect(payload?.clickTarget).not.toBe('button')
+		expect(payload?.clickSelector).toBe('#private-click-target')
 	})
 })
