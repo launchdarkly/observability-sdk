@@ -149,14 +149,17 @@ class ObservabilityConfig:
     """
     Determines if prompt and response content is recorded on spans from the bundled LLM
     instrumentations (OpenAI, Anthropic, Cohere, LangChain, LlamaIndex, Haystack, Replicate,
-    Vertex AI, and watsonx).
+    Vertex AI, watsonx, and Hugging Face Transformers).
 
     When True or not set, prompts, completions, and tool call arguments are recorded.
     When False, content is omitted. Model names, token usage, and timing are still recorded.
 
     These instrumentations read the TRACELOOP_TRACE_CONTENT environment variable. When this option
     is False and that variable is not set, the plugin sets it to "false". If the variable is
-    already set, it is left unchanged and takes precedence over this option.
+    already set, it is left unchanged and takes precedence over this option. The watsonx and
+    Transformers instrumentations do not read the variable for all content, so when content
+    capture is off, the plugin removes prompt and completion attributes from their spans before
+    they reach `span_processors` and the exporter.
 
     This setting is separate from the `capture_content` option of the LaunchDarkly AI SDK, which
     only controls spans that the AI SDK creates. To keep content out of all spans, set both.

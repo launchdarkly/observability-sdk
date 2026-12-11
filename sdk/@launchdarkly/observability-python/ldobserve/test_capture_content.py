@@ -3,6 +3,12 @@ import logging
 import os
 
 import pytest
+from opentelemetry.instrumentation import watsonx
+from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+    InMemorySpanExporter,
+)
 
 import ldobserve
 from ldobserve import (
@@ -10,6 +16,7 @@ from ldobserve import (
     ObservabilityPlugin,
     _configure_content_capture,
 )
+from ldobserve._otel.processors import add_span_processors
 from ldobserve.config import TRACELOOP_TRACE_CONTENT, _ProcessedConfig
 
 
@@ -122,3 +129,89 @@ def test_bundled_llm_instrumentations_stop_sending_content(module):
     _configure_content_capture(False)
 
     assert not should_send_prompts()
+
+
+def _provider_with_exporter(capture_content, user_processors=()):
+    provider = TracerProvider()
+    exporter = InMemorySpanExporter()
+    add_span_processors(
+        provider,
+        user_processors,
+        [SimpleSpanProcessor(exporter)],
+        capture_content=capture_content,
+    )
+    return provider, exporter
+
+
+def _record_watsonx_completion(provider):
+    tracer = provider.get_tracer("opentelemetry.instrumentation.watsonx")
+    with tracer.start_as_current_span("watsonx.generate") as span:
+        # The instrumentation's own helpers, which do not check TRACELOOP_TRACE_CONTENT.
+        watsonx._set_completion_content_attributes(
+            span,
+            {"results": [{"generated_text": "secret answer", "stop_reason": "eos"}]},
+            0,
+            None,
+        )
+        watsonx._set_stream_response_attributes(
+            span,
+            {
+                "input_token_count": 3,
+                "generated_token_count": 5,
+                "generated_text": "secret stream",
+            },
+        )
+
+
+def test_watsonx_completions_are_removed_when_content_capture_is_off():
+    _configure_content_capture(False)
+    provider, exporter = _provider_with_exporter(capture_content=False)
+
+    _record_watsonx_completion(provider)
+
+    attributes = exporter.get_finished_spans()[0].attributes
+    assert not any(key.startswith("gen_ai.completion.") for key in attributes)
+    assert attributes["gen_ai.usage.completion_tokens"] == 5
+    assert attributes["llm.usage.total_tokens"] == 8
+
+
+def test_watsonx_completions_are_kept_when_content_capture_is_on():
+    provider, exporter = _provider_with_exporter(capture_content=True)
+
+    _record_watsonx_completion(provider)
+
+    attributes = exporter.get_finished_spans()[0].attributes
+    assert attributes["gen_ai.completion.0.content"] == "secret stream"
+
+
+def test_transformers_content_is_removed_from_user_and_export_processors():
+    seen = []
+
+    class Recording(SpanProcessor):
+        def on_end(self, span):
+            seen.append(dict(span.attributes))
+
+    provider, exporter = _provider_with_exporter(
+        capture_content=False, user_processors=[Recording()]
+    )
+    tracer = provider.get_tracer("opentelemetry.instrumentation.transformers")
+    with tracer.start_as_current_span(
+        "transformers_text_generation_pipeline.call"
+    ) as span:
+        span.set_attribute("gen_ai.prompt.0.content", "secret prompt")
+        span.set_attribute("gen_ai.completion.0.content", "secret answer")
+        span.set_attribute("gen_ai.request.model", "gpt2")
+
+    exported = dict(exporter.get_finished_spans()[0].attributes)
+    assert exported == {"gen_ai.request.model": "gpt2"}
+    assert seen == [exported]
+
+
+def test_content_on_other_spans_is_not_changed():
+    provider, exporter = _provider_with_exporter(capture_content=False)
+    tracer = provider.get_tracer("launchdarkly_ai_server")
+    with tracer.start_as_current_span("chat") as span:
+        span.set_attribute("gen_ai.prompt.0.content", "kept")
+
+    attributes = exporter.get_finished_spans()[0].attributes
+    assert attributes["gen_ai.prompt.0.content"] == "kept"
