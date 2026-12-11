@@ -1,5 +1,14 @@
 # @launchdarkly/session-replay
 
+## [1.2.11](https://github.com/launchdarkly/observability-sdk/compare/session-replay-1.2.10...session-replay-1.2.11) (2026-12-11)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @launchdarkly/o11y bumped to 1.10.0
+
 ## [1.2.10](https://github.com/launchdarkly/observability-sdk/compare/session-replay-1.2.9...session-replay-1.2.10) (2026-12-09)
 
 
