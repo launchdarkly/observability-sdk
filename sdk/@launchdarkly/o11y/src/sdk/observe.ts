@@ -81,6 +81,7 @@ import { LongtaskListener } from '../client/listeners/longtask-listener'
 import { ReportingObserverListener } from '../client/listeners/reporting-observer-listener'
 import randomUuidV4 from '../client/utils/randomUuidV4'
 import {
+	applyErrorMessageSanitizer,
 	getExceptionType,
 	recordException,
 } from '../client/otel/recordException'
@@ -490,12 +491,28 @@ export class ObserveSDK implements Observe {
 			const msg = redactLaunchDarklyContext(
 				typeof message === 'string' ? message : stringify(message),
 			)
-			const redactErrorMessages =
-				this._options.redactErrorMessages === true
+			const sanitizeErrorMessage = this._options.sanitizeErrorMessage
+			const errorForSanitizer =
+				message instanceof Error
+					? message
+					: sanitizeErrorMessage &&
+						  this._options.reportConsoleErrors &&
+						  level === 'error'
+						? new Error(msg)
+						: undefined
+			const errorMessage =
+				message instanceof Error
+					? redactLaunchDarklyContext(message.message)
+					: msg
 			const logMessage =
-				redactErrorMessages && String(level).toLowerCase() === 'error'
-					? getExceptionType(
-							message instanceof Error ? message : new Error(msg),
+				sanitizeErrorMessage && String(level).toLowerCase() === 'error'
+					? applyErrorMessageSanitizer(
+							errorMessage,
+							errorForSanitizer,
+							sanitizeErrorMessage,
+							errorForSanitizer
+								? getExceptionType(errorForSanitizer)
+								: 'Error',
 						)
 					: msg
 			const stackTrace = trace
@@ -511,24 +528,23 @@ export class ObserveSDK implements Observe {
 			})
 			if (this._options.reportConsoleErrors && level === 'error') {
 				const err =
-					redactErrorMessages && message instanceof Error
+					sanitizeErrorMessage && message instanceof Error
 						? message
 						: new Error(msg)
-				const errorType = getExceptionType(err)
 				recordException(
 					span,
 					err,
 					{},
-					redactErrorMessages
+					sanitizeErrorMessage
 						? {
-								redactErrorMessages: true,
+								sanitizeErrorMessage,
 								stackTrace: trace ?? parseError(err),
 							}
 						: undefined,
 				)
 				span?.setStatus({
 					code: SpanStatusCode.ERROR,
-					message: redactErrorMessages ? errorType : msg,
+					message: sanitizeErrorMessage ? logMessage : msg,
 				})
 				if (trace) {
 					// Pass the pre-parsed trace through directly. The prior
@@ -567,12 +583,27 @@ export class ObserveSDK implements Observe {
 				}
 			}
 		} catch (e) {}
-		const redactErrorMessages = this._options.redactErrorMessages === true
-		const exception = errorMsg.error ?? new Error(errorMsg.event)
-		const event = redactErrorMessages
-			? `${errorMsg.event?.startsWith('ErrorBoundary: ') ? 'ErrorBoundary: ' : ''}${getExceptionType(exception)}`
+		const sanitizeErrorMessage = this._options.sanitizeErrorMessage
+		const exception = errorMsg.error ?? new Error(errorMsg.event ?? '')
+		const eventPrefix = errorMsg.event?.startsWith('ErrorBoundary: ')
+			? 'ErrorBoundary: '
+			: ''
+		const eventMessage = eventPrefix
+			? errorMsg.event?.slice(eventPrefix.length)
 			: errorMsg.event
-		if (redactErrorMessages) {
+		const exceptionType = getExceptionType(exception)
+		const event =
+			sanitizeErrorMessage && eventMessage !== undefined
+				? `${eventPrefix}${applyErrorMessageSanitizer(
+						eventMessage,
+						exception instanceof Error ? exception : undefined,
+						sanitizeErrorMessage,
+						exceptionType,
+					)}`
+				: sanitizeErrorMessage && eventMessage === undefined
+					? `${eventPrefix}${exceptionType}`
+					: errorMsg.event
+		if (sanitizeErrorMessage) {
 			const { ['exception.cause']: _exceptionCause, ...safePayload } =
 				payload ?? {}
 			payload = safePayload
@@ -586,9 +617,9 @@ export class ObserveSDK implements Observe {
 				{
 					[ATTR_EXCEPTION_ID]: errorMsg.id,
 				},
-				redactErrorMessages
+				sanitizeErrorMessage
 					? {
-							redactErrorMessages: true,
+							sanitizeErrorMessage,
 							stackTrace: errorMsg.stackTrace,
 						}
 					: undefined,
@@ -596,19 +627,19 @@ export class ObserveSDK implements Observe {
 			// LD context keys are applied to the span by the startSpan
 			// wrapper above; only the error-specific attributes are added here.
 			span?.setAttributes({
-				...(redactErrorMessages ? (payload ?? {}) : {}),
+				...(sanitizeErrorMessage ? (payload ?? {}) : {}),
 				event,
 				type: errorMsg.type,
 				url: errorMsg.url,
 				source: errorMsg.source,
 				lineNumber: errorMsg.lineNumber,
 				columnNumber: errorMsg.columnNumber,
-				...(!redactErrorMessages ? (payload ?? {}) : {}),
+				...(!sanitizeErrorMessage ? (payload ?? {}) : {}),
 			})
 		})
 		const { payload: _, ...errorWithoutPayload } = errorMsg
 		for (const integration of this._integrations) {
-			if (redactErrorMessages) {
+			if (sanitizeErrorMessage) {
 				const { error: _error, ...minimizedError } = errorWithoutPayload
 				integration.error(getPersistentSessionSecureID(), {
 					...minimizedError,
@@ -632,12 +663,12 @@ export class ObserveSDK implements Observe {
 		source?: string,
 		type?: ErrorMessageType,
 	) {
-		const redactErrorMessages = this._options.redactErrorMessages === true
-		if (redactErrorMessages && typeof error === 'string') {
+		const sanitizeErrorMessage = this._options.sanitizeErrorMessage
+		if (sanitizeErrorMessage && typeof error === 'string') {
 			error = new Error(error)
 		}
 		error = error || new Error('Unknown error')
-		if (!redactErrorMessages && error instanceof Error && error.cause) {
+		if (!sanitizeErrorMessage && error instanceof Error && error.cause) {
 			payload = {
 				...payload,
 				'exception.cause': JSON.stringify(error.cause),

@@ -10,9 +10,11 @@ import { internalLogOnce } from '../../sdk/util'
 const EXCEPTION_EVENT_NAME = 'exception'
 
 type RecordExceptionOptions = {
-	redactErrorMessages?: boolean
+	sanitizeErrorMessage?: ErrorMessageSanitizer
 	stackTrace?: StackFrame[]
 }
+
+type ErrorMessageSanitizer = (message: string, error?: Error) => string
 
 export function getExceptionType(exception: Exception): string {
 	const error =
@@ -23,6 +25,67 @@ export function getExceptionType(exception: Exception): string {
 		if (codeString) return codeString
 	}
 	return error.name || 'Error'
+}
+
+export function applyErrorMessageSanitizer(
+	message: string,
+	error: Error | undefined,
+	sanitize: ErrorMessageSanitizer,
+	fallbackType = error ? getExceptionType(error) : 'Error',
+): string {
+	try {
+		return sanitize(message, error)
+	} catch {
+		return fallbackType
+	}
+}
+
+function formatSanitizedCause(
+	cause: unknown,
+	sanitize: ErrorMessageSanitizer,
+): string | undefined {
+	const messages: string[] = []
+	const seen = new Set<Error>()
+	let current = cause
+
+	while (current !== undefined && current !== null) {
+		if (current instanceof Error) {
+			if (seen.has(current)) break
+			seen.add(current)
+			messages.push(
+				applyErrorMessageSanitizer(
+					current.message,
+					current,
+					sanitize,
+					getExceptionType(current),
+				),
+			)
+			current = current.cause
+			continue
+		}
+		if (typeof current === 'string') {
+			messages.push(
+				applyErrorMessageSanitizer(current, undefined, sanitize),
+			)
+		} else if (
+			typeof current === 'object' &&
+			'message' in current &&
+			typeof current.message === 'string'
+		) {
+			messages.push(
+				applyErrorMessageSanitizer(
+					current.message,
+					undefined,
+					sanitize,
+					getExceptionType(current as Error),
+				),
+			)
+		}
+		break
+	}
+
+	if (!messages.length) return undefined
+	return JSON.stringify(messages.length === 1 ? messages[0] : messages)
 }
 
 function formatExceptionStackTrace(
@@ -44,7 +107,7 @@ function formatExceptionStackTrace(
  * @param span The span to add the event to. If the span is undefined, then the function does nothing.
  * @param exception The exception to record.
  * @param extraAttributes Additional attributes to add to the event.
- * @param options Optional error-message minimization settings.
+ * @param options Optional error-message sanitization settings.
  */
 const recordException = function (
 	span: Span | undefined,
@@ -56,13 +119,35 @@ const recordException = function (
 		return
 	}
 	const attributes: Attributes = { ...extraAttributes }
-	if (options?.redactErrorMessages) {
+	if (options?.sanitizeErrorMessage) {
 		const normalizedException =
 			typeof exception === 'string' ? new Error(exception) : exception
-		attributes[ATTR_EXCEPTION_TYPE] = getExceptionType(normalizedException)
-		delete attributes[ATTR_EXCEPTION_MESSAGE]
+		const exceptionType = getExceptionType(normalizedException)
+		const exceptionError =
+			normalizedException instanceof Error
+				? normalizedException
+				: undefined
+		const exceptionMessage =
+			typeof (normalizedException as Error | undefined)?.message ===
+			'string'
+				? (normalizedException as Error).message
+				: ''
+		attributes[ATTR_EXCEPTION_TYPE] = exceptionType
+		attributes[ATTR_EXCEPTION_MESSAGE] = applyErrorMessageSanitizer(
+			exceptionMessage,
+			exceptionError,
+			options.sanitizeErrorMessage,
+			exceptionType,
+		)
 		delete attributes[ATTR_EXCEPTION_STACKTRACE]
 		delete attributes['exception.cause']
+		const cause = formatSanitizedCause(
+			(normalizedException as Error | undefined)?.cause,
+			options.sanitizeErrorMessage,
+		)
+		if (cause !== undefined) {
+			attributes['exception.cause'] = cause
+		}
 		const stackTrace = formatExceptionStackTrace(options.stackTrace ?? [])
 		if (stackTrace) {
 			attributes[ATTR_EXCEPTION_STACKTRACE] = stackTrace

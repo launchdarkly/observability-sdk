@@ -81,10 +81,11 @@ describe('ObserveSDK log and error hygiene', () => {
 		expect(attributes.orderId).toBe('o-1')
 	})
 
-	it('redacts console error levels case-insensitively', () => {
+	it('sanitizes console error levels case-insensitively', () => {
+		const sanitizeErrorMessage = vi.fn(() => 'sanitized')
 		const observe = new ObserveSDK({
 			...baseOptions,
-			redactErrorMessages: true,
+			sanitizeErrorMessage,
 		})
 		;(
 			observe as unknown as {
@@ -93,18 +94,28 @@ describe('ObserveSDK log and error hygiene', () => {
 		)._recordLog('secret key', 'Error' as ConsoleMethods)
 
 		const logEvent = addEvent.mock.calls.find(([name]) => name === 'log')
-		expect(logEvent?.[1][otel.ATTR_LOG_MESSAGE]).toBe('Error')
+		expect(logEvent?.[1][otel.ATTR_LOG_MESSAGE]).toBe('sanitized')
+		expect(sanitizeErrorMessage).toHaveBeenCalledWith(
+			'secret key',
+			undefined,
+		)
 	})
 
-	it('records only the exception type and parsed frames when enabled', () => {
+	it('records sanitized exception messages and parsed frames', () => {
+		const sanitizeErrorMessage = vi.fn(
+			(message: string) => `sanitized-${message.length}`,
+		)
 		const observe = new ObserveSDK({
 			...baseOptions,
-			redactErrorMessages: true,
+			sanitizeErrorMessage,
 		})
 		const message = 'flag acme-key missing'
+		const cause = new Error('cause-acme-key')
+		const nestedCause = 'nested-acme-key'
+		cause.cause = nestedCause
 		const error = Object.assign(new Error(message), {
 			code: 'LD_FLAG_MISSING',
-			cause: 'cause-acme-key',
+			cause,
 		})
 		const integrationError = vi.fn()
 		;(
@@ -125,9 +136,12 @@ describe('ObserveSDK log and error hygiene', () => {
 		)?.[1] as Record<string, unknown>
 		expect(exceptionEvent).toMatchObject({
 			'exception.type': 'LD_FLAG_MISSING',
+			'exception.message': `sanitized-${message.length}`,
+			'exception.cause': JSON.stringify([
+				`sanitized-${cause.message.length}`,
+				`sanitized-${nestedCause.length}`,
+			]),
 		})
-		expect(exceptionEvent).not.toHaveProperty('exception.message')
-		expect(exceptionEvent).not.toHaveProperty('exception.cause')
 		const stackTrace = exceptionEvent['exception.stacktrace'] as string
 		expect(stackTrace).toBeTruthy()
 		expect(
@@ -140,7 +154,7 @@ describe('ObserveSDK log and error hygiene', () => {
 			.map(([attributes]) => attributes)
 			.find((attributes) => attributes.event !== undefined)
 		expect(spanAttributes).toMatchObject({
-			event: 'LD_FLAG_MISSING',
+			event: `sanitized-${`Failure:${message}`.length}`,
 			type: 'custom',
 			source: 'frontend',
 			url: expect.any(String),
@@ -152,11 +166,17 @@ describe('ObserveSDK log and error hygiene', () => {
 
 		const integrationPayload = integrationError.mock.calls[0][1]
 		expect(integrationPayload).toMatchObject({
-			event: 'LD_FLAG_MISSING',
+			event: `sanitized-${`Failure:${message}`.length}`,
 			stackTrace: expect.any(Array),
 			payload: JSON.stringify({ owner: 'team-a' }),
 		})
 		expect(integrationPayload).not.toHaveProperty('error')
+		expect(sanitizeErrorMessage).toHaveBeenCalledWith(message, error)
+		expect(sanitizeErrorMessage).toHaveBeenCalledWith(cause.message, cause)
+		expect(sanitizeErrorMessage).toHaveBeenCalledWith(
+			nestedCause,
+			undefined,
+		)
 		expect(
 			JSON.stringify({
 				events: addEvent.mock.calls,
@@ -164,12 +184,26 @@ describe('ObserveSDK log and error hygiene', () => {
 				integrationPayload,
 			}),
 		).not.toContain(message)
+		expect(
+			JSON.stringify({
+				events: addEvent.mock.calls,
+				attributes: setAttributes.mock.calls,
+				integrationPayload,
+			}),
+		).not.toContain(cause.message)
+		expect(
+			JSON.stringify({
+				events: addEvent.mock.calls,
+				attributes: setAttributes.mock.calls,
+				integrationPayload,
+			}),
+		).not.toContain(nestedCause)
 	})
 
-	it('preserves the ErrorBoundary prefix when minimizing the event', () => {
+	it('preserves the ErrorBoundary prefix when sanitizing the event', () => {
 		const observe = new ObserveSDK({
 			...baseOptions,
-			redactErrorMessages: true,
+			sanitizeErrorMessage: () => 'sanitized',
 		})
 		observe.recordError(
 			new TypeError('flag acme-key missing'),
@@ -182,13 +216,14 @@ describe('ObserveSDK log and error hygiene', () => {
 		const spanAttributes = setAttributes.mock.calls
 			.map(([attributes]) => attributes)
 			.find((attributes) => attributes.event !== undefined)
-		expect(spanAttributes.event).toBe('ErrorBoundary: TypeError')
+		expect(spanAttributes.event).toBe('ErrorBoundary: sanitized')
 	})
 
-	it('turns string exceptions into Error types when minimizing', () => {
+	it('sanitizes string exceptions as Errors', () => {
+		const sanitizeErrorMessage = vi.fn(() => 'sanitized')
 		const observe = new ObserveSDK({
 			...baseOptions,
-			redactErrorMessages: true,
+			sanitizeErrorMessage,
 		})
 		const message = 'flag acme-key missing'
 		observe.recordError(message)
@@ -197,14 +232,20 @@ describe('ObserveSDK log and error hygiene', () => {
 			([name]) => name === 'exception',
 		)?.[1] as Record<string, unknown>
 		expect(exceptionEvent['exception.type']).toBe('Error')
-		expect(exceptionEvent).not.toHaveProperty('exception.message')
+		expect(exceptionEvent['exception.message']).toBe('sanitized')
+		expect(sanitizeErrorMessage).toHaveBeenCalledWith(
+			message,
+			expect.any(Error),
+		)
 		expect(JSON.stringify(addEvent.mock.calls)).not.toContain(message)
 	})
 
-	it('handles error records without a message when minimizing', () => {
+	it('records the error type when the sanitizer throws for a missing message', () => {
 		const observe = new ObserveSDK({
 			...baseOptions,
-			redactErrorMessages: true,
+			sanitizeErrorMessage: () => {
+				throw new Error('sanitizer failed')
+			},
 		})
 
 		expect(() => observe.recordError({ code: 'E1' })).not.toThrow()
@@ -213,13 +254,13 @@ describe('ObserveSDK log and error hygiene', () => {
 			([name]) => name === 'exception',
 		)?.[1] as Record<string, unknown>
 		expect(exceptionEvent['exception.type']).toBe('E1')
-		expect(exceptionEvent).not.toHaveProperty('exception.message')
+		expect(exceptionEvent['exception.message']).toBe('E1')
 	})
 
-	it('omits the stacktrace when no parsed frames are available', () => {
+	it('sanitizes the exception message and omits an unavailable stacktrace', () => {
 		const observe = new ObserveSDK({
 			...baseOptions,
-			redactErrorMessages: true,
+			sanitizeErrorMessage: () => 'sanitized',
 		})
 		const errorMessage: ErrorMessage = {
 			event: 'flag acme-key missing',
@@ -244,21 +285,22 @@ describe('ObserveSDK log and error hygiene', () => {
 		)?.[1] as Record<string, unknown>
 		expect(exceptionEvent['exception.type']).toBe('Error')
 		expect(exceptionEvent).not.toHaveProperty('exception.stacktrace')
-		expect(exceptionEvent).not.toHaveProperty('exception.message')
+		expect(exceptionEvent['exception.message']).toBe('sanitized')
 	})
 
-	it('minimizes console errors and their status message', () => {
+	it('sanitizes console errors and their status message', () => {
+		const sanitizeErrorMessage = vi.fn(() => 'sanitized')
 		const observe = new ObserveSDK({
 			...baseOptions,
 			reportConsoleErrors: true,
-			redactErrorMessages: true,
+			sanitizeErrorMessage,
 		})
 		const message = 'flag acme-key missing'
 		observe.recordLog(message, 'error')
 
 		const logEvent = addEvent.mock.calls.find(([name]) => name === 'log')
 		expect(logEvent?.[1]).toMatchObject({
-			'log.message': 'Error',
+			'log.message': 'sanitized',
 		})
 		const exceptionEvents = addEvent.mock.calls.filter(
 			([name]) => name === 'exception',
@@ -266,10 +308,14 @@ describe('ObserveSDK log and error hygiene', () => {
 		expect(exceptionEvents).toHaveLength(2)
 		for (const [, attributes] of exceptionEvents) {
 			expect(attributes).toMatchObject({ 'exception.type': 'Error' })
-			expect(attributes).not.toHaveProperty('exception.message')
+			expect(attributes['exception.message']).toBe('sanitized')
 		}
 		expect(setStatus).toHaveBeenCalledWith(
-			expect.objectContaining({ message: 'Error' }),
+			expect.objectContaining({ message: 'sanitized' }),
+		)
+		expect(sanitizeErrorMessage).toHaveBeenCalledWith(
+			message,
+			expect.any(Error),
 		)
 		expect(
 			JSON.stringify({
@@ -279,29 +325,34 @@ describe('ObserveSDK log and error hygiene', () => {
 		).not.toContain(message)
 	})
 
-	it('preserves the Error type when minimizing console errors', () => {
+	it('preserves the Error type while sanitizing console errors', () => {
+		const sanitizeErrorMessage = vi.fn(() => 'sanitized')
 		const observe = new ObserveSDK({
 			...baseOptions,
 			reportConsoleErrors: true,
-			redactErrorMessages: true,
+			sanitizeErrorMessage,
 		})
-		observe.recordLog(new TypeError('secret'), 'error')
+		const error = new TypeError('secret')
+		observe.recordLog(error, 'error')
 
 		const exceptionEvents = addEvent.mock.calls.filter(
 			([name]) => name === 'exception',
 		)
 		expect(exceptionEvents).toHaveLength(2)
 		for (const [, attributes] of exceptionEvents) {
-			expect(attributes).toMatchObject({ 'exception.type': 'TypeError' })
-			expect(attributes).not.toHaveProperty('exception.message')
+			expect(attributes).toMatchObject({
+				'exception.type': 'TypeError',
+				'exception.message': 'sanitized',
+			})
 		}
 		expect(setStatus).toHaveBeenCalledWith(
-			expect.objectContaining({ message: 'TypeError' }),
+			expect.objectContaining({ message: 'sanitized' }),
 		)
+		expect(sanitizeErrorMessage).toHaveBeenCalledWith('secret', error)
 		expect(JSON.stringify(addEvent.mock.calls)).not.toContain('secret')
 	})
 
-	it('leaves exception messages unchanged when minimization is disabled', () => {
+	it('leaves exception messages unchanged when no sanitizer is configured', () => {
 		const observe = new ObserveSDK(baseOptions)
 		const message = 'flag acme-key missing'
 		const error = Object.assign(new Error(message), {

@@ -29,11 +29,12 @@ export type ObserveOptions = CommonOptions & {
 	 */
 	reportConsoleErrors?: boolean
 	/**
-	 * Specifies whether recorded errors omit message text and include only the
-	 * exception type and parsed stack frames.
-	 * @default false
+	 * Specifies a function to sanitize error messages before they are recorded.
+	 * It receives the original message and, when available, its Error instance.
+	 * If the function throws, the SDK records the exception type.
+	 * When omitted, error messages are recorded unchanged.
 	 */
-	redactErrorMessages?: boolean
+	sanitizeErrorMessage?: (message: string, error?: Error) => string
 	/**
 	 * Specifies which console methods to record.
 	 * The value here will be ignored if `disabledConsoleRecording` is `true`.
