@@ -14,11 +14,14 @@ import { getElementXPath } from '@opentelemetry/sdk-trace-web'
 import { AsyncTask } from '@opentelemetry/instrumentation-user-interaction/build/esnext/internal-types'
 import { ProductAnalyticsEvents } from '../types/observe'
 import * as SemanticAttributes from '@opentelemetry/semantic-conventions'
+import type { SanitizeUrlFn } from '../types/types'
+import { recordedUrl } from '../utils/recorded-url'
 const ZONE_CONTEXT_KEY = 'OT_ZONE_CONTEXT'
 const EVENT_NAVIGATION_NAME = 'Navigation:'
 
 export type UserInteractionConfig = UserInteractionInstrumentationConfig & {
 	productAnalyticsEvents?: ProductAnalyticsEvents
+	sanitizeUrl?: SanitizeUrlFn
 }
 
 function defaultShouldPreventSpanCreation() {
@@ -47,6 +50,7 @@ export class UserInteractionInstrumentation extends InstrumentationBase {
 	>()
 	private _eventNames: Set<EventName>
 	private _shouldPreventSpanCreation: ShouldPreventSpanCreation
+	private _sanitizeUrl?: SanitizeUrlFn
 
 	constructor(config: UserInteractionConfig = {}) {
 		super(
@@ -56,6 +60,7 @@ export class UserInteractionInstrumentation extends InstrumentationBase {
 		)
 
 		this._eventNames = new Set((config?.eventNames ?? []) as EventName[])
+		this._sanitizeUrl = config.sanitizeUrl
 		if (config.productAnalyticsEvents?.clicks !== false) {
 			this._eventNames.add('click')
 		}
@@ -127,15 +132,20 @@ export class UserInteractionInstrumentation extends InstrumentationBase {
 				eventName,
 				{
 					attributes: {
-						[SemanticAttributes.ATTR_URL_FULL]:
+						[SemanticAttributes.ATTR_URL_FULL]: recordedUrl(
 							window.location.href,
+							this._sanitizeUrl,
+						),
 						['event.type']: eventName,
 						['event.tag']: element.tagName,
 						['event.xpath']: xpath,
 						['event.id']: element.id,
 						['event.classname']: element.className,
 						['event.text']: element.textContent ?? '',
-						['event.url']: window.location.href,
+						['event.url']: recordedUrl(
+							window.location.href,
+							this._sanitizeUrl,
+						),
 						['viewport.width']: window.innerWidth,
 						['viewport.height']: window.innerHeight,
 					},
@@ -498,7 +508,9 @@ export class UserInteractionInstrumentation extends InstrumentationBase {
 			api.context.active(),
 		)
 		if (span && typeof span.updateName === 'function') {
-			span.updateName(`${EVENT_NAVIGATION_NAME} ${url}`)
+			span.updateName(
+				`${EVENT_NAVIGATION_NAME} ${recordedUrl(url, this._sanitizeUrl)}`,
+			)
 		}
 	}
 

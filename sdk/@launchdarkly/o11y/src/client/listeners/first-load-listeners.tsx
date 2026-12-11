@@ -15,6 +15,11 @@ import {
 } from './network-listener/utils/models'
 import { DEFAULT_URL_BLOCKLIST } from './network-listener/utils/network-sanitizer'
 import {
+	recordedSource,
+	recordedStackTrace,
+	recordedUrl,
+} from '../utils/recorded-url'
+import {
 	matchPerformanceTimingsWithRequestResponsePair,
 	shouldNetworkRequestBeRecorded,
 } from './network-listener/utils/utils'
@@ -95,17 +100,25 @@ export class FirstLoadListeners {
 							highlightThis.errors.push({
 								event: errorValue,
 								type: 'console.error',
-								url: window.location.href,
-								source: c.trace[0]?.fileName
-									? c.trace[0].fileName
-									: '',
+								url: recordedUrl(
+									window.location.href,
+									this.options.sanitizeUrl,
+								),
+								source:
+									recordedSource(
+										c.trace[0]?.fileName,
+										this.options.sanitizeUrl,
+									) ?? '',
 								lineNumber: c.trace[0]?.lineNumber
 									? c.trace[0].lineNumber
 									: 0,
 								columnNumber: c.trace[0]?.columnNumber
 									? c.trace[0].columnNumber
 									: 0,
-								stackTrace: c.trace,
+								stackTrace: recordedStackTrace(
+									c.trace,
+									this.options.sanitizeUrl,
+								),
 								timestamp: new Date().toISOString(),
 								id: randomUuidV4(),
 							})
@@ -134,7 +147,10 @@ export class FirstLoadListeners {
 					}
 					highlightThis.errors.push(e)
 				},
-				{ enablePromisePatch: this.enablePromisePatch },
+				{
+					enablePromisePatch: this.enablePromisePatch,
+					sanitizeUrl: this.options.sanitizeUrl,
+				},
 			),
 		)
 		this.listeners.push(shutdown)
@@ -324,6 +340,7 @@ export class FirstLoadListeners {
 					headersToRedact: sThis.networkHeadersToRedact,
 					headersToRecord: sThis.networkHeaderKeysToRecord,
 					requestResponseSanitizer: sThis.requestResponseSanitizer,
+					sanitizeUrl: sThis.options.sanitizeUrl,
 				}
 
 				httpResources = matchPerformanceTimingsWithRequestResponsePair(
@@ -339,10 +356,21 @@ export class FirstLoadListeners {
 					sanitizeOptions,
 				)
 			}
+
+			for (const resource of httpResources) {
+				Object.assign(resource, {
+					name: recordedUrl(resource.name, sThis.options.sanitizeUrl),
+				})
+			}
 		}
 
 		if (!sThis.disableRecordingWebSocketContents) {
 			webSocketResources = sThis.webSocketNetworkContents || []
+			for (const resource of webSocketResources) {
+				Object.assign(resource, {
+					name: recordedUrl(resource.name, sThis.options.sanitizeUrl),
+				})
+			}
 		}
 
 		return [...httpResources, ...webSocketResources]
@@ -358,6 +386,11 @@ export class FirstLoadListeners {
 			!sThis.disableRecordingWebSocketContents
 		) {
 			webSocketEvents = sThis.webSocketEventContents
+			for (const event of webSocketEvents) {
+				Object.assign(event, {
+					name: recordedUrl(event.name, sThis.options.sanitizeUrl),
+				})
+			}
 		}
 
 		return webSocketEvents

@@ -38,6 +38,7 @@ import {
 	Metric,
 	PrivacySettingOption,
 	RecordMetric,
+	SanitizeUrlFn,
 	SamplingStrategy,
 	SessionDetails,
 	StartOptions,
@@ -46,6 +47,11 @@ import {
 	determineMaskInputOptions,
 	determineTextPrivacySetting,
 } from './utils/privacy'
+import {
+	recordedSource,
+	recordedStackTrace,
+	recordedUrl,
+} from './utils/recorded-url'
 
 import {
 	FIRST_SEND_FREQUENCY,
@@ -158,6 +164,7 @@ export type HighlightClassOptions = {
 	consoleMethodsToRecord?: ConsoleMethods[]
 	recordLaunchDarklySdkLogs?: boolean
 	privacySetting?: PrivacySettingOption
+	sanitizeUrl?: SanitizeUrlFn
 	maskAllInputs?: boolean
 	maskInputOptions?: MaskInputOptions
 	maskPiiText?: boolean
@@ -586,11 +593,11 @@ export class Highlight {
 		const errorMsg: ErrorMessage = {
 			event,
 			type: type ?? 'custom',
-			url: window.location.href,
-			source: source ?? '',
+			url: recordedUrl(window.location.href, this.options.sanitizeUrl),
+			source: recordedSource(source, this.options.sanitizeUrl) ?? '',
 			lineNumber: res[0]?.lineNumber ? res[0]?.lineNumber : 0,
 			columnNumber: res[0]?.columnNumber ? res[0]?.columnNumber : 0,
-			stackTrace: res,
+			stackTrace: recordedStackTrace(res, this.options.sanitizeUrl),
 			timestamp: new Date().toISOString(),
 			payload: JSON.stringify(payload),
 			id: randomUuidV4(),
@@ -673,6 +680,7 @@ export class Highlight {
 						this.options?.serviceName ?? 'highlight-browser',
 					instrumentations: this.options?.otel?.instrumentations,
 					onHttpRequestSpan: this.options?.otel?.onHttpRequestSpan,
+					sanitizeUrl: this.options?.sanitizeUrl,
 					httpSpanNameIncludesPath:
 						this.options?.otel?.httpSpanNameIncludesPath,
 					getIntegrations: () => [...this._integrations],
@@ -853,7 +861,10 @@ SessionSecureID: ${this.sessionData.sessionSecureID}`,
 					name: MetricName.DeviceMemory,
 					value: getDeviceDetails().deviceMemory,
 					category: MetricCategory.Device,
-					group: window.location.href,
+					group: recordedUrl(
+						window.location.href,
+						this.options.sanitizeUrl,
+					),
 				})
 			}
 
@@ -892,6 +903,7 @@ SessionSecureID: ${this.sessionData.sessionSecureID}`,
 					this.privacySetting,
 					this.options.maskPiiText,
 				),
+				sanitizeUrl: this.options.sanitizeUrl,
 				maskAllInputs,
 				maskInputOptions: maskInputOptions,
 				maskTextClass: this.options.maskTextClass,
@@ -952,11 +964,12 @@ SessionSecureID: ${this.sessionData.sessionSecureID}`,
 						document.referrer.includes(window.location.origin)
 					)
 				) {
-					this.addCustomEvent<string>('Referrer', document.referrer)
-					this.addProperties(
-						{ referrer: document.referrer },
-						{ type: 'session' },
+					const referrer = recordedUrl(
+						document.referrer,
+						this.options.sanitizeUrl,
 					)
+					this.addCustomEvent<string>('Referrer', referrer)
+					this.addProperties({ referrer }, { type: 'session' })
 				}
 			}
 
@@ -1114,15 +1127,16 @@ SessionSecureID: ${this.sessionData.sessionSecureID}`,
 			}
 			this.listeners.push(
 				PathListener((url: string) => {
+					const safeUrl = recordedUrl(url, this.options.sanitizeUrl)
 					if (this.reloaded) {
-						this.addCustomEvent<string>('Reload', url)
+						this.addCustomEvent<string>('Reload', safeUrl)
 						this.reloaded = false
 						highlightThis.addProperties(
 							{ reload: true },
 							{ type: 'session' },
 						)
 					} else {
-						this.addCustomEvent<string>('Navigate', url)
+						this.addCustomEvent<string>('Navigate', safeUrl)
 					}
 				}),
 			)
@@ -1176,7 +1190,13 @@ SessionSecureID: ${this.sessionData.sessionSecureID}`,
 							addTag('web_vital.element', a.element)
 							addTag(
 								'web_vital.attribution.url',
-								a.url ? sanitizeUrl(a.url) : undefined,
+								a.url
+									? recordedUrl(
+											a.url,
+											this.options.sanitizeUrl,
+											sanitizeUrl(a.url),
+										)
+									: undefined,
 							)
 							break
 						}
@@ -1210,7 +1230,10 @@ SessionSecureID: ${this.sessionData.sessionSecureID}`,
 					this.recordGauge({
 						name,
 						value,
-						group: window.location.href,
+						group: recordedUrl(
+							window.location.href,
+							this.options.sanitizeUrl,
+						),
 						category: MetricCategory.WebVital,
 						tags: tags.length ? tags : undefined,
 					})
@@ -1245,7 +1268,10 @@ SessionSecureID: ${this.sessionData.sessionSecureID}`,
 									name,
 									value: value as number,
 									category: MetricCategory.Performance,
-									group: window.location.href,
+									group: recordedUrl(
+										window.location.href,
+										this.options.sanitizeUrl,
+									),
 									tags,
 								})
 							}
@@ -1279,21 +1305,28 @@ SessionSecureID: ${this.sessionData.sessionSecureID}`,
 										name,
 										value,
 										category: MetricCategory.Performance,
-										group: window.location.href,
+										group: recordedUrl(
+											window.location.href,
+											this.options.sanitizeUrl,
+										),
 									}),
 							)
 					}, this._recordingStartTime),
 				)
 				this.listeners.push(
-					JankListener((payload: JankPayload) => {
-						this.addCustomEvent('Jank', stringify(payload))
-						this.recordGauge({
-							name: 'Jank',
-							value: payload.jankAmount,
-							category: MetricCategory.WebVital,
-							group: payload.querySelector,
-						})
-					}, this._recordingStartTime),
+					JankListener(
+						(payload: JankPayload) => {
+							this.addCustomEvent('Jank', stringify(payload))
+							this.recordGauge({
+								name: 'Jank',
+								value: payload.jankAmount,
+								category: MetricCategory.WebVital,
+								group: payload.querySelector,
+							})
+						},
+						this._recordingStartTime,
+						this.options.sanitizeUrl,
+					),
 				)
 			}
 
@@ -1375,31 +1408,31 @@ SessionSecureID: ${this.sessionData.sessionSecureID}`,
 			name: MetricName.ViewportHeight,
 			value: height,
 			category: MetricCategory.Device,
-			group: window.location.href,
+			group: recordedUrl(window.location.href, this.options.sanitizeUrl),
 		})
 		this.recordGauge({
 			name: MetricName.ViewportWidth,
 			value: width,
 			category: MetricCategory.Device,
-			group: window.location.href,
+			group: recordedUrl(window.location.href, this.options.sanitizeUrl),
 		})
 		this.recordGauge({
 			name: MetricName.ScreenHeight,
 			value: availHeight,
 			category: MetricCategory.Device,
-			group: window.location.href,
+			group: recordedUrl(window.location.href, this.options.sanitizeUrl),
 		})
 		this.recordGauge({
 			name: MetricName.ScreenWidth,
 			value: availWidth,
 			category: MetricCategory.Device,
-			group: window.location.href,
+			group: recordedUrl(window.location.href, this.options.sanitizeUrl),
 		})
 		this.recordGauge({
 			name: MetricName.ViewportArea,
 			value: height * width,
 			category: MetricCategory.Device,
-			group: window.location.href,
+			group: recordedUrl(window.location.href, this.options.sanitizeUrl),
 		})
 	}
 
@@ -1780,5 +1813,6 @@ export type {
 	Metric,
 	MixpanelIntegrationOptions,
 	RequestResponsePair,
+	SanitizeUrlFn,
 	SessionDetails,
 }

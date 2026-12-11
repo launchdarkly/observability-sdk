@@ -11,9 +11,13 @@ import { ObserveSDK } from './observe'
 import { LDObserve } from './LDObserve'
 import * as otel from '../client/otel'
 import { CustomBatchSpanProcessor } from '../client/otel'
+import { recordException } from '../client/otel/recordException'
 import { LocationChangeInstrumentation } from '../client/otel/location-change'
 import { UserInteractionInstrumentation } from '../client/otel/user-interaction'
 import { LD_PAGE_VIEW_SPAN_NAME } from '../integrations/launchdarkly'
+import * as longtaskListener from '../client/listeners/longtask-listener'
+import * as performanceListener from '../client/listeners/performance-listener/performance-listener'
+import * as webVitalsListener from '../client/listeners/web-vitals-listener/web-vitals-listener'
 
 const newObserveSDK = () =>
 	new ObserveSDK({
@@ -361,6 +365,132 @@ describe('ObserveSDK global attributes', () => {
 			expect(add.mock.calls[0][1]).not.toHaveProperty('utm_campaign')
 		})
 	})
+
+	it('rewrites URL attributes on ended spans when a sanitizer is configured', async () => {
+		const exporter = new InMemorySpanExporter()
+		const sanitizeUrl = (url: string) => {
+			const parsed = new URL(url)
+			return `${parsed.origin}${parsed.pathname}`
+		}
+		const processor = new CustomBatchSpanProcessor(
+			exporter,
+			{},
+			undefined,
+			sanitizeUrl,
+		)
+		const provider = new WebTracerProvider({
+			spanProcessors: [processor],
+		})
+		const span = provider
+			.getTracer('url-sanitization')
+			.startSpan('request', {
+				attributes: {
+					'url.full':
+						'https://app.example.com/flags?projectKey=acme-prod',
+					'url.query': '?projectKey=acme-prod',
+					'url.query_params.projectKey': 'acme-prod',
+				},
+			})
+		span.end()
+
+		await processor.forceFlush()
+
+		const recordedSpan = exporter.getFinishedSpans()[0]
+		expect(recordedSpan.attributes['url.full']).toBe(
+			'https://app.example.com/flags',
+		)
+		expect(recordedSpan.attributes['url.query']).toBe('')
+		expect(
+			recordedSpan.attributes['url.query_params.projectKey'],
+		).toBeUndefined()
+		await processor.shutdown()
+	})
+
+	it('sanitizes URLs in exception stack traces when ending spans', async () => {
+		const exporter = new InMemorySpanExporter()
+		const sanitizeUrl = vi.fn((url: string) =>
+			url.split('?')[0].replace('/src/feature.ts', '/src/REDACTED.ts'),
+		)
+		const processor = new CustomBatchSpanProcessor(
+			exporter,
+			{},
+			undefined,
+			sanitizeUrl,
+		)
+		const provider = new WebTracerProvider({
+			spanProcessors: [processor],
+		})
+		const error = new Error('failed')
+		error.stack = [
+			'Error: failed',
+			'    at fetch (https://app.example.com/flags?project=secret:12:34)',
+			'    at /src/feature.ts:56:78',
+		].join('\n')
+		const logStackTrace = [
+			'Error: log',
+			'    at fetch (https://app.example.com/static/app.js?token=secret:10:5)',
+		].join('\n')
+		const span = provider
+			.getTracer('exception-sanitization')
+			.startSpan('error')
+
+		recordException(span, error, {})
+		span.addEvent('log', { 'code.stacktrace': logStackTrace })
+		span.end()
+		await processor.forceFlush()
+
+		const recordedSpan = exporter.getFinishedSpans()[0]
+		expect(
+			recordedSpan.events[0]?.attributes?.['exception.stacktrace'],
+		).toBe(
+			[
+				'Error: failed',
+				'    at fetch (https://app.example.com/flags:12:34)',
+				'    at /src/REDACTED.ts:56:78',
+			].join('\n'),
+		)
+		expect(recordedSpan.events[1]?.attributes?.['code.stacktrace']).toBe(
+			[
+				'Error: log',
+				'    at fetch (https://app.example.com/static/app.js:10:5)',
+			].join('\n'),
+		)
+		expect(sanitizeUrl).toHaveBeenCalledWith(
+			'https://app.example.com/flags?project=secret',
+		)
+		expect(sanitizeUrl).toHaveBeenCalledWith('/src/feature.ts')
+		expect(sanitizeUrl).toHaveBeenCalledWith(
+			'https://app.example.com/static/app.js?token=REDACTED',
+		)
+		await processor.shutdown()
+	})
+
+	it('does not throw when sanitized span URLs cannot be parsed', async () => {
+		const exporter = new InMemorySpanExporter()
+		const processor = new CustomBatchSpanProcessor(
+			exporter,
+			{},
+			undefined,
+			() => 'https://[redacted]/x',
+		)
+		const provider = new WebTracerProvider({
+			spanProcessors: [processor],
+		})
+		const span = provider
+			.getTracer('invalid-url-sanitization')
+			.startSpan('request', {
+				attributes: {
+					'url.full': 'https://app.example.com/private?key=secret',
+					'url.path': '/private',
+					'url.query': '?key=secret',
+				},
+			})
+
+		expect(() => span.end()).not.toThrow()
+		await processor.forceFlush()
+		expect(exporter.getFinishedSpans()).toHaveLength(1)
+		await processor.shutdown()
+	})
 })
 
 describe('ObserveSDK.start', () => {
@@ -450,5 +580,179 @@ describe('LDObserve.setAttributes buffering', () => {
 		expect(observe.getGlobalAttributes()).toEqual({
 			utm_campaign: 'spring',
 		})
+	})
+})
+
+describe('WebVitals URL attributes', () => {
+	afterEach(() => {
+		vi.restoreAllMocks()
+	})
+
+	it('derives the group from the sanitized href path and preserves the default', () => {
+		const originalPath = `${window.location.pathname}${window.location.search}${window.location.hash}`
+		window.history.replaceState(null, '', '/private?mode=private')
+		let webVitalsCallback:
+			| Parameters<typeof webVitalsListener.WebVitalsListener>[0]
+			| undefined
+		vi.spyOn(webVitalsListener, 'WebVitalsListener').mockImplementation(
+			(callback) => {
+				webVitalsCallback = callback
+				return () => {}
+			},
+		)
+
+		const createObserve = (sanitizeUrl?: (url: string) => string) =>
+			new ObserveSDK({
+				backendUrl: 'https://pub.example.com',
+				otel: { otlpEndpoint: 'https://otel.example.com' },
+				projectId: '1',
+				sessionSecureId: 'test-session',
+				environment: 'test',
+				disableConsoleRecording: true,
+				enablePerformanceRecording: false,
+				enableLongtaskRecording: false,
+				enableReportingObserver: false,
+				sanitizeUrl,
+			})
+
+		const recordWebVital = (observe: ObserveSDK) => {
+			const recordGauge = vi
+				.spyOn(observe, 'recordGauge')
+				.mockImplementation(() => {})
+			;(observe as any).setupListeners()
+			recordGauge.mockClear()
+			webVitalsCallback?.({
+				name: 'TTFB',
+				value: 1,
+				attribution: {},
+			} as any)
+			return recordGauge.mock.calls[0]?.[0]
+		}
+
+		try {
+			const sanitizedMetric = recordWebVital(
+				createObserve((url) =>
+					url.includes('?mode=private')
+						? url.replace(
+								'/private?mode=private',
+								'/from-full-href',
+							)
+						: url.replace('/private', '/from-path'),
+				),
+			)
+			const defaultMetric = recordWebVital(createObserve())
+
+			expect(sanitizedMetric?.attributes?.group).toBe('/from-full-href')
+			expect(defaultMetric?.attributes?.group).toBe('/private')
+		} finally {
+			window.history.replaceState(null, '', originalPath)
+		}
+	})
+})
+
+describe('performance URL attributes', () => {
+	afterEach(() => {
+		vi.restoreAllMocks()
+	})
+
+	it('sanitizes the group on performance gauges', () => {
+		const originalPath = `${window.location.pathname}${window.location.search}${window.location.hash}`
+		window.history.replaceState(null, '', '/private?mode=private')
+		let performanceCallback:
+			| Parameters<typeof performanceListener.PerformanceListener>[0]
+			| undefined
+		vi.spyOn(performanceListener, 'PerformanceListener').mockImplementation(
+			(callback) => {
+				performanceCallback = callback
+				return () => {}
+			},
+		)
+		vi.spyOn(webVitalsListener, 'WebVitalsListener').mockImplementation(
+			() => () => {},
+		)
+
+		const observe = new ObserveSDK({
+			backendUrl: 'https://pub.example.com',
+			otel: { otlpEndpoint: 'https://otel.example.com' },
+			projectId: '1',
+			sessionSecureId: 'test-session',
+			environment: 'test',
+			disableConsoleRecording: true,
+			enableLongtaskRecording: false,
+			enableReportingObserver: false,
+			sanitizeUrl: (url) => url.replace('?mode=private', ''),
+		})
+		const recordGauge = vi
+			.spyOn(observe, 'recordGauge')
+			.mockImplementation(() => {})
+
+		try {
+			;(observe as any).setupListeners()
+			recordGauge.mockClear()
+			performanceCallback?.({
+				usedJSHeapSize: 1,
+				relativeTimestamp: 1,
+			})
+
+			expect(recordGauge).toHaveBeenCalledWith(
+				expect.objectContaining({
+					name: 'usedJSHeapSize',
+					attributes: expect.objectContaining({
+						group: `${window.location.origin}/private`,
+					}),
+				}),
+			)
+		} finally {
+			window.history.replaceState(null, '', originalPath)
+		}
+	})
+
+	it('sanitizes long-task container source URLs', () => {
+		let longtaskCallback:
+			| Parameters<typeof longtaskListener.LongtaskListener>[0]
+			| undefined
+		vi.spyOn(longtaskListener, 'LongtaskListener').mockImplementation(
+			(callback) => {
+				longtaskCallback = callback
+				return () => {}
+			},
+		)
+		vi.spyOn(webVitalsListener, 'WebVitalsListener').mockImplementation(
+			() => () => {},
+		)
+
+		const observe = new ObserveSDK({
+			backendUrl: 'https://pub.example.com',
+			otel: { otlpEndpoint: 'https://otel.example.com' },
+			projectId: '1',
+			sessionSecureId: 'test-session',
+			environment: 'test',
+			disableConsoleRecording: true,
+			enablePerformanceRecording: false,
+			enableLongtaskRecording: true,
+			enableReportingObserver: false,
+			sanitizeUrl: (url) => url.replace('?mode=private', ''),
+		})
+		const recordHistogram = vi
+			.spyOn(observe, 'recordHistogram')
+			.mockImplementation(() => {})
+
+		;(observe as any).setupListeners()
+		recordHistogram.mockClear()
+		longtaskCallback?.({
+			name: 'self',
+			duration: 100,
+			startTime: 0,
+			containerSrc: 'https://app.example.com/frame?mode=private',
+		})
+
+		expect(recordHistogram).toHaveBeenCalledWith(
+			expect.objectContaining({
+				name: 'long_task.duration',
+				attributes: expect.objectContaining({
+					container_src: 'https://app.example.com/frame',
+				}),
+			}),
+		)
 	})
 })

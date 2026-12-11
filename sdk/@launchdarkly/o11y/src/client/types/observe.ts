@@ -3,9 +3,15 @@ import type {
 	NetworkRecordingOptions,
 	OtelOptions,
 } from './client'
-import type { CommonOptions } from './types'
+import type { CommonOptions, SanitizeUrlFn } from './types'
 
 export type ObserveOptions = CommonOptions & {
+	/**
+	 * Receives absolute and relative URLs. It may be called more than once
+	 * with its own output, so it must be idempotent. If it throws, only the
+	 * origin is recorded.
+	 */
+	sanitizeUrl?: SanitizeUrlFn
 	/**
 	 * Specifies where the backend of the app lives. If specified, the SDK will attach the
 	 * traceparent header to outgoing requests whose destination URLs match a substring

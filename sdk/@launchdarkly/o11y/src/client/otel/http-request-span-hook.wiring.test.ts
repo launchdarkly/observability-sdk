@@ -42,6 +42,7 @@ vi.mock('@opentelemetry/instrumentation-xml-http-request', () => ({
 import { setupBrowserTracing, shutdown } from './index'
 import type { ExportSampler } from './sampling/ExportSampler'
 import type { HttpSpanRequest } from '../types/client'
+import type { RequestResponsePair } from '../listeners/network-listener/utils/models'
 
 const sampler = {
 	shouldSample: () => ({ sample: true }),
@@ -139,6 +140,47 @@ describe('onHttpRequestSpan wiring', () => {
 		})
 		expect(calls).toEqual([{ type: 'xhr', method: 'GET', url }])
 		expect(span.name).toBe(`GET ${ROUTE}`)
+	})
+})
+
+describe('request-response URL sanitization order', () => {
+	afterEach(async () => {
+		await shutdown()
+	})
+
+	it('lets request-response filters match the built-in sanitized URL', () => {
+		captured.fetch = captured.xhr = undefined
+		const rawUrl = 'https://app.example.com/projects/private-path'
+		const requestResponseSanitizer = vi.fn((pair: RequestResponsePair) =>
+			pair.request.url.includes('/private-path') ? null : pair,
+		)
+		setupBrowserTracing(
+			{
+				projectId: 'p',
+				sessionSecureId: 's',
+				otlpEndpoint: 'https://otel.invalid',
+				backendUrl: 'https://pub.invalid',
+				sanitizeUrl: (url) => url.replace('/private-path', '/REDACTED'),
+				networkRecordingOptions: {
+					enabled: true,
+					requestResponseSanitizer,
+				},
+			},
+			sampler,
+		)
+
+		const span = makeSpan(rawUrl, 'GET')
+		captured.fetch.applyCustomAttributesOnSpan(
+			span,
+			{ method: 'GET' },
+			new Response('{}', { status: 200 }),
+		)
+
+		expect(requestResponseSanitizer).toHaveBeenCalledOnce()
+		expect(requestResponseSanitizer.mock.calls[0][0].request.url).toBe(
+			rawUrl,
+		)
+		expect(span.attributes['highlight.record']).toBe(false)
 	})
 })
 
