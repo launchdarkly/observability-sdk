@@ -375,7 +375,7 @@ describe('ObserveSDK log and error hygiene', () => {
 			timestamp: new Date().toISOString(),
 			error: new Error('outer error'),
 			payload: JSON.stringify({
-				'exception.cause': JSON.stringify(cause),
+				'exception.cause': cause,
 			}),
 			id: 'test-error',
 		}
@@ -413,6 +413,84 @@ describe('ObserveSDK log and error hygiene', () => {
 		).not.toContain(cause)
 	})
 
+	it('sanitizes numeric-like payload causes as strings', () => {
+		const sanitizeErrorMessage = vi.fn(
+			(message: string) => `sanitized:${message}`,
+		)
+		const observe = new ObserveSDK({
+			...baseOptions,
+			sanitizeErrorMessage,
+		})
+		const cause = '123'
+		const errorMessage: ErrorMessage = {
+			event: 'outer error',
+			type: 'custom',
+			url: window.location.href,
+			source: 'frontend',
+			lineNumber: 0,
+			columnNumber: 0,
+			stackTrace: [],
+			timestamp: new Date().toISOString(),
+			error: new Error('outer error'),
+			payload: JSON.stringify({
+				'exception.cause': cause,
+			}),
+			id: 'test-error',
+		}
+		;(
+			observe as unknown as {
+				_recordErrorMessage: (errorMessage: ErrorMessage) => void
+			}
+		)._recordErrorMessage(errorMessage)
+
+		const spanAttributes = setAttributes.mock.calls
+			.map(([attributes]) => attributes)
+			.find((attributes) => attributes.event !== undefined)
+		expect(sanitizeErrorMessage).toHaveBeenCalledWith(cause, undefined)
+		expect(spanAttributes['exception.cause']).toBe(
+			JSON.stringify('sanitized:123'),
+		)
+	})
+
+	it('preserves quotes in payload cause strings', () => {
+		const sanitizeErrorMessage = vi.fn(
+			(message: string) => `sanitized:${message}`,
+		)
+		const observe = new ObserveSDK({
+			...baseOptions,
+			sanitizeErrorMessage,
+		})
+		const cause = '"acme"'
+		const errorMessage: ErrorMessage = {
+			event: 'outer error',
+			type: 'custom',
+			url: window.location.href,
+			source: 'frontend',
+			lineNumber: 0,
+			columnNumber: 0,
+			stackTrace: [],
+			timestamp: new Date().toISOString(),
+			error: new Error('outer error'),
+			payload: JSON.stringify({
+				'exception.cause': cause,
+			}),
+			id: 'test-error',
+		}
+		;(
+			observe as unknown as {
+				_recordErrorMessage: (errorMessage: ErrorMessage) => void
+			}
+		)._recordErrorMessage(errorMessage)
+
+		const spanAttributes = setAttributes.mock.calls
+			.map(([attributes]) => attributes)
+			.find((attributes) => attributes.event !== undefined)
+		expect(sanitizeErrorMessage).toHaveBeenCalledWith(cause, undefined)
+		expect(spanAttributes['exception.cause']).toBe(
+			JSON.stringify('sanitized:"acme"'),
+		)
+	})
+
 	it('drops a payload cause when the error has its own cause', () => {
 		const sanitizeErrorMessage = vi.fn((message: string) =>
 			message.replace('acme-key', 'safe-key'),
@@ -436,7 +514,7 @@ describe('ObserveSDK log and error hygiene', () => {
 			timestamp: new Date().toISOString(),
 			error,
 			payload: JSON.stringify({
-				'exception.cause': JSON.stringify(payloadCause),
+				'exception.cause': payloadCause,
 			}),
 			id: 'test-error',
 		}

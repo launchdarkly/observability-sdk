@@ -625,14 +625,8 @@ export class ObserveSDK implements Observe {
 				payloadCause !== undefined &&
 				(exception as Error).cause === undefined
 			) {
-				let cause: unknown = payloadCause
-				try {
-					if (typeof payloadCause === 'string') {
-						cause = JSON.parse(payloadCause)
-					}
-				} catch (e) {}
 				const sanitizedCause = formatSanitizedCause(
-					cause,
+					payloadCause,
 					sanitizeErrorMessage,
 				)
 				if (sanitizedCause !== undefined) {
