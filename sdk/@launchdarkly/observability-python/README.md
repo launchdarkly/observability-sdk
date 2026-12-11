@@ -60,6 +60,43 @@ observe.remove_attributes(["deployment.region"])
 - A span gets the global attributes that are set when it starts.
 - Global attributes are stored in memory, shared by all threads in the process, and are not persisted.
 
+## LLM prompt and response content
+
+The plugin automatically instruments common LLM libraries (OpenAI, Anthropic, Cohere, LangChain,
+LlamaIndex, Haystack, Replicate, Vertex AI, and watsonx). By default, these spans include prompt
+and response content. Set `capture_content=False` to leave content out. Model names, token usage,
+and timing are still recorded.
+
+```python
+ObservabilityPlugin(
+    ObservabilityConfig(
+        service_name="your-service-name",
+        capture_content=False,
+    )
+)
+```
+
+- These instrumentations read the `TRACELOOP_TRACE_CONTENT` environment variable each time they
+  record a span. When `capture_content=False` and the variable is not set, the plugin sets it to
+  `false`. If you set the variable yourself, the plugin leaves it unchanged and it takes
+  precedence. Content is recorded only when the variable is unset, empty, or `true`.
+- If you also use the LaunchDarkly AI SDK, its `capture_content` setting only covers spans the AI
+  SDK creates. To keep content out of all spans, turn it off in both places:
+
+  ```python
+  from launchdarkly_ai_server import SDKOptions, configure
+
+  configure(options=SDKOptions(capture_content=False))
+
+  ObservabilityPlugin(ObservabilityConfig(capture_content=False))
+  ```
+
+  Alternatively, set `TRACELOOP_TRACE_CONTENT=false` in the environment for the plugin and
+  configure the AI SDK as above.
+- Vector database instrumentations (Chroma, Pinecone, Qdrant, Weaviate) do not use this setting
+  and can record query data and results. To stop them, add them to `disabled_instrumentations`,
+  for example `disabled_instrumentations=["chromadb", "pinecone_client"]`.
+
 ## Custom span and log processors
 
 Pass OpenTelemetry processors with the `span_processors` and `log_processors` options. They run in

@@ -33,7 +33,7 @@ from opentelemetry.instrumentation import auto_instrumentation
 from ldobserve.config import ObservabilityConfig
 from ldobserve.observe import _ObserveInstance
 import ldobserve.observe as observe
-from ldobserve.config import _ProcessedConfig
+from ldobserve.config import _ProcessedConfig, TRACELOOP_TRACE_CONTENT
 import ldobserve.observe
 from ldobserve._otel.configuration import _OTELConfiguration
 from ldclient.plugin import Plugin, EnvironmentMetadata, PluginMetadata
@@ -115,9 +115,42 @@ def _extend_disabled_instrumentations(*instrumentations: str) -> None:
     _extend_environment_list(OTEL_PYTHON_DISABLED_INSTRUMENTATIONS, *instrumentations)
 
 
+def _configure_content_capture(capture_content: Optional[bool]) -> None:
+    """
+    Apply the content capture setting to the bundled OpenLLMetry (Traceloop) LLM instrumentations.
+
+    These instrumentations have no constructor or configuration option for content capture. They
+    read the TRACELOOP_TRACE_CONTENT environment variable each time they record a span, so the
+    variable is set here when content capture is disabled. A value the user has already set is
+    never changed.
+
+    Args:
+        capture_content: The value of :attr:`ObservabilityConfig.capture_content`. None means
+                         the user did not set it, and content capture stays on.
+    """
+    current = os.getenv(TRACELOOP_TRACE_CONTENT)
+    if current:
+        # Match the instrumentations, which record content only when the value is "true".
+        env_capture_content = current.lower() == "true"
+        if capture_content is not None and env_capture_content != capture_content:
+            logging.getLogger(__name__).warning(
+                "ObservabilityConfig.capture_content is %s, but the %s environment variable "
+                "is set to %r. The environment variable takes precedence for LLM "
+                "instrumentations.",
+                capture_content,
+                TRACELOOP_TRACE_CONTENT,
+                current,
+            )
+        return
+
+    if capture_content is False:
+        os.environ[TRACELOOP_TRACE_CONTENT] = "false"
+
+
 class ObservabilityPlugin(Plugin):
     def __init__(self, config: Optional[ObservabilityConfig] = None):
-        self._config = _ProcessedConfig(config or ObservabilityConfig())
+        config = config or ObservabilityConfig()
+        self._config = _ProcessedConfig(config)
         # Instruct auto-instrumentation to not instrument logging.
         # We will either have already done it, or it is disabled.
         _extend_disabled_instrumentations("logging")
@@ -137,6 +170,8 @@ class ObservabilityPlugin(Plugin):
 
             if resource_detectors:
                 _extend_experimental_resource_detectors(*resource_detectors)
+
+        _configure_content_capture(config.capture_content)
 
         auto_instrumentation.initialize()
 
