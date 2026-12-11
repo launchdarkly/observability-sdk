@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.0](https://github.com/launchdarkly/observability-sdk/compare/o11y-1.9.0...o11y-1.10.0) (2026-12-11)
+
+
+### Features
+
+* **o11y:** send initiator_type on resource fetch spans ([#923](https://github.com/launchdarkly/observability-sdk/issues/923)) ([bcc1c6e](https://github.com/launchdarkly/observability-sdk/commit/bcc1c6e114d50e0e846e06deefbe4d1b4267de62))
+
 ## [1.9.0](https://github.com/launchdarkly/observability-sdk/compare/o11y-1.8.0...o11y-1.9.0) (2026-12-09)
 
 

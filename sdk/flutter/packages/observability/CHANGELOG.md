@@ -2,6 +2,17 @@
 
 All notable changes to the LaunchDarkly Observability SDK for Flutter will be documented in this file. This project adheres to [Semantic Versioning](https://semver.org).
 
+## [2.0.0](https://github.com/launchdarkly/observability-sdk/compare/launchdarkly_flutter_observability-1.1.1...launchdarkly_flutter_observability-2.0.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* **flutter:** Update native SDKs to iOS 0.59.0 and Android 0.71.0, and drop CocoaPods support ([#941](https://github.com/launchdarkly/observability-sdk/issues/941))
+
+### Features
+
+* **flutter:** Update native SDKs to iOS 0.59.0 and Android 0.71.0, and drop CocoaPods support ([#941](https://github.com/launchdarkly/observability-sdk/issues/941)) ([c219577](https://github.com/launchdarkly/observability-sdk/commit/c219577f901304b22894c637123a4ad658294e65))
+
 ## [1.1.1](https://github.com/launchdarkly/observability-sdk/compare/launchdarkly_flutter_observability-1.1.0...launchdarkly_flutter_observability-1.1.1) (2026-12-08)
 
 
