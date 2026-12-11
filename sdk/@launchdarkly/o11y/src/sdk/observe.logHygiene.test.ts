@@ -219,6 +219,107 @@ describe('ObserveSDK log and error hygiene', () => {
 		expect(spanAttributes.event).toBe('ErrorBoundary: sanitized')
 	})
 
+	it('unquotes JSON string events before sanitizing them', () => {
+		const sanitizeErrorMessage = vi.fn(
+			(message: string) => `sanitized:${message}`,
+		)
+		const observe = new ObserveSDK({
+			...baseOptions,
+			sanitizeErrorMessage,
+		})
+		const message = 'flag acme-key missing'
+		const error = new Error(message)
+		const errorMessage: ErrorMessage = {
+			event: JSON.stringify(message),
+			type: 'custom',
+			url: window.location.href,
+			source: 'frontend',
+			lineNumber: 0,
+			columnNumber: 0,
+			stackTrace: [],
+			timestamp: new Date().toISOString(),
+			error,
+			id: 'test-error',
+		}
+		;(
+			observe as unknown as {
+				_recordErrorMessage: (errorMessage: ErrorMessage) => void
+			}
+		)._recordErrorMessage(errorMessage)
+
+		const spanAttributes = setAttributes.mock.calls
+			.map(([attributes]) => attributes)
+			.find((attributes) => attributes.event !== undefined)
+		expect(sanitizeErrorMessage).toHaveBeenNthCalledWith(1, message, error)
+		expect(spanAttributes.event).toBe(`sanitized:${message}`)
+	})
+
+	it('passes non-string JSON and non-JSON events unchanged to the sanitizer', () => {
+		const sanitizeErrorMessage = vi.fn(
+			(message: string) => `sanitized:${message}`,
+		)
+		const observe = new ObserveSDK({
+			...baseOptions,
+			sanitizeErrorMessage,
+		})
+		const events = [
+			JSON.stringify({ reason: 'x' }),
+			'flag acme-key missing',
+		]
+
+		for (const event of events) {
+			const error = new Error('original error')
+			const errorMessage: ErrorMessage = {
+				event,
+				type: 'custom',
+				url: window.location.href,
+				source: 'frontend',
+				lineNumber: 0,
+				columnNumber: 0,
+				stackTrace: [],
+				timestamp: new Date().toISOString(),
+				error,
+				id: 'test-error',
+			}
+			;(
+				observe as unknown as {
+					_recordErrorMessage: (errorMessage: ErrorMessage) => void
+				}
+			)._recordErrorMessage(errorMessage)
+
+			expect(sanitizeErrorMessage).toHaveBeenCalledWith(event, error)
+			const spanAttributes = setAttributes.mock.calls.at(-1)?.[0]
+			expect(spanAttributes?.event).toBe(`sanitized:${event}`)
+		}
+	})
+
+	it('leaves JSON-quoted events unchanged when no sanitizer is configured', () => {
+		const observe = new ObserveSDK(baseOptions)
+		const event = JSON.stringify('flag acme-key missing')
+		const errorMessage: ErrorMessage = {
+			event,
+			type: 'custom',
+			url: window.location.href,
+			source: 'frontend',
+			lineNumber: 0,
+			columnNumber: 0,
+			stackTrace: [],
+			timestamp: new Date().toISOString(),
+			error: new Error('flag acme-key missing'),
+			id: 'test-error',
+		}
+		;(
+			observe as unknown as {
+				_recordErrorMessage: (errorMessage: ErrorMessage) => void
+			}
+		)._recordErrorMessage(errorMessage)
+
+		const spanAttributes = setAttributes.mock.calls
+			.map(([attributes]) => attributes)
+			.find((attributes) => attributes.event !== undefined)
+		expect(spanAttributes.event).toBe(event)
+	})
+
 	it('sanitizes string exceptions as Errors', () => {
 		const sanitizeErrorMessage = vi.fn(() => 'sanitized')
 		const observe = new ObserveSDK({
