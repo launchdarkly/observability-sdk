@@ -39,6 +39,92 @@ const client = new LDClient(
 );
 ```
 
+### How telemetry is delivered
+
+The SDK picks its pipeline by platform, like the LaunchDarkly Flutter SDK:
+
+- **iOS and Android.** The package ships a native module that starts the LaunchDarkly iOS and
+  Android observability SDKs. Spans you create in JavaScript are batched and handed to the
+  native SDK. Logs, metrics, errors, `track` events, screen views and clicks are handed over too.
+  The native SDK owns the session, sampling, buffering and delivery. It also records app launch,
+  app lifecycle, and taps. The module works on both the New Architecture (TurboModules) and the
+  Legacy Architecture (bridge).
+- **Web (react-native-web).** The `browser` / `.web` entry point delegates to the browser SDK,
+  `@launchdarkly/observability`.
+- **No native module** (for example Expo Go, or a native start failure). The SDK falls back to
+  exporting OTLP directly from JavaScript.
+
+Session replay (`@launchdarkly/session-replay-react-native`) uses the same native module, so
+registering both plugins starts one native SDK.
+
+### Options
+
+The options match the Flutter SDK's `ObservabilityOptions`:
+
+```typescript
+import {
+  Observability,
+  ObservabilityLogLevel,
+} from '@launchdarkly/observability-react-native';
+
+new Observability({
+  serviceName: 'my-react-native-app',
+  serviceVersion: '1.0.0',
+  attributes: { team: 'mobile' },
+  contextFriendlyName: (context) => context.email,
+  logsApiLevel: ObservabilityLogLevel.warn,
+  traces: { includeErrors: true, includeSpans: true },
+  metricsEnabled: true,
+  analytics: { taps: true, views: true, trackEvents: true, appLifecycle: true, appLaunch: true },
+  instrumentation: { launchTimes: true, crashReporting: false },
+});
+```
+
+The earlier option names still work but are deprecated:
+
+| Deprecated | Use instead |
+| --- | --- |
+| `resourceAttributes` | `attributes` |
+| `sessionTimeout` | `sessionBackgroundTimeout` |
+| `disableErrorTracking: true` | `traces: { includeErrors: false }` |
+| `disableTraces: true` | `traces: { includeSpans: false }` |
+| `disableLogs: true` | `logsApiLevel: ObservabilityLogLevel.none` |
+| `disableMetrics: true` | `metricsEnabled: false` |
+
+### Logs, exceptions, screen views and clicks
+
+```typescript
+import { LDObserve, LogSeverity } from '@launchdarkly/observability-react-native';
+
+LDObserve.recordLog('Checkout failed', {
+  severity: LogSeverity.error,
+  properties: { cartId: 'cart-7' },
+});
+
+LDObserve.recordException(error, { properties: { screen: 'checkout' } });
+
+LDObserve.trackScreenView('Checkout', { screenClass: 'CheckoutScreen' });
+
+LDObserve.trackClick({ id: 'checkout.pay_button', x: 120, y: 640 });
+```
+
+`recordLog(message, level, attributes)` and `recordError(error)` keep working. `LDObserve.nativeVersion`
+returns the version of the native SDK. On web it is an empty string. `LDObserve.shutdown()` stops the
+SDK and flushes pending telemetry.
+
+### Without a LaunchDarkly client
+
+`initStandalone` starts observability (and optionally session replay) without a feature flag client:
+
+```typescript
+await LDObserve.initStandalone('YOUR_MOBILE_KEY', {
+  observability: { serviceName: 'my-react-native-app' },
+  replay: { isEnabled: true },
+});
+```
+
+On web, standalone session replay needs `@launchdarkly/session-replay` installed.
+
 ### Attributes on all telemetry
 
 Use `setAttributes` to tag every span, log, error and metric recorded after the

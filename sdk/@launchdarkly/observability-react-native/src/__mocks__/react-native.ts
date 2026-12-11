@@ -17,6 +17,17 @@ export const AppState: {
 
 export const NativeModules = {}
 
+export const TurboModuleRegistry: { get: Mock; getEnforcing: Mock } = {
+	get: vi.fn(() => null),
+	getEnforcing: vi.fn(() => {
+		throw new Error('TurboModuleRegistry.getEnforcing is not mocked')
+	}),
+}
+
+export const PixelRatio = {
+	get: () => 1,
+}
+
 export const DeviceEventEmitter: {
 	addListener: Mock
 	removeListener: Mock
@@ -34,6 +45,8 @@ export default {
 	Platform,
 	AppState,
 	NativeModules,
+	TurboModuleRegistry,
+	PixelRatio,
 	DeviceEventEmitter,
 	NativeEventEmitter,
 } as const

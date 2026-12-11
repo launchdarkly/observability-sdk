@@ -1,5 +1,4 @@
 const path = require('path');
-const pkg = require('../package.json');
 
 module.exports = {
   project: {
@@ -11,8 +10,10 @@ module.exports = {
     },
   },
   dependencies: {
-    [pkg.name]: {
-      root: path.join(__dirname, '..'),
+    // The native module ships in @launchdarkly/observability-react-native; the session replay
+    // package is JavaScript only.
+    '@launchdarkly/observability-react-native': {
+      root: path.join(__dirname, '../../observability-react-native'),
       platforms: {
         // Codegen script incorrectly fails without this
         // So we explicitly specify the platforms with empty object

@@ -1,0 +1,262 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { _setNativeBridgeForTesting } from './bridge'
+import { nativeObservability } from './NativeObservability'
+import { createFakeBridge, type FakeBridge } from '../__mocks__/fakeBridge'
+import {
+	toSeverityNumber,
+	toWireObservabilityOptions,
+	toWireSessionReplayOptions,
+} from './wire'
+import { resolveOptions } from '../client/resolveOptions'
+import { LogSeverity, ObservabilityLogLevel } from '../api/ObservabilityOptions'
+import { SDK_VERSION } from '../version'
+
+let bridge: FakeBridge
+
+beforeEach(() => {
+	bridge = createFakeBridge()
+	_setNativeBridgeForTesting(bridge as any)
+	nativeObservability._resetForTesting()
+})
+
+afterEach(() => {
+	_setNativeBridgeForTesting(undefined)
+	nativeObservability._resetForTesting()
+})
+
+const observabilityWire = () =>
+	toWireObservabilityOptions({}, resolveOptions('key', {}), {})
+
+describe('NativeObservabilityCoordinator', () => {
+	it('is unavailable without the native module', () => {
+		_setNativeBridgeForTesting(null)
+		expect(nativeObservability.isAvailable()).toBe(false)
+	})
+
+	it('merges observability and replay registered in the same tick into one start', async () => {
+		nativeObservability.configureObservability(
+			'mob-key',
+			observabilityWire(),
+		)
+		const started = nativeObservability.start()
+		// Registered after start() was requested, but before the deferred start runs.
+		nativeObservability.configureReplay(toWireSessionReplayOptions({}))
+
+		const result = await started
+
+		expect(bridge.start).toHaveBeenCalledTimes(1)
+		expect(bridge.start).toHaveBeenCalledWith(
+			'mob-key',
+			SDK_VERSION,
+			expect.objectContaining({
+				serviceName: 'launchdarkly-observability-react-native',
+			}),
+			expect.objectContaining({ isEnabled: true, sampleRate: 1 }),
+		)
+		expect(result).toEqual({
+			nativeVersion: '0.70.2',
+			sessionId: 'native-session',
+			alreadyStarted: false,
+		})
+		expect(nativeObservability.nativeVersion).toBe('0.70.2')
+	})
+
+	it('shares one start between callers', async () => {
+		nativeObservability.configureObservability(
+			'mob-key',
+			observabilityWire(),
+		)
+		await Promise.all([
+			nativeObservability.start(),
+			nativeObservability.start(),
+		])
+		expect(bridge.start).toHaveBeenCalledTimes(1)
+	})
+
+	it('ignores options that arrive after the start ran', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+		nativeObservability.configureObservability(
+			'mob-key',
+			observabilityWire(),
+		)
+		await nativeObservability.start()
+
+		nativeObservability.configureReplay(toWireSessionReplayOptions({}))
+
+		expect(warn).toHaveBeenCalled()
+		expect(bridge.start.mock.calls[0]![3]).toBeUndefined()
+		warn.mockRestore()
+	})
+
+	it('uses the replay fallback observability options in a replay-only app', async () => {
+		nativeObservability.setMobileKey('mob-key')
+		nativeObservability.configureReplay(toWireSessionReplayOptions({}), {
+			backendUrl: 'https://backend.example',
+		})
+		await nativeObservability.start()
+		expect(bridge.start.mock.calls[0]![2]).toEqual({
+			backendUrl: 'https://backend.example',
+		})
+	})
+
+	it('rejects without a mobile key and allows a retry', async () => {
+		await expect(nativeObservability.start()).rejects.toThrow(/mobile key/)
+		nativeObservability.setMobileKey('mob-key')
+		await expect(nativeObservability.start()).resolves.toBeDefined()
+	})
+
+	it('forwards an identify made before the start once it completes', async () => {
+		nativeObservability.configureObservability(
+			'mob-key',
+			observabilityWire(),
+		)
+		nativeObservability.identify({ user: 'u1' }, 'u1', true)
+		expect(bridge.identify).not.toHaveBeenCalled()
+
+		await nativeObservability.start()
+
+		expect(bridge.identify).toHaveBeenCalledWith(
+			{ user: 'u1' },
+			'u1',
+			true,
+			true,
+		)
+	})
+
+	it('dedupes the identify both plugin hooks forward in one tick', async () => {
+		nativeObservability.configureObservability(
+			'mob-key',
+			observabilityWire(),
+		)
+		await nativeObservability.start()
+
+		nativeObservability.identify({ user: 'u1' }, 'u1', true)
+		nativeObservability.identify({ user: 'u1' }, 'u1', true)
+		nativeObservability.identify({ user: 'u1' }, 'u1', false)
+
+		expect(bridge.identify).toHaveBeenCalledTimes(2)
+	})
+
+	it('skips the native identify hook when JS owns the LD.identify log', async () => {
+		nativeObservability.configureObservability(
+			'mob-key',
+			observabilityWire(),
+			{
+				jsOwnsIdentifyLog: true,
+			},
+		)
+		await nativeObservability.start()
+		nativeObservability.identify({ user: 'u1' }, 'u1', true)
+		expect(bridge.identify).toHaveBeenCalledWith(
+			{ user: 'u1' },
+			'u1',
+			true,
+			false,
+		)
+	})
+
+	it('starts the native SDK before starting replay', async () => {
+		nativeObservability.setMobileKey('mob-key')
+		await nativeObservability.startSessionReplay()
+		expect(bridge.start).toHaveBeenCalledTimes(1)
+		expect(bridge.startSessionReplay).toHaveBeenCalledTimes(1)
+	})
+
+	it('does not start the native SDK just to stop replay', async () => {
+		await nativeObservability.stopSessionReplay()
+		expect(bridge.start).not.toHaveBeenCalled()
+		expect(bridge.stopSessionReplay).not.toHaveBeenCalled()
+	})
+
+	it('reads the session id from native once started', async () => {
+		expect(nativeObservability.sessionId()).toBe('')
+		nativeObservability.setMobileKey('mob-key')
+		await nativeObservability.start()
+		expect(nativeObservability.sessionId()).toBe('native-session')
+	})
+})
+
+describe('wire options', () => {
+	it('maps Flutter-shaped observability options', () => {
+		const options = {
+			serviceName: 'svc',
+			serviceVersion: '3.1.0',
+			attributes: { team: 'mobile' },
+			sessionBackgroundTimeout: 60_000,
+			logsApiLevel: ObservabilityLogLevel.warn,
+			traces: { includeErrors: false },
+			metricsEnabled: false,
+			analytics: { taps: false },
+			instrumentation: { crashReporting: true },
+			contextFriendlyName: 'friendly',
+		}
+		const wire = toWireObservabilityOptions(
+			options,
+			resolveOptions('key', options),
+			{ 'os.name': 'iOS' },
+		)
+		expect(wire).toMatchObject({
+			isEnabled: true,
+			serviceName: 'svc',
+			serviceVersion: '3.1.0',
+			contextFriendlyName: 'friendly',
+			attributes: { team: 'mobile', 'os.name': 'iOS' },
+			customHeaders: {},
+			sessionBackgroundTimeoutMillis: 60_000,
+			logsApiLevel: LogSeverity.warn,
+			metricsEnabled: false,
+			traces: { includeErrors: false, includeSpans: true },
+			analytics: { taps: false, views: true, trackEvents: true },
+			instrumentation: { launchTimes: true, crashReporting: true },
+		})
+	})
+
+	it('keeps the native defaults for unset service version and session timeout', () => {
+		const wire = observabilityWire()
+		expect(wire).not.toHaveProperty('serviceVersion')
+		expect(wire).not.toHaveProperty('sessionBackgroundTimeoutMillis')
+		expect(wire.instrumentation.crashReporting).toBe(false)
+	})
+
+	it('maps the deprecated flags onto the Flutter-shaped switches', () => {
+		const options = {
+			disableLogs: true,
+			disableTraces: true,
+			disableMetrics: true,
+		}
+		const wire = toWireObservabilityOptions(
+			options,
+			resolveOptions('key', options),
+			{},
+		)
+		expect(wire.logsApiLevel).toBe(ObservabilityLogLevel.none)
+		expect(wire.traces.includeSpans).toBe(false)
+		expect(wire.metricsEnabled).toBe(false)
+	})
+
+	it('fills session replay defaults', () => {
+		expect(toWireSessionReplayOptions({ scale: 0 })).toEqual({
+			isEnabled: true,
+			sampleRate: 1,
+			frameRate: 1,
+			scale: 1,
+			imageQuality: 0.3,
+			privacy: {
+				maskTextInputs: true,
+				maskWebViews: false,
+				maskLabels: false,
+				maskImages: false,
+				minimumAlpha: 0.02,
+				maskTestIDs: [],
+				unmaskTestIDs: [],
+			},
+		})
+	})
+
+	it('maps level names to severity numbers', () => {
+		expect(toSeverityNumber('warn')).toBe(LogSeverity.warn)
+		expect(toSeverityNumber('log')).toBe(LogSeverity.info)
+		expect(toSeverityNumber(LogSeverity.fatal)).toBe(LogSeverity.fatal)
+		expect(toSeverityNumber('unknown')).toBe(LogSeverity.info)
+	})
+})

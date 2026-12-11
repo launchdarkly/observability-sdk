@@ -17,6 +17,17 @@ import { TrackProperties } from '../api/TrackProperties'
 import { BufferedClass } from './BufferedClass'
 import { noOpSpan } from '../utils/NoOpSpan'
 import { NOOP_SPAN_OPS, runInSpan, SpanOps } from './withSpan'
+import { PixelRatio, Platform } from 'react-native'
+import { ATTR_EXCEPTION_STACKTRACE } from '@opentelemetry/semantic-conventions'
+import type {
+	RecordExceptionOptions,
+	RecordLogOptions,
+	StandaloneOptions,
+} from '../api/Observe'
+import type { ClickEvent, ScreenViewOptions } from '../api/Interactions'
+import { LogSeverity } from '../api/ObservabilityOptions'
+import { flattenTrackProperties } from '../utils/trackAttributes'
+import { createStandaloneClient } from '../client/standalone'
 
 class LDObserveClass
 	extends BufferedClass<ObservabilityClient>
@@ -29,6 +40,7 @@ class LDObserveClass
 	// Set when stop() runs before load(), so the readiness poller in _init()
 	// stops waiting for a client that has been torn down mid-initialization.
 	private _initCancelled = false
+	private _standaloneStarting = false
 
 	private _resolveTracer(): LDTracer {
 		if (this._isLoaded) {
@@ -58,6 +70,7 @@ class LDObserveClass
 		this._lazyTracer = undefined
 		this._earlyClient = undefined
 		this._initCancelled = false
+		this._standaloneStarting = false
 		super._resetForTesting()
 	}
 
@@ -97,8 +110,131 @@ class LDObserveClass
 		return this._bufferCall('flush', []) || Promise.resolve()
 	}
 
-	recordLog(message: any, level: string, attributes?: Attributes): void {
-		return this._bufferCall('recordLog', [message, level, attributes])
+	recordLog(
+		message: any,
+		level: string | LogSeverity,
+		attributes?: Attributes,
+	): void
+	recordLog(message: string, options?: RecordLogOptions): void
+	recordLog(
+		message: any,
+		levelOrOptions?: string | LogSeverity | RecordLogOptions,
+		attributes?: Attributes,
+	): void {
+		if (
+			typeof levelOrOptions === 'string' ||
+			typeof levelOrOptions === 'number'
+		) {
+			return this._bufferCall('recordLog', [
+				message,
+				levelOrOptions,
+				attributes,
+			])
+		}
+		const options = levelOrOptions ?? {}
+		return this._bufferCall('recordLog', [
+			message,
+			options.severity ?? LogSeverity.info,
+			{
+				...flattenTrackProperties(options.properties),
+				...(options.stackTrace
+					? { [ATTR_EXCEPTION_STACKTRACE]: options.stackTrace }
+					: {}),
+			},
+		])
+	}
+
+	recordException(
+		exception: unknown,
+		options: RecordExceptionOptions = {},
+	): void {
+		const error =
+			exception instanceof Error
+				? exception
+				: new Error(String(exception))
+		if (options.stackTrace) {
+			error.stack = options.stackTrace
+		}
+		return this._bufferCall('consumeCustomError', [
+			error,
+			flattenTrackProperties(options.properties),
+			undefined,
+		])
+	}
+
+	trackScreenView(name: string, options: ScreenViewOptions = {}): void {
+		return this._bufferCall('trackScreenView', [{ ...options, name }])
+	}
+
+	trackClick(click: ClickEvent): void {
+		const scale = Platform.OS === 'android' ? PixelRatio.get() : 1
+		return this._bufferCall('trackClick', [
+			{
+				...click,
+				...(click.x !== undefined
+					? { x: Math.round(click.x * scale) }
+					: {}),
+				...(click.y !== undefined
+					? { y: Math.round(click.y * scale) }
+					: {}),
+			},
+		])
+	}
+
+	shutdown(): Promise<void> {
+		if (!this._isLoaded && this._earlyClient) {
+			this._initCancelled = true
+			return this._earlyClient.shutdown()
+		}
+		const response = this._bufferCall('shutdown', [])
+		return this._isLoaded ? response : Promise.resolve()
+	}
+
+	get nativeVersion(): string {
+		if (this._isLoaded) return this._sdk.nativeVersion()
+		return this._earlyClient?.nativeVersion() ?? ''
+	}
+
+	async initStandalone(
+		mobileKey: string,
+		options: StandaloneOptions = {},
+	): Promise<boolean> {
+		if (this._isLoaded || this._earlyClient || this._standaloneStarting) {
+			console.warn('[LDObserve] Observability is already initialized.')
+			return false
+		}
+		this._standaloneStarting = true
+		try {
+			const client = await createStandaloneClient(
+				mobileKey,
+				options.observability ?? {},
+				options.replay,
+			)
+			this._init(client)
+			return await client.whenInitialized()
+		} finally {
+			this._standaloneStarting = false
+		}
+	}
+
+	// Internal: the `LD.identify` log from the plugin's identify hook.
+	_recordIdentifyLog(attributes: Attributes): void {
+		return this._bufferCall('recordIdentifyLog', [attributes])
+	}
+
+	// Internal: the LaunchDarkly client's `track`, from the plugin's track hook.
+	_recordHookTrack(
+		key: string,
+		properties: TrackProperties | undefined,
+		metricValue: number | undefined,
+		spanAttributes: Attributes,
+	): void {
+		return this._bufferCall('recordHookTrack', [
+			key,
+			properties,
+			metricValue,
+			spanAttributes,
+		])
 	}
 
 	setAttributes(

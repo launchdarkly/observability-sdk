@@ -9818,8 +9818,10 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@launchdarkly/observability-react-native@workspace:sdk/@launchdarkly/observability-react-native"
   dependencies:
+    "@launchdarkly/observability": "workspace:*"
     "@launchdarkly/observability-shared": "workspace:*"
     "@launchdarkly/react-native-client-sdk": "npm:^10.0.0"
+    "@launchdarkly/session-replay": "workspace:*"
     "@opentelemetry/api": "npm:^1.9.0"
     "@opentelemetry/core": "npm:^2.0.1"
     "@opentelemetry/exporter-logs-otlp-http": "npm:^0.203.0"
@@ -9847,6 +9849,9 @@ __metadata:
     "@launchdarkly/react-native-client-sdk": ^10.0.0
     "@react-native-async-storage/async-storage": ">=1.17.0"
     react-native: ">=0.70.0"
+  peerDependenciesMeta:
+    "@react-native-async-storage/async-storage":
+      optional: true
   languageName: unknown
   linkType: soft
 
@@ -9957,6 +9962,7 @@ __metadata:
     "@launchdarkly/js-sdk-common": "npm:^2.20.0"
     "@launchdarkly/observability-react-native": "workspace:*"
     "@launchdarkly/react-native-client-sdk": "npm:^10.12.5"
+    "@launchdarkly/session-replay": "workspace:*"
     "@react-native-async-storage/async-storage": "npm:^2.0.0"
     "@react-native/babel-preset": "npm:0.88.1"
     "@react-native/eslint-config": "npm:0.88.1"
@@ -9979,9 +9985,8 @@ __metadata:
     turbo: "npm:^2.5.6"
     typescript: "npm:^5.9.2"
   peerDependencies:
-    "@launchdarkly/observability-react-native": ">=0.21.1"
+    "@launchdarkly/observability-react-native": ">=0.23.0"
     "@launchdarkly/react-native-client-sdk": ^10.12.5
-    "@react-native-async-storage/async-storage": ">=1.17.0"
     react: "*"
     react-native: "*"
   languageName: unknown

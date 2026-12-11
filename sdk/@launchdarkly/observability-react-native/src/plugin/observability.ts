@@ -6,6 +6,8 @@ import { ObservabilityClient } from '../client/ObservabilityClient'
 import { startInternalActiveSpan } from '../internal/internalSpans'
 import { ExposureDeduper } from '@launchdarkly/observability-shared'
 import { _LDObserve } from '../sdk/LDObserve'
+import { friendlyNameFor } from '../client/resolveOptions'
+import { nativeObservability } from '../native/NativeObservability'
 import type {
 	LDEvaluationDetail,
 	LDPluginEnvironmentMetadata,
@@ -44,6 +46,14 @@ import {
 	TrackSeriesContext,
 } from '@launchdarkly/react-native-client-sdk'
 
+function stringContextKeys(contextKeys: Attributes): Record<string, string> {
+	const result: Record<string, string> = {}
+	for (const [kind, key] of Object.entries(contextKeys)) {
+		if (key !== undefined && key !== null) result[kind] = String(key)
+	}
+	return result
+}
+
 class TracingHook implements Hook {
 	private metaAttributes: Attributes = {}
 	private readonly exposureDeduper: ExposureDeduper
@@ -76,9 +86,17 @@ class TracingHook implements Hook {
 		data: IdentifySeriesData,
 		result: IdentifySeriesResult,
 	): IdentifySeriesData {
+		const contextKeys = getContextKeys(hookContext.context)
+		const canonicalKey = getCanonicalKey(hookContext.context)
 		// Stamp the context keys on all telemetry from now on, matching the
 		// web SDK (which also sets them regardless of the identify status).
-		_LDObserve._setContextKeys(getContextKeys(hookContext.context))
+		_LDObserve._setContextKeys(contextKeys)
+		// Native session replay and the native identify hook get every identify, like Flutter.
+		nativeObservability.identify(
+			stringContextKeys(contextKeys),
+			canonicalKey,
+			result.status === 'completed',
+		)
 
 		if (result.status === 'completed') {
 			// The evaluation context changed, so previously recorded exposures
@@ -86,13 +104,15 @@ class TracingHook implements Hook {
 			// completed identify; a failed one leaves the context unchanged.
 			this.exposureDeduper.reset()
 
-			_LDObserve.recordLog(`LD.identify`, 'info', {
+			_LDObserve._recordIdentifyLog({
 				...this.metaAttributes,
-				...getContextKeys(hookContext.context),
+				...contextKeys,
 				key:
-					this._options?.contextFriendlyName?.(hookContext.context) ??
-					getCanonicalKey(hookContext.context),
-				canonicalKey: getCanonicalKey(hookContext.context),
+					friendlyNameFor(
+						this._options?.contextFriendlyName,
+						hookContext.context,
+					) ?? canonicalKey,
+				canonicalKey,
 				timeout: hookContext.timeout,
 				[LD_IDENTIFY_RESULT_STATUS]: result.status,
 			})
@@ -226,6 +246,20 @@ class TracingHook implements Hook {
 				hookContext.metricValue !== null
 					? { value: hookContext.metricValue }
 					: {}),
+			}
+
+			if (nativeObservability.isAvailable()) {
+				// Decided once the client knows whether the native SDK started.
+				_LDObserve._recordHookTrack(
+					hookContext.key,
+					typeof hookContext.data === 'object' &&
+						hookContext.data !== null
+						? (hookContext.data as TrackProperties)
+						: undefined,
+					hookContext.metricValue ?? undefined,
+					trackAttributes,
+				)
+				return
 			}
 
 			startInternalActiveSpan(

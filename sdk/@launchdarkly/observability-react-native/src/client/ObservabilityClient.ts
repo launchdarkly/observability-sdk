@@ -17,26 +17,26 @@ import {
 	ATTR_TELEMETRY_SDK_VERSION,
 } from '@opentelemetry/semantic-conventions'
 import { ReactNativeOptions } from '../api/Options'
-import {
-	DEFAULT_FLAG_EXPOSURE_DEDUPE_MAX_SIZE,
-	DEFAULT_FLAG_EXPOSURE_DEDUPE_WINDOW_MILLIS,
-} from '@launchdarkly/observability-shared'
-import { DEFAULT_URL_BLOCKLIST } from '../listeners/network-listener/utils/network-sanitizer'
 import { Metric } from '../api/Metric'
 import { RequestContext } from '../api/RequestContext'
 import { TrackProperties } from '../api/TrackProperties'
-import { SessionManager } from '../client/SessionManager'
-import { SESSION_RESUME_THRESHOLD_MS } from '../constants/sessions'
+import type { ClickEvent, ScreenView } from '../api/Interactions'
+import { SessionInfo, SessionManager } from '../client/SessionManager'
 import {
 	InstrumentationManager,
 	InstrumentationManagerOptions,
+	SessionSource,
 } from '../client/InstrumentationManager'
+import { resolveOptions } from './resolveOptions'
 import { ErrorInstrumentation } from '../instrumentation/ErrorInstrumentation'
 import { getPlatformResourceAttributes } from '../utils/platformAttributes'
 import {
-	DEFAULT_MAX_BUFFER_SIZE,
-	DEFAULT_UPLOAD_INTERVAL_MILLIS,
-} from '../constants/telemetry'
+	nativeObservability,
+	type NativeStartResult,
+} from '../native/NativeObservability'
+import { toWireObservabilityOptions } from '../native/wire'
+import { startInternalActiveSpan } from '../internal/internalSpans'
+import { LD_TRACK_SPAN_NAME } from '../constants/featureFlags'
 
 // Resource attribute carrying the deterministic symbols id (htlhash of the
 // composed source map). The Metro plugin injects globalThis.__LD_SYMBOLS_ID__ at
@@ -59,8 +59,32 @@ function getInjectedSymbolsId(): string | undefined {
 	return id
 }
 
+function symbolsIdAttributes(): Attributes {
+	const symbolsId = getInjectedSymbolsId()
+	return symbolsId
+		? { [ATTR_LAUNCHDARKLY_SYMBOLS_ID_HTLHASH]: symbolsId }
+		: {}
+}
+
+/** Session ids owned by the native SDK, which rotates them on its own background timeout. */
+class NativeSession implements SessionSource {
+	private readonly startTime = Date.now()
+
+	getSessionInfo(): SessionInfo {
+		return {
+			sessionId: nativeObservability.sessionId(),
+			startTime: this.startTime,
+		}
+	}
+
+	touch(): void {}
+}
+
 export class ObservabilityClient {
 	private sessionManager: SessionManager
+	private session: SessionSource
+	// Set when the native SDK started and delivers telemetry for this client.
+	private nativeStart?: NativeStartResult
 	private instrumentationManager: InstrumentationManager
 	private errorInstrumentation?: ErrorInstrumentation
 	private options: InstrumentationManagerOptions
@@ -82,9 +106,23 @@ export class ObservabilityClient {
 		private readonly sdkKey: string,
 		options: ReactNativeOptions = {},
 	) {
-		this.options = this.mergeOptions(sdkKey, options)
+		this.options = resolveOptions(sdkKey, options)
 		this.sessionManager = new SessionManager(this.options)
+		this.session = this.sessionManager
 		this.instrumentationManager = new InstrumentationManager(this.options)
+		if (nativeObservability.isAvailable()) {
+			nativeObservability.configureObservability(
+				sdkKey,
+				toWireObservabilityOptions(options, this.options, {
+					...getPlatformResourceAttributes(),
+					...symbolsIdAttributes(),
+				}),
+				{
+					jsOwnsIdentifyLog:
+						typeof options.contextFriendlyName === 'function',
+				},
+			)
+		}
 		// Init is async (it resolves any persisted session from storage before
 		// building the OTel resource). Callers await readiness via
 		// whenInitialized(); LDObserve buffers calls until then.
@@ -115,53 +153,17 @@ export class ObservabilityClient {
 		}
 	}
 
-	private mergeOptions(
-		sdkKey: string,
-		options: ReactNativeOptions,
-	): InstrumentationManagerOptions {
-		return {
-			projectId: sdkKey,
-			serviceName:
-				options.serviceName ??
-				'launchdarkly-observability-react-native',
-			backendUrl:
-				options.backendUrl ??
-				'https://pub.observability.app.launchdarkly.com',
-			otlpEndpoint:
-				options.otlpEndpoint ??
-				'https://otel.observability.app.launchdarkly.com:4318',
-			serviceVersion: options.serviceVersion ?? '1.0.0',
-			resourceAttributes: options.resourceAttributes ?? {},
-			customHeaders: {
-				// This is a newer method of connecting signals to an LD project.
-				// Eventually will eliminate the need for the highlight.project_id attr.
-				'X-LaunchDarkly-Project': this.sdkKey,
-				...(options.customHeaders ?? {}),
-			},
-			sessionTimeout:
-				options.sessionTimeout ?? SESSION_RESUME_THRESHOLD_MS,
-			debug: options.debug ?? false,
-			disableErrorTracking: options.disableErrorTracking ?? false,
-			disableLogs: options.disableLogs ?? false,
-			disableMetrics: options.disableMetrics ?? false,
-			disableTraces: options.disableTraces ?? false,
-			tracingOrigins: options.tracingOrigins ?? false,
-			urlBlocklist: [
-				...(options.urlBlocklist ?? []),
-				...DEFAULT_URL_BLOCKLIST,
-			],
-			networkRecording: options.networkRecording ?? {},
-			contextFriendlyName:
-				options.contextFriendlyName ?? (() => undefined),
-			flagExposureDedupeWindowMillis:
-				options.flagExposureDedupeWindowMillis ??
-				DEFAULT_FLAG_EXPOSURE_DEDUPE_WINDOW_MILLIS,
-			flagExposureDedupeMaxSize:
-				options.flagExposureDedupeMaxSize ??
-				DEFAULT_FLAG_EXPOSURE_DEDUPE_MAX_SIZE,
-			maxBufferSize: options.maxBufferSize ?? DEFAULT_MAX_BUFFER_SIZE,
-			uploadIntervalMillis:
-				options.uploadIntervalMillis ?? DEFAULT_UPLOAD_INTERVAL_MILLIS,
+	/** Starts the native SDK; returns `undefined` (JS pipeline) when it is missing or fails. */
+	private async startNative(): Promise<NativeStartResult | undefined> {
+		if (!nativeObservability.isAvailable()) return undefined
+		try {
+			return await nativeObservability.start()
+		} catch (error) {
+			console.warn(
+				'[LDObserve] The native observability SDK failed to start; using the JavaScript pipeline instead.',
+				error,
+			)
+			return undefined
 		}
 	}
 
@@ -170,10 +172,15 @@ export class ObservabilityClient {
 		this.initStarted = true
 
 		try {
-			// Resolve (and possibly resume) the session before building the
-			// resource, so the session id baked into the tracer resource is the
-			// resumed id from the start.
-			await this.sessionManager.initialize()
+			this.nativeStart = await this.startNative()
+			if (this.nativeStart) {
+				this.session = new NativeSession()
+			} else {
+				// Resolve (and possibly resume) the session before building the
+				// resource, so the session id baked into the tracer resource is the
+				// resumed id from the start.
+				await this.sessionManager.initialize()
+			}
 
 			// A stop() may have landed while we were awaiting; abort before
 			// building any pipeline so we don't revive a torn-down client.
@@ -182,8 +189,9 @@ export class ObservabilityClient {
 				return
 			}
 
-			const sessionAttributes = this.sessionManager.getSessionAttributes()
-			const symbolsId = getInjectedSymbolsId()
+			const sessionAttributes = this.nativeStart
+				? {}
+				: this.sessionManager.getSessionAttributes()
 			const resource = resourceFromAttributes({
 				[ATTR_SERVICE_NAME]: this.options.serviceName,
 				[ATTR_SERVICE_VERSION]: this.options.serviceVersion,
@@ -194,15 +202,10 @@ export class ObservabilityClient {
 				// Report the symbols id (Symbols Id Lane) only when the Metro plugin
 				// injected a real one; otherwise omit it and let the backend fall back
 				// to the Version Lane.
-				...(symbolsId
-					? {
-							[ATTR_LAUNCHDARKLY_SYMBOLS_ID_HTLHASH]: symbolsId,
-						}
-					: {}),
+				...symbolsIdAttributes(),
 				// Old attribute for connecting to LD project. Can be deprecated in the
 				// future in favor of X-LaunchDarkly-Project header.
 				'highlight.project_id': this.sdkKey,
-				'highlight.session_id': sessionAttributes.sessionId,
 				// Platform / device attributes (semantic conventions `os.*`,
 				// `device.*`) are constant for the app process and flow onto every
 				// log, span, error and metric through the Resource. They go before
@@ -212,8 +215,13 @@ export class ObservabilityClient {
 				...sessionAttributes,
 			})
 
-			this.instrumentationManager.setSessionManager(this.sessionManager)
-			await this.instrumentationManager.initialize(resource)
+			this.instrumentationManager.setSessionManager(this.session)
+			await this.instrumentationManager.initialize(
+				resource,
+				this.nativeStart
+					? (nativeObservability.bridge ?? undefined)
+					: undefined,
+			)
 
 			// If stop() ran while instrumentation was initializing, its
 			// instrumentationManager.stop() may have run before this initialize()
@@ -236,7 +244,13 @@ export class ObservabilityClient {
 			// If this JS load resumed a previously persisted session (soft reload,
 			// OTA reload, or quick relaunch within the resume window), emit an
 			// `app_reload` span marking the boundary. Tracing is live at this point.
-			if (this.sessionManager.wasReloaded()) {
+			// With the native SDK, a native start that was already running means the JS reloaded.
+			if (this.nativeStart?.alreadyStarted) {
+				this.instrumentationManager.emitAppReload(
+					undefined,
+					this.session.getSessionInfo().sessionId,
+				)
+			} else if (!this.nativeStart && this.sessionManager.wasReloaded()) {
 				this.instrumentationManager.emitAppReload(
 					this.sessionManager.getResumeInfo(),
 					this.sessionManager.getSessionInfo().sessionId,
@@ -299,7 +313,7 @@ export class ObservabilityClient {
 
 	public recordLog(
 		message: any,
-		level: string,
+		level: string | number,
 		attributes?: Attributes,
 	): void {
 		if (this.options.disableLogs) return
@@ -329,8 +343,62 @@ export class ObservabilityClient {
 		this.instrumentationManager.track(key, properties, metricValue)
 	}
 
+	/**
+	 * Records the `LD.identify` log for a completed identify. With the native SDK, its identify hook
+	 * records it instead, unless `contextFriendlyName` is a function that only JS can evaluate.
+	 */
+	public recordIdentifyLog(attributes: Attributes): void {
+		if (this.nativeStart && !nativeObservability.jsOwnsIdentifyLog) return
+		this.recordLog('LD.identify', 'info', attributes)
+	}
+
+	/**
+	 * Records the LaunchDarkly client's `track`. With the native SDK it goes to the single native
+	 * emitter, like Flutter; on the JavaScript pipeline it becomes an internal span.
+	 */
+	public recordHookTrack(
+		key: string,
+		properties: TrackProperties | undefined,
+		metricValue: number | undefined,
+		spanAttributes: Attributes,
+	): void {
+		if (this.nativeStart) {
+			this.instrumentationManager.track(key, properties, metricValue)
+			return
+		}
+		startInternalActiveSpan(
+			this.options.serviceName,
+			LD_TRACK_SPAN_NAME,
+			(span) => {
+				span.setAttributes(spanAttributes)
+				span.setStatus({ code: 1 })
+				span.end()
+			},
+		)
+	}
+
+	public trackScreenView(view: ScreenView): void {
+		if (this.options.disableTraces) return
+		this.instrumentationManager.trackScreenView(view)
+	}
+
+	public trackClick(click: ClickEvent): void {
+		if (this.options.disableTraces) return
+		this.instrumentationManager.trackClick(click)
+	}
+
+	/** Whether the native SDK delivers this client's telemetry. */
+	public isNative(): boolean {
+		return this.nativeStart !== undefined
+	}
+
+	/** The native SDK version, or an empty string on the JavaScript pipeline. */
+	public nativeVersion(): string {
+		return this.nativeStart?.nativeVersion ?? ''
+	}
+
 	public parseHeaders(headers: Record<string, string>): RequestContext {
-		const sessionInfo = this.sessionManager.getSessionInfo()
+		const sessionInfo = this.session.getSessionInfo()
 		return {
 			sessionId: headers['x-session-id'] || sessionInfo.sessionId,
 			requestId: headers['x-request-id'],
@@ -433,7 +501,26 @@ export class ObservabilityClient {
 	}
 
 	public getSessionInfo(): any {
-		return this.sessionManager.getSessionInfo()
+		return this.session.getSessionInfo()
+	}
+
+	/**
+	 * Stops the JS instrumentation, then flushes and stops the native SDK (including session
+	 * replay). Mirrors Flutter's `shutdown`; the native SDK cannot be restarted in this process.
+	 */
+	public async shutdown(): Promise<void> {
+		const wasNative = this.nativeStart !== undefined
+		await this.stop()
+		if (wasNative) {
+			try {
+				await nativeObservability.shutdown()
+			} catch (error) {
+				console.error(
+					'[LDObserve] Failed to shut down the native SDK:',
+					error,
+				)
+			}
+		}
 	}
 
 	public async stop(): Promise<void> {

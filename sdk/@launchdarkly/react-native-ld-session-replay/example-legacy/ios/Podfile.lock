@@ -42,6 +42,52 @@ PODS:
     - LaunchDarklyObservability
     - LaunchDarklySessionReplay/SessionReplayC
   - LaunchDarklySessionReplay/SessionReplayC (0.57.2)
+  - LDObservabilityReactNative (0.21.2):
+    - DoubleConversion
+    - glog
+    - hermes-engine
+    - LaunchDarklyObservability (~> 0.57.2)
+    - LaunchDarklySessionReplay (~> 0.57.2)
+    - RCT-Folly (= 2024.11.18.00)
+    - RCTRequired
+    - RCTTypeSafety
+    - React-Core
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-ImageManager
+    - React-NativeModulesApple
+    - React-RCTFabric
+    - React-rendererdebug
+    - React-utils
+    - ReactCodegen
+    - ReactCommon/turbomodule/bridging
+    - ReactCommon/turbomodule/core
+    - Yoga
+  - LDObservabilityReactNative/Tests (0.21.2):
+    - DoubleConversion
+    - glog
+    - hermes-engine
+    - LaunchDarklyObservability (~> 0.57.2)
+    - LaunchDarklySessionReplay (~> 0.57.2)
+    - RCT-Folly (= 2024.11.18.00)
+    - RCTRequired
+    - RCTTypeSafety
+    - React-Core
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-ImageManager
+    - React-NativeModulesApple
+    - React-RCTFabric
+    - React-rendererdebug
+    - React-utils
+    - ReactCodegen
+    - ReactCommon/turbomodule/bridging
+    - ReactCommon/turbomodule/core
+    - Yoga
   - LDSwiftEventSource (3.4.0)
   - OpenTelemetry-Swift-Api (2.6.0)
   - OpenTelemetry-Swift-Sdk (2.6.0):
@@ -1586,50 +1632,6 @@ PODS:
     - React-utils (= 0.78.0)
   - RNCAsyncStorage (2.2.0):
     - React-Core
-  - SessionReplayReactNative (0.25.2):
-    - DoubleConversion
-    - glog
-    - hermes-engine
-    - LaunchDarklySessionReplay (~> 0.57.2)
-    - RCT-Folly (= 2024.11.18.00)
-    - RCTRequired
-    - RCTTypeSafety
-    - React-Core
-    - React-debug
-    - React-Fabric
-    - React-featureflags
-    - React-graphics
-    - React-ImageManager
-    - React-NativeModulesApple
-    - React-RCTFabric
-    - React-rendererdebug
-    - React-utils
-    - ReactCodegen
-    - ReactCommon/turbomodule/bridging
-    - ReactCommon/turbomodule/core
-    - Yoga
-  - SessionReplayReactNative/Tests (0.25.2):
-    - DoubleConversion
-    - glog
-    - hermes-engine
-    - LaunchDarklySessionReplay (~> 0.57.2)
-    - RCT-Folly (= 2024.11.18.00)
-    - RCTRequired
-    - RCTTypeSafety
-    - React-Core
-    - React-debug
-    - React-Fabric
-    - React-featureflags
-    - React-graphics
-    - React-ImageManager
-    - React-NativeModulesApple
-    - React-RCTFabric
-    - React-rendererdebug
-    - React-utils
-    - ReactCodegen
-    - ReactCommon/turbomodule/bridging
-    - ReactCommon/turbomodule/core
-    - Yoga
   - SocketRocket (0.7.1)
   - Yoga (0.0.0)
 
@@ -1641,6 +1643,8 @@ DEPENDENCIES:
   - fmt (from `../node_modules/react-native/third-party-podspecs/fmt.podspec`)
   - glog (from `../node_modules/react-native/third-party-podspecs/glog.podspec`)
   - hermes-engine (from `../node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec`)
+  - LDObservabilityReactNative (from `../../../observability-react-native`)
+  - LDObservabilityReactNative/Tests (from `../../../observability-react-native`)
   - RCT-Folly (from `../node_modules/react-native/third-party-podspecs/RCT-Folly.podspec`)
   - RCT-Folly/Fabric (from `../node_modules/react-native/third-party-podspecs/RCT-Folly.podspec`)
   - RCTDeprecation (from `../node_modules/react-native/ReactApple/Libraries/RCTFoundation/RCTDeprecation`)
@@ -1703,8 +1707,6 @@ DEPENDENCIES:
   - ReactCodegen (from `build/generated/ios`)
   - ReactCommon/turbomodule/core (from `../node_modules/react-native/ReactCommon`)
   - "RNCAsyncStorage (from `../node_modules/@react-native-async-storage/async-storage`)"
-  - SessionReplayReactNative (from `../..`)
-  - SessionReplayReactNative/Tests (from `../..`)
   - Yoga (from `../node_modules/react-native/ReactCommon/yoga`)
 
 SPEC REPOS:
@@ -1733,6 +1735,8 @@ EXTERNAL SOURCES:
   hermes-engine:
     :podspec: "../node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec"
     :tag: hermes-2025-01-13-RNv0.78.0-a942ef374897d85da38e9c8904574f8376555388
+  LDObservabilityReactNative:
+    :path: "../../../observability-react-native"
   RCT-Folly:
     :podspec: "../node_modules/react-native/third-party-podspecs/RCT-Folly.podspec"
   RCTDeprecation:
@@ -1853,8 +1857,6 @@ EXTERNAL SOURCES:
     :path: "../node_modules/react-native/ReactCommon"
   RNCAsyncStorage:
     :path: "../node_modules/@react-native-async-storage/async-storage"
-  SessionReplayReactNative:
-    :path: "../.."
   Yoga:
     :path: "../node_modules/react-native/ReactCommon/yoga"
 
@@ -1869,6 +1871,7 @@ SPEC CHECKSUMS:
   LaunchDarkly: 64ff37722c008bb122eba29cfdb8723be0311732
   LaunchDarklyObservability: 51baca7852d34adf487828d574010aed153d37e6
   LaunchDarklySessionReplay: 72805ed1e37e9d7d2ce36541ed2aa0698dd46d5f
+  LDObservabilityReactNative: 44c0cc619e641c6ba151f8cde7bce1ad6ac50e2b
   LDSwiftEventSource: b281dcf0d3c893930fa98a9db0b73b6c4a108b61
   OpenTelemetry-Swift-Api: bab2262e6e3af344c04126e21aec4b08cd30421b
   OpenTelemetry-Swift-Sdk: 9cc4f50f4301ba1800d2f4f77616bd71ec5c5a3f
@@ -1932,10 +1935,9 @@ SPEC CHECKSUMS:
   ReactCodegen: 008c319179d681a6a00966edfc67fda68f9fbb2e
   ReactCommon: 0c097b53f03d6bf166edbcd0915da32f3015dd90
   RNCAsyncStorage: b44e8a4e798c3e1f56bffccd0f591f674fb9198f
-  SessionReplayReactNative: 659385905ab2004b1038533752ad32a6dced9e25
   SocketRocket: d4aabe649be1e368d1318fdf28a022d714d65748
   Yoga: afd04ff05ebe0121a00c468a8a3c8080221cb14c
 
-PODFILE CHECKSUM: d046a20a3c7490e6eb5dccedcf1538373a5a7db3
+PODFILE CHECKSUM: 842ce15ac4ba58f0df999d1e1dc9dd7f6048c807
 
 COCOAPODS: 1.16.2

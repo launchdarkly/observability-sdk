@@ -155,7 +155,7 @@ describe('InstrumentationManager context keys', () => {
 			const buffered = _LDObserve
 				._getBufferStatus()
 				.buffer.map((e) => e.method)
-			expect(buffered).toEqual(['setContextKeys', 'recordLog'])
+			expect(buffered).toEqual(['setContextKeys', 'recordIdentifyLog'])
 
 			client = new ObservabilityClient('test-project-id', localOptions)
 			_LDObserve._init(client)

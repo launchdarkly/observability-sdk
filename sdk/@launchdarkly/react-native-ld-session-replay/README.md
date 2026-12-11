@@ -22,6 +22,11 @@ The LaunchDarkly session replay plugin for React Native targets React Native
 architecture the host app uses, so no per-app configuration is required for the
 module to load.
 
+This package is JavaScript only. On iOS and Android, replay runs in the native module that ships
+with `@launchdarkly/observability-react-native`, so that package is a required peer dependency.
+Observability and replay share one native SDK and one `session.id`. On web (react-native-web), the
+plugin delegates to the browser SDK, `@launchdarkly/session-replay`.
+
 Expo (SDK `51+`) is supported as well — see [Expo](#expo) for setup and version
 reporting.
 
@@ -36,20 +41,29 @@ import {
 } from '@launchdarkly/react-native-client-sdk';
 import { createSessionReplayPlugin } from '@launchdarkly/session-replay-react-native';
 
-const plugin = createSessionReplayPlugin({
+import { Observability } from '@launchdarkly/observability-react-native';
+
+const sessionReplay = createSessionReplayPlugin({
   isEnabled: true,
-  maskTextInputs: true,
-  maskWebViews: true,
-  maskLabels: true,
-  maskImages: true,
+  privacy: {
+    maskTextInputs: true,
+    maskWebViews: true,
+    maskLabels: true,
+    maskImages: true,
+  },
 });
 
 const client = new ReactNativeLDClient(
   'YOUR_LAUNCHDARKLY_MOBILE_KEY',
   AutoEnvAttributes.Enabled,
-  { plugins: [plugin] }
+  { plugins: [new Observability({ serviceName: 'my-app' }), sessionReplay] }
 );
 ```
+
+The options match the Flutter SDK's `SessionReplayOptions`. The flat privacy fields
+(`maskTextInputs`, `maskLabels`, `maskImages`, `maskWebViews`, `minimumAlpha`, `maskTestIDs`,
+`unmaskTestIDs`) still work but are deprecated in favor of `privacy`; when both are set, the
+`privacy` value wins.
 
 Or use the imperative API:
 
@@ -95,23 +109,22 @@ Two things to know:
 
 ## Custom endpoints
 
-By default the native session replay and observability instances report to
-LaunchDarkly's production endpoints. To target a different environment (for
-example staging or a proxy), set `otlpEndpoint` and/or `backendUrl`:
+By default observability and session replay report to LaunchDarkly's production
+endpoints. To target a different environment (for example staging or a proxy),
+set `otlpEndpoint` and/or `backendUrl` on the `Observability` plugin:
 
 ```js
-const plugin = createSessionReplayPlugin({
-  isEnabled: true,
+new Observability({
   otlpEndpoint: 'https://otel.observability.app.launchdarkly.com:4318',
   backendUrl: 'https://pub.observability.app.launchdarkly.com',
 });
 ```
 
-`backendUrl` drives the session replay upload endpoint as well: the native
-session replay plugin derives its upload URL from the shared observability
-options, so setting `backendUrl` routes both observability and session replay to
-the same environment. Either option falls back to its production default when
-unset. Both are applied on iOS and Android.
+`backendUrl` drives the session replay upload endpoint as well, so setting it
+routes both observability and session replay to the same environment.
+
+`otlpEndpoint`, `backendUrl` and `serviceVersion` on `createSessionReplayPlugin`
+are deprecated. They apply only when no `Observability` plugin is registered.
 
 ## Capture and sampling options
 
@@ -165,8 +178,8 @@ of each event.
 
 ## Expo
 
-Expo SDK `51+` is supported. Session replay is a **native module**, so it does
-not run in **Expo Go** — use an
+Expo SDK `51+` is supported. Session replay runs in the **native module** shipped by
+`@launchdarkly/observability-react-native`, so it does not run in **Expo Go** — use an
 [Expo development build](https://docs.expo.dev/develop/development-builds/introduction/)
 (`expo-dev-client`) or a standalone build from EAS Build / `expo prebuild`.
 
@@ -179,7 +192,7 @@ into the plugins yourself.
 
 Read the store-visible app version with
 [`expo-application`](https://docs.expo.dev/versions/latest/sdk/application/) and
-set it as `serviceVersion` on both plugins:
+set it as `serviceVersion` on the observability plugin:
 
 ```tsx
 import * as Application from 'expo-application';
@@ -194,11 +207,7 @@ const observability = new Observability({
   serviceVersion,
 });
 
-const sessionReplay = createSessionReplayPlugin({
-  isEnabled: true,
-  serviceName: 'my-expo-app',
-  serviceVersion,
-});
+const sessionReplay = createSessionReplayPlugin({ isEnabled: true });
 ```
 
 `Application.nativeApplicationVersion` maps to `CFBundleShortVersionString` on iOS
@@ -250,11 +259,13 @@ Set on the plugin config; each affects every instance of that RN component acros
 
 ```ts
 createSessionReplayPlugin({
-  maskTextInputs: true, // default — masks every <TextInput>
-  maskLabels: false, // when true, masks every <Text>
-  maskImages: false, // when true, masks every <Image>
-  maskWebViews: false, // when true, masks every <WebView>
-  minimumAlpha: 0.02, // mask views below this opacity (0.0–1.0); default 0.02
+  privacy: {
+    maskTextInputs: true, // default — masks every <TextInput>
+    maskLabels: false, // when true, masks every <Text>
+    maskImages: false, // when true, masks every <Image>
+    maskWebViews: false, // when true, masks every <WebView>
+    minimumAlpha: 0.02, // mask views below this opacity (0.0–1.0); default 0.02
+  },
 });
 ```
 
@@ -264,8 +275,10 @@ Name specific views to mask or unmask. Match is exact string equality — `'pass
 
 ```ts
 createSessionReplayPlugin({
-  maskTestIDs: ['password', 'ssn'],
-  unmaskTestIDs: ['greeting'],
+  privacy: {
+    maskTestIDs: ['password', 'ssn'],
+    unmaskTestIDs: ['greeting'],
+  },
 });
 ```
 
@@ -346,16 +359,17 @@ yarn dedupe @react-native/codegen
 or pin a single version via a `resolutions` / `overrides` entry that matches your
 React Native release, then reinstall and clean the Android build.
 
-### iOS: `'SessionReplayReactNative-Swift.h' file not found`
+### iOS: `'LDObservabilityReactNative-Swift.h' file not found`
 
-This package mixes Swift and Objective-C++, so the pod must define a Clang module
+The native module (in `@launchdarkly/observability-react-native`) mixes Swift and
+Objective-C++, so the pod must define a Clang module
 for the Swift interop header to be generated. The podspec sets `DEFINES_MODULE`,
 and the import is guarded with `__has_include` to work under both framework and
 static-library linking. If you still hit this on an older toolchain, enable
 modular headers for the pod in your `Podfile`:
 
 ```ruby
-pod 'SessionReplayReactNative', :modular_headers => true
+pod 'LDObservabilityReactNative', :modular_headers => true
 # or, app-wide:
 use_frameworks! :linkage => :static
 ```

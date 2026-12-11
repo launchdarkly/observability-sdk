@@ -1,23 +1,40 @@
-import NativeSessionReplayReactNative from '../NativeSessionReplayReactNative';
+import { _nativeObservability as native } from '@launchdarkly/observability-react-native';
 import {
   afterIdentify,
   configureSessionReplay,
   createSessionReplayPlugin,
+  initializeSessionReplay,
   LDClick,
   startSessionReplay,
+  stopSessionReplay,
 } from '../index';
 
-jest.mock('../NativeSessionReplayReactNative', () => ({
-  configure: jest.fn().mockResolvedValue(undefined),
-  initializeSessionReplay: jest.fn().mockResolvedValue(undefined),
-  startSessionReplay: jest.fn().mockResolvedValue(undefined),
-  stopSessionReplay: jest.fn().mockResolvedValue(undefined),
-  afterIdentify: jest.fn().mockResolvedValue(undefined),
+jest.mock('@launchdarkly/observability-react-native', () => ({
+  _nativeObservability: {
+    isAvailable: jest.fn(() => true),
+    setMobileKey: jest.fn(),
+    configureReplay: jest.fn(),
+    start: jest.fn().mockResolvedValue({
+      nativeVersion: '0.70.2',
+      sessionId: 's1',
+      alreadyStarted: false,
+    }),
+    startSessionReplay: jest.fn().mockResolvedValue(undefined),
+    stopSessionReplay: jest.fn().mockResolvedValue(undefined),
+    identify: jest.fn(),
+  },
+  // Identity, so assertions see the normalized Flutter-shaped options.
+  _toWireSessionReplayOptions: (options: unknown) => options,
 }));
 
-// register() resolves the shared session id asynchronously before touching native, so tests
-// have to cross a macrotask boundary before asserting.
+const mocked = native as unknown as Record<string, jest.Mock>;
+
 const flushAsync = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mocked.isAvailable!.mockReturnValue(true);
+});
 
 describe('configureSessionReplay', () => {
   it('rejects if key is empty', async () => {
@@ -28,69 +45,111 @@ describe('configureSessionReplay', () => {
     await expect(configureSessionReplay('   ')).rejects.toThrow();
   });
 
-  it('forwards frameRate, scale, imageQuality, and sampleRate to native configure', async () => {
+  it('rejects when the native module is not linked', async () => {
+    mocked.isAvailable!.mockReturnValue(false);
+    await expect(configureSessionReplay('mob-key-123')).rejects.toThrow(
+      /native module/
+    );
+    expect(mocked.configureReplay).not.toHaveBeenCalled();
+  });
+
+  it('passes the mobile key and Flutter-shaped options to the native start', async () => {
     await configureSessionReplay('mob-key-123', {
       frameRate: 2,
       scale: 2.5,
       imageQuality: 0.75,
       sampleRate: 0.25,
     });
-    expect(NativeSessionReplayReactNative.configure).toHaveBeenCalledWith(
-      'mob-key-123',
+    expect(mocked.setMobileKey).toHaveBeenCalledWith('mob-key-123');
+    expect(mocked.configureReplay).toHaveBeenCalledWith(
       expect.objectContaining({
         frameRate: 2,
         scale: 2.5,
         imageQuality: 0.75,
         sampleRate: 0.25,
-        maskTestIDs: ['__LD_INTERNAL_MASK__'],
-        unmaskTestIDs: ['__LD_INTERNAL_UNMASK__'],
-      })
+        privacy: expect.objectContaining({
+          maskTestIDs: ['__LD_INTERNAL_MASK__'],
+          unmaskTestIDs: ['__LD_INTERNAL_UNMASK__'],
+        }),
+      }),
+      {}
     );
   });
 
   it('prepends LDMask / LDUnmask sentinels to the user lists', async () => {
-    // configure with user-supplied testID lists
     await configureSessionReplay('mob-key-123', {
       maskTestIDs: ['password'],
       unmaskTestIDs: ['safe'],
     });
-    // sentinels are prepended; user entries follow in their original order
-    expect(NativeSessionReplayReactNative.configure).toHaveBeenCalledWith(
-      'mob-key-123',
+    expect(mocked.configureReplay).toHaveBeenCalledWith(
       expect.objectContaining({
-        maskTestIDs: ['__LD_INTERNAL_MASK__', 'password'],
-        unmaskTestIDs: ['__LD_INTERNAL_UNMASK__', 'safe'],
-      })
+        privacy: expect.objectContaining({
+          maskTestIDs: ['__LD_INTERNAL_MASK__', 'password'],
+          unmaskTestIDs: ['__LD_INTERNAL_UNMASK__', 'safe'],
+        }),
+      }),
+      {}
     );
+  });
+
+  it('folds the deprecated flat privacy fields into privacy, nested values winning', async () => {
+    await configureSessionReplay('mob-key-123', {
+      maskLabels: true,
+      maskImages: true,
+      minimumAlpha: 0.1,
+      privacy: { maskImages: false, maskTestIDs: ['card'] },
+      maskTestIDs: ['legacy'],
+    });
+    expect(mocked.configureReplay).toHaveBeenCalledWith(
+      expect.objectContaining({
+        privacy: expect.objectContaining({
+          maskLabels: true,
+          maskImages: false,
+          minimumAlpha: 0.1,
+          maskTestIDs: ['__LD_INTERNAL_MASK__', 'card', 'legacy'],
+        }),
+      }),
+      {}
+    );
+  });
+
+  it('uses the deprecated observability fields only as replay-only fallbacks', async () => {
+    await configureSessionReplay('mob-key-123', {
+      serviceName: 'svc',
+      serviceVersion: '2.0.0',
+      backendUrl: 'https://backend.example',
+      otlpEndpoint: 'https://otlp.example',
+    });
+    expect(mocked.configureReplay).toHaveBeenCalledWith(expect.anything(), {
+      serviceName: 'svc',
+      serviceVersion: '2.0.0',
+      backendUrl: 'https://backend.example',
+      otlpEndpoint: 'https://otlp.example',
+    });
   });
 });
 
 describe('afterIdentify', () => {
+  const expectIdentify = (
+    keys: Record<string, string>,
+    canonicalKey: string,
+    completed: boolean
+  ) =>
+    expect(mocked.identify).toHaveBeenCalledWith(keys, canonicalKey, completed);
+
   it('passes kind and key for a single-kind context', async () => {
     await afterIdentify({ kind: 'user', key: 'abc' }, true);
-    expect(NativeSessionReplayReactNative.afterIdentify).toHaveBeenCalledWith(
-      { user: 'abc' },
-      'abc',
-      true
-    );
+    expectIdentify({ user: 'abc' }, 'abc', true);
   });
 
   it('uses kind:key canonical key for non-user single-kind context', async () => {
     await afterIdentify({ kind: 'org', key: 'acme' }, true);
-    expect(NativeSessionReplayReactNative.afterIdentify).toHaveBeenCalledWith(
-      { org: 'acme' },
-      'org:acme',
-      true
-    );
+    expectIdentify({ org: 'acme' }, 'org:acme', true);
   });
 
   it('escapes colons and percent signs in keys', async () => {
     await afterIdentify({ kind: 'org', key: 'a:b%c' }, true);
-    expect(NativeSessionReplayReactNative.afterIdentify).toHaveBeenCalledWith(
-      { org: 'a:b%c' },
-      'org:a%3Ab%25c',
-      true
-    );
+    expectIdentify({ org: 'a:b%c' }, 'org:a%3Ab%25c', true);
   });
 
   it('passes all sub-context kind/key pairs for a multi-kind context', async () => {
@@ -98,33 +157,15 @@ describe('afterIdentify', () => {
       { kind: 'multi', org: { key: 'acme' }, user: { key: 'abc' } },
       true
     );
-    expect(NativeSessionReplayReactNative.afterIdentify).toHaveBeenCalledWith(
-      { org: 'acme', user: 'abc' },
-      'org:acme:user:abc',
-      true
-    );
-  });
-
-  it('sorts sub-contexts by kind for the canonical key', async () => {
-    await afterIdentify(
-      { kind: 'multi', user: { key: 'abc' }, org: { key: 'acme' } },
-      true
-    );
-    expect(NativeSessionReplayReactNative.afterIdentify).toHaveBeenCalledWith(
-      { user: 'abc', org: 'acme' },
-      'org:acme:user:abc',
-      true
-    );
+    expectIdentify({ org: 'acme', user: 'abc' }, 'org:acme:user:abc', true);
   });
 
   it('sorts by kind name, not by kind:key string', async () => {
-    // "org-team" sorts before "org" when sorting full "kind:key" strings because
-    // '-' (45) < ':' (58). Sorting by kind name only keeps "org" first.
     await afterIdentify(
       { 'kind': 'multi', 'org-team': { key: 'eng' }, 'org': { key: 'acme' } },
       true
     );
-    expect(NativeSessionReplayReactNative.afterIdentify).toHaveBeenCalledWith(
+    expectIdentify(
       { 'org-team': 'eng', 'org': 'acme' },
       'org:acme:org-team:eng',
       true
@@ -133,20 +174,12 @@ describe('afterIdentify', () => {
 
   it('handles legacy LDUser with implicit user kind', async () => {
     await afterIdentify({ key: 'legacy-user' }, true);
-    expect(NativeSessionReplayReactNative.afterIdentify).toHaveBeenCalledWith(
-      { user: 'legacy-user' },
-      'legacy-user',
-      true
-    );
+    expectIdentify({ user: 'legacy-user' }, 'legacy-user', true);
   });
 
   it('passes completed=false through', async () => {
     await afterIdentify({ kind: 'user', key: 'abc' }, false);
-    expect(NativeSessionReplayReactNative.afterIdentify).toHaveBeenCalledWith(
-      { user: 'abc' },
-      'abc',
-      false
-    );
+    expectIdentify({ user: 'abc' }, 'abc', false);
   });
 });
 
@@ -163,147 +196,90 @@ describe('LDClick', () => {
 });
 
 describe('SessionReplayPluginAdapter', () => {
+  const metadata = {
+    sdk: { name: 'test', version: '0.0.0' },
+    mobileKey: 'mob-key-123',
+  };
+
   it('returns a hook from getHooks', () => {
-    const plugin = createSessionReplayPlugin();
-    const hooks = plugin.getHooks!({
-      sdk: { name: 'test', version: '0.0.0' },
-      mobileKey: 'mob-key-123',
-    });
+    const hooks = createSessionReplayPlugin().getHooks!(metadata);
     expect(hooks).toHaveLength(1);
     expect(hooks[0]!.getMetadata().name).toBe('session-replay-react-native');
   });
 
-  it('hook afterIdentify calls native afterIdentify with context', async () => {
-    const plugin = createSessionReplayPlugin();
-    const [hook] = plugin.getHooks!({
-      sdk: { name: 'test', version: '0.0.0' },
-      mobileKey: 'mob-key-123',
-    });
+  it('hook afterIdentify forwards the context to native', () => {
+    const [hook] = createSessionReplayPlugin().getHooks!(metadata);
     hook!.afterIdentify!(
       { context: { kind: 'user', key: 'abc' } },
       {},
       { status: 'completed' }
     );
-    await new Promise(process.nextTick);
-    expect(NativeSessionReplayReactNative.afterIdentify).toHaveBeenCalledWith(
-      { user: 'abc' },
-      'abc',
-      true
-    );
+    expect(mocked.identify).toHaveBeenCalledWith({ user: 'abc' }, 'abc', true);
   });
 
-  it('hook afterIdentify passes completed=false for shed status', async () => {
-    const plugin = createSessionReplayPlugin();
-    const [hook] = plugin.getHooks!({
-      sdk: { name: 'test', version: '0.0.0' },
-      mobileKey: 'mob-key-123',
-    });
+  it('hook afterIdentify passes completed=false for shed status', () => {
+    const [hook] = createSessionReplayPlugin().getHooks!(metadata);
     hook!.afterIdentify!(
       { context: { kind: 'user', key: 'abc' } },
       {},
       { status: 'shed' }
     );
-    await new Promise(process.nextTick);
-    expect(NativeSessionReplayReactNative.afterIdentify).toHaveBeenCalledWith(
-      { user: 'abc' },
-      'abc',
-      false
-    );
+    expect(mocked.identify).toHaveBeenCalledWith({ user: 'abc' }, 'abc', false);
   });
 
-  it('calls configure and initializeSessionReplay on register', async () => {
-    const plugin = createSessionReplayPlugin({
-      frameRate: 4,
-      scale: 2,
-      imageQuality: 0.2,
-      sampleRate: 0.5,
-    });
-    plugin.register(
-      {},
-      { sdk: { name: 'test', version: '0.0.0' }, mobileKey: 'mob-key-123' }
+  it('configures replay synchronously on register, then starts the native SDK', async () => {
+    const plugin = createSessionReplayPlugin({ frameRate: 4, sampleRate: 0.5 });
+    plugin.register({}, metadata);
+
+    // Synchronous, so the options join the single native start deferred by the observability plugin.
+    expect(mocked.configureReplay).toHaveBeenCalledWith(
+      expect.objectContaining({ frameRate: 4, sampleRate: 0.5 }),
+      {}
     );
 
     await flushAsync();
 
-    expect(NativeSessionReplayReactNative.configure).toHaveBeenCalledWith(
-      'mob-key-123',
-      expect.objectContaining({
-        frameRate: 4,
-        scale: 2,
-        imageQuality: 0.2,
-        sampleRate: 0.5,
-        maskTestIDs: ['__LD_INTERNAL_MASK__'],
-        unmaskTestIDs: ['__LD_INTERNAL_UNMASK__'],
-      })
-    );
-    // The auto-start must go through the init path, which honors the configured isEnabled.
-    // Using startSessionReplay here would force recording on for `isEnabled: false` users.
-    expect(
-      NativeSessionReplayReactNative.initializeSessionReplay
-    ).toHaveBeenCalled();
-    expect(
-      NativeSessionReplayReactNative.startSessionReplay
-    ).not.toHaveBeenCalled();
+    // The auto-start honors the configured isEnabled; startSessionReplay would force recording on.
+    expect(mocked.start).toHaveBeenCalled();
+    expect(mocked.startSessionReplay).not.toHaveBeenCalled();
   });
 
   it('does not force recording on when registered with isEnabled false', async () => {
-    const plugin = createSessionReplayPlugin({ isEnabled: false });
-    plugin.register(
-      {},
-      { sdk: { name: 'test', version: '0.0.0' }, mobileKey: 'mob-key-123' }
-    );
-
+    createSessionReplayPlugin({ isEnabled: false }).register({}, metadata);
     await flushAsync();
 
-    expect(NativeSessionReplayReactNative.configure).toHaveBeenCalledWith(
-      'mob-key-123',
-      expect.objectContaining({ isEnabled: false })
+    expect(mocked.configureReplay).toHaveBeenCalledWith(
+      expect.objectContaining({ isEnabled: false }),
+      {}
     );
-    expect(
-      NativeSessionReplayReactNative.startSessionReplay
-    ).not.toHaveBeenCalled();
+    expect(mocked.startSessionReplay).not.toHaveBeenCalled();
   });
 
-  it('falls back to startSessionReplay when native has no initializeSessionReplay', async () => {
-    // A JS-only (OTA) update can run against an older native binary. Losing the init path
-    // entirely would leave replay uninitialized, so register() degrades to the old call.
-    const native = NativeSessionReplayReactNative as unknown as Record<
-      string,
-      unknown
-    >;
-    const initialize = native.initializeSessionReplay;
-    delete native.initializeSessionReplay;
-    try {
-      const plugin = createSessionReplayPlugin({});
-      plugin.register(
-        {},
-        { sdk: { name: 'test', version: '0.0.0' }, mobileKey: 'mob-key-123' }
-      );
+  it('does nothing without a mobile key', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    createSessionReplayPlugin().register({}, { sdk: metadata.sdk });
+    await flushAsync();
 
-      await flushAsync();
-
-      expect(
-        NativeSessionReplayReactNative.startSessionReplay
-      ).toHaveBeenCalled();
-    } finally {
-      native.initializeSessionReplay = initialize;
-    }
+    expect(mocked.configureReplay).not.toHaveBeenCalled();
+    expect(mocked.start).not.toHaveBeenCalled();
+    error.mockRestore();
   });
 });
 
-describe('startSessionReplay', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
+describe('manual control', () => {
+  it('initializeSessionReplay starts the native SDK', async () => {
+    await initializeSessionReplay();
+    expect(mocked.start).toHaveBeenCalledTimes(1);
   });
 
-  it('starts without re-sending configure', async () => {
-    // The whole point of the fix: a deferred start needs no configure round-trip, so callers
-    // cannot accidentally clobber the options the plugin already applied.
+  it('startSessionReplay starts recording without re-sending options', async () => {
     await startSessionReplay();
+    expect(mocked.startSessionReplay).toHaveBeenCalledTimes(1);
+    expect(mocked.configureReplay).not.toHaveBeenCalled();
+  });
 
-    expect(
-      NativeSessionReplayReactNative.startSessionReplay
-    ).toHaveBeenCalledTimes(1);
-    expect(NativeSessionReplayReactNative.configure).not.toHaveBeenCalled();
+  it('stopSessionReplay stops recording', async () => {
+    await stopSessionReplay();
+    expect(mocked.stopSessionReplay).toHaveBeenCalledTimes(1);
   });
 });

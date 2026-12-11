@@ -130,9 +130,10 @@ jobs:
                     CODE_SIGNING_ALLOWED=NO \
                     build)
 
-            # The adapter's XCTest suite (ios/Tests), built from the test spec the
-            # example's Podfile opts into. Hosted tests need a concrete simulator.
-            - name: Test iOS adapter (simulator)
+            # The native bridge's XCTest suite (observability-react-native/ios/Tests),
+            # built from the test spec the example's Podfile opts into. Hosted tests
+            # need a concrete simulator.
+            - name: Test iOS bridge (simulator)
               working-directory: ${{ env.EXAMPLE_DIR }}/ios
               shell: bash
               run: |
@@ -140,7 +141,7 @@ jobs:
                     | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
                   xcodebuild \
                     -workspace SessionReplayLegacyExample.xcworkspace \
-                    -scheme SessionReplayReactNative-Unit-Tests \
+                    -scheme LDObservabilityReactNative-Unit-Tests \
                     -destination "id=$SIMULATOR_ID" \
                     CODE_SIGNING_ALLOWED=NO \
                     test | xcbeautify
