@@ -1,8 +1,6 @@
 import Foundation
 import OSLog
-#if !LD_COCOAPODS
 import LaunchDarklyOtel
-#endif
 
 /// The automatic instrumentation shipped with `LaunchDarklyObservability`: URLSession and
 /// UIKit hooks, crash reporting, resource sampling and lifecycle tracking.

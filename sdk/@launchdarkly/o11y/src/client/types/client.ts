@@ -183,6 +183,10 @@ export type OtelOptions = {
 	 * installed otherwise.
 	 */
 	onHttpRequestSpan?: (span: Span, request: HttpSpanRequest) => void
+	/**
+	 * When true (default), HTTP client spans are named `METHOD /path` with ID-like path segments replaced by `{id}`. Set to false to keep the OpenTelemetry default names (`HTTP POST` / `POST`).
+	 */
+	httpSpanNameIncludesPath?: boolean
 }
 
 export type OtelInstrumentatonOptions = {

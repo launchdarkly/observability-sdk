@@ -1,12 +1,8 @@
-#if !LD_COCOAPODS
 import LaunchDarklyOtel
-#endif
 #if canImport(UIKit)
 import Foundation
 import UIKit
-#if !LD_COCOAPODS
-    import Common
-#endif
+import Common
 
 enum LaunchType {
     case cold, warm

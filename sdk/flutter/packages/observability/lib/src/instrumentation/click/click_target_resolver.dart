@@ -1,3 +1,5 @@
+// Deprecated after Flutter 3.47; see the note in click_widget_registry.dart.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart' show TextField, Tooltip;
 import 'package:flutter/widgets.dart';
 

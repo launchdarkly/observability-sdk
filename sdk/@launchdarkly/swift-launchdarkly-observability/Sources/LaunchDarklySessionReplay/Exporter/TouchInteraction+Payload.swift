@@ -1,10 +1,6 @@
 import Foundation
 import LaunchDarklyObservability
-#if LD_COCOAPODS
-    import LaunchDarklyObservability
-#else
-    import Common
-#endif
+import Common
 
 extension TouchInteraction: EventQueueItemPayload {
     public var exporterClass: AnyClass {

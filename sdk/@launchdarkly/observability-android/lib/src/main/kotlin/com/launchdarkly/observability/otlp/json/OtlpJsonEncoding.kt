@@ -40,6 +40,71 @@ internal fun OtlpJsonExportLogsServiceRequest.toJsonBytes(): ByteArray =
 internal fun OtlpJsonExportMetricsServiceRequest.toJsonBytes(): ByteArray =
     JsonByteWriter.encode { write(this@toJsonBytes) }
 
+// The parts of a request one record needs, each encoded on its own, for a record kept on disk.
+
+internal fun OtlpJsonResource.toJsonBytes(): ByteArray = JsonByteWriter.encode { write(this@toJsonBytes) }
+
+internal fun OtlpJsonInstrumentationScope.toJsonBytes(): ByteArray = JsonByteWriter.encode { write(this@toJsonBytes) }
+
+internal fun OtlpJsonSpan.toJsonBytes(): ByteArray = JsonByteWriter.encode { write(this@toJsonBytes) }
+
+internal fun OtlpJsonLogRecord.toJsonBytes(): ByteArray = JsonByteWriter.encode { write(this@toJsonBytes) }
+
+internal fun OtlpJsonMetric.toJsonBytes(): ByteArray = JsonByteWriter.encode { write(this@toJsonBytes) }
+
+/** The member names one signal's request nests its records under. */
+internal enum class OtlpRequestShape(val resources: String, val scopes: String, val records: String) {
+    LOGS("resourceLogs", "scopeLogs", "logRecords"),
+    SPANS("resourceSpans", "scopeSpans", "spans"),
+    METRICS("resourceMetrics", "scopeMetrics", "metrics"),
+}
+
+/** One record as encoded parts: the resource and scope it is grouped under, and the record itself. */
+internal class OtlpEncodedRecord(
+    val resource: ByteArray,
+    val scope: ByteArray,
+    val scopeSchemaUrl: String?,
+    val record: ByteArray,
+)
+
+/**
+ * A request holding [records], grouped by resource and then by scope as the adapters group them, so that it is the
+ * request the records' own data would have made. An empty resource or scope is left out.
+ */
+internal fun encodeRequest(shape: OtlpRequestShape, records: List<OtlpEncodedRecord>): ByteArray {
+    val grouped = LinkedHashMap<String, LinkedHashMap<Pair<String, String?>, MutableList<OtlpEncodedRecord>>>()
+    for (record in records) {
+        val byScope = grouped.getOrPut(record.resource.asKey()) { LinkedHashMap() }
+        byScope.getOrPut(record.scope.asKey() to record.scopeSchemaUrl) { mutableListOf() }.add(record)
+    }
+
+    return JsonByteWriter.encode {
+        beginObject()
+        name(shape.resources).beginArray()
+        for (byScope in grouped.values) {
+            beginObject()
+            val resource = byScope.values.first().first().resource
+            if (resource.isNotEmpty()) name("resource").writeRaw(resource)
+            name(shape.scopes).beginArray()
+            for (scopeRecords in byScope.values) {
+                val first = scopeRecords.first()
+                beginObject()
+                if (first.scope.isNotEmpty()) name("scope").writeRaw(first.scope)
+                array(shape.records, scopeRecords) { writeRaw(it.record) }
+                optional("schemaUrl", first.scopeSchemaUrl)
+                endObject()
+            }
+            endArray()
+            endObject()
+        }
+        endArray()
+        endObject()
+    }
+}
+
+/** Every byte as one character, so that two keys are equal exactly where their bytes are. */
+private fun ByteArray.asKey(): String = String(this, Charsets.ISO_8859_1)
+
 // Common
 
 private inline fun <T> JsonByteWriter.array(name: String, values: List<T>, element: JsonByteWriter.(T) -> Unit) {
