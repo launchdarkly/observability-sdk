@@ -4,6 +4,7 @@ import resolve from '@rollup/plugin-node-resolve'
 import { resolve as resolvePath } from 'path'
 import { defineConfig } from 'vite'
 import dts from 'vite-plugin-dts'
+import { stripInlineWorkerSourceMapsPlugin } from './vite.inline-worker-sourcemap'
 
 // OpenTelemetry packages that must be bundled exactly once. The monorepo hoists
 // a newer @opentelemetry/instrumentation (used by the Node SDKs) to the root, so
@@ -57,6 +58,7 @@ export default defineConfig({
 		],
 	},
 	plugins: [
+		stripInlineWorkerSourceMapsPlugin(),
 		dts({
 			declarationOnly: process.env.FORMAT === 'd.ts',
 			rollupTypes: true,

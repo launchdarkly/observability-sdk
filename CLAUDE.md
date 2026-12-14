@@ -53,9 +53,10 @@ yarn publish:highlight    # highlight.run + @highlight-run/* packages
 | `observability-python` | Python SDK |
 | `observability-dotnet` | .NET SDK |
 | `observability-android` | Android SDK |
-| `swift-launchdarkly-observability` | iOS SDK (Swift Package Manager; CocoaPods trunk frozen at 0.57.2), see below |
+| `swift-launchdarkly-observability` | iOS SDK (Swift Package Manager only; CocoaPods ended at 0.57.2), see below |
 | `mobile-dotnet` | .NET MAUI SDK, wrapping the Android and iOS SDKs |
 | `observability-java` | Java SDK |
+| `launchdarkly-java-client` | Client-side Java SDK (desktop): plugin with session replay, and a demo app |
 
 Flutter lives in `sdk/flutter/packages/observability`.
 
@@ -74,7 +75,7 @@ When working on mobile code:
 - A change to a native SDK's public API, defaults, or behavior needs a search of the bridges for the changed symbols, and the bridges updated in the same change.
 - A wrapper bug whose cause is in a native SDK gets fixed in the native SDK, not worked around in the bridge.
 - iOS and Android should behave the same; a behavior change in one usually needs the matching change in the other.
-- Published wrappers depend on released native versions, pinned in `SessionReplayReactNative.podspec`, Flutter's `launchdarkly_flutter_observability.podspec` and `ios/launchdarkly_flutter_observability/Package.swift` (these two must agree), and the Android Gradle files. Bump the pins after the native release ships.
+- Published wrappers depend on released native versions, pinned in `SessionReplayReactNative.podspec`, Flutter's `ios/launchdarkly_flutter_observability/Package.swift`, and the Android Gradle files. Bump the pins after the native release ships.
 - To build a wrapper against the in-repo iOS SDK instead of the released one, set `LD_USE_LOCAL_NATIVE=1` (Flutter, and the React Native `example-legacy` Podfile). The .NET MAUI bridge always builds against the in-repo SDK.
 
 ### iOS SDK

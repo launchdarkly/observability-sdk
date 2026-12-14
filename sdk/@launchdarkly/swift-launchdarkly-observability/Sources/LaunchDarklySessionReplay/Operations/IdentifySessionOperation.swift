@@ -1,9 +1,5 @@
 import Foundation
-#if LD_COCOAPODS
-    import LaunchDarklyObservability
-#else
-    import Common
-#endif
+import Common
 
 public struct IdentifySessionVariables: Encodable {
     public let sessionSecureId: String

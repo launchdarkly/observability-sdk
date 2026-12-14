@@ -1,0 +1,145 @@
+name: 'Java Client Observability'
+
+on:
+    push:
+        branches: ['main']
+        paths:
+            - 'sdk/@launchdarkly/launchdarkly-java-client/**'
+            - '.github/workflows/java-client-observability.yml'
+            - '.github/actions/publish-java-client-sdk/**'
+    pull_request:
+        types: [opened, synchronize]
+        paths:
+            - 'sdk/@launchdarkly/launchdarkly-java-client/**'
+            - '.github/workflows/java-client-observability.yml'
+            - '.github/actions/publish-java-client-sdk/**'
+
+permissions:
+    contents: read
+    id-token: write # gets a token for java-client-sdk's repository from the labs OctoSTS
+
+concurrency: ${{ github.workflow }}-${{ github.ref }}
+jobs:
+    test:
+        # The plugin targets Java 8, as the client-side Java SDK does, so it is
+        # tested on every LTS from 8. Gradle runs on 17; the tests run on the
+        # matrix JDK through a Gradle toolchain.
+        name: Plugin (JDK ${{ matrix.java }})
+        runs-on: ubuntu-22.04-8core-32gb
+        strategy:
+            fail-fast: false
+            matrix:
+                java: [8, 11, 17, 21]
+        defaults:
+            run:
+                working-directory: ./sdk/@launchdarkly/launchdarkly-java-client/plugin
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: Set up JDK ${{ matrix.java }} and 17
+              uses: actions/setup-java@v4
+              with:
+                  distribution: 'temurin'
+                  java-version: |
+                      ${{ matrix.java }}
+                      17
+                  cache: 'gradle'
+
+            # The SDK is not on Maven Central yet, and its repository is internal, which the default
+            # token cannot read. The labs OctoSTS issues a read-only token for it, under the trust
+            # policy .github/launchdarkly/observability-sdk.sts.yaml in java-client-sdk.
+            - uses: launchdarkly/octosts-action@1ba849f9a0f1f62f1ea0d0e9dce19a5d4a06525c # v1.5.0
+              id: sdk-token
+              with:
+                  domain: octosts-labs.shd.ldinfra.net
+                  scope: launchdarkly-labs/java-client-sdk
+                  identity: observability-sdk
+
+            - uses: actions/checkout@v4
+              with:
+                  repository: launchdarkly-labs/java-client-sdk
+                  ref: main
+                  token: ${{ steps.sdk-token.outputs.token }}
+                  path: java-client-sdk
+
+            - name: Install the SDK into Maven local
+              working-directory: ./java-client-sdk
+              run: ./gradlew :launchdarkly-java-client-sdk:publishToMavenLocal --no-daemon --console=plain
+
+            # check runs the unit, Compose and SWT tests, the coverage gate,
+            # and the guards on what is published: the plugin's POM depends
+            # only on OpenTelemetry and OkHttp 4, the Compose library's on
+            # nothing, both carry the metadata Maven Central requires, and no
+            # OkHttp 5 reaches the runtime classpath. The desktop tests build
+            # real windows, so they need a display.
+            - name: Build, test, and check coverage and the POMs
+              run: >
+                  xvfb-run --auto-servernum
+                  ./gradlew check javadoc --no-daemon --console=plain
+                  -PtestJavaVersion=${{ matrix.java }}
+                  -Porg.gradle.java.installations.fromEnv=JAVA_HOME_${{ matrix.java }}_X64
+
+            - name: Upload test and coverage reports
+              if: always() && matrix.java == 17
+              uses: actions/upload-artifact@v4
+              with:
+                  name: java-client-test-reports
+                  path: |
+                      sdk/@launchdarkly/launchdarkly-java-client/plugin/build/reports/tests
+                      sdk/@launchdarkly/launchdarkly-java-client/plugin/build/reports/jacoco/test/html
+                      sdk/@launchdarkly/launchdarkly-java-client/plugin/compose/build/reports/tests
+                  retention-days: 7
+
+    demo:
+        # Builds the demos against the plugin from source, then runs the
+        # console demo offline, which needs no credentials and adds no
+        # observability plugin.
+        name: Demo app
+        runs-on: ubuntu-22.04-8core-32gb
+        defaults:
+            run:
+                working-directory: ./sdk/@launchdarkly/launchdarkly-java-client/demo
+        steps:
+            - uses: actions/checkout@v4
+
+            # 17 runs Gradle for the plugin's included build; the demos build with 21.
+            - name: Set up JDK 17 and 21
+              uses: actions/setup-java@v4
+              with:
+                  distribution: 'temurin'
+                  java-version: |
+                      17
+                      21
+                  cache: 'gradle'
+
+            # The SDK is not on Maven Central yet, and its repository is internal, which the default
+            # token cannot read. The labs OctoSTS issues a read-only token for it, under the trust
+            # policy .github/launchdarkly/observability-sdk.sts.yaml in java-client-sdk.
+            - uses: launchdarkly/octosts-action@1ba849f9a0f1f62f1ea0d0e9dce19a5d4a06525c # v1.5.0
+              id: sdk-token
+              with:
+                  domain: octosts-labs.shd.ldinfra.net
+                  scope: launchdarkly-labs/java-client-sdk
+                  identity: observability-sdk
+
+            - uses: actions/checkout@v4
+              with:
+                  repository: launchdarkly-labs/java-client-sdk
+                  ref: main
+                  token: ${{ steps.sdk-token.outputs.token }}
+                  path: java-client-sdk
+
+            - name: Install the SDK into Maven local
+              working-directory: ./java-client-sdk
+              env:
+                  JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
+              run: ./gradlew :launchdarkly-java-client-sdk:publishToMavenLocal --no-daemon --console=plain
+
+            - name: Build
+              run: ./gradlew build --no-daemon --console=plain
+
+            - name: Smoke test - diagnostics
+              run: ./gradlew doctor --no-daemon --console=plain
+
+            - name: Smoke test - run and quit cleanly
+              run: printf 'q\n' | ./gradlew run --args="--interval 1" --no-daemon --console=plain

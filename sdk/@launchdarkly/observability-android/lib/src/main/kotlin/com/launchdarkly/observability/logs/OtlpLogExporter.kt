@@ -2,7 +2,11 @@ package com.launchdarkly.observability.logs
 
 import com.launchdarkly.observability.otlp.OtlpConfiguration
 import com.launchdarkly.observability.otlp.OtlpHttpClient
+import com.launchdarkly.observability.otlp.json.encodeRequest
 import com.launchdarkly.observability.otlp.json.logs.JsonLogRecordAdapter
+import com.launchdarkly.observability.persistence.OtlpRecordCodec
+import com.launchdarkly.observability.persistence.OtlpSignal
+import com.launchdarkly.observability.persistence.StoredOtlpPayload
 import com.launchdarkly.observability.otlp.json.toJsonBytes
 import com.launchdarkly.observability.replay.transport.EventExporting
 import com.launchdarkly.observability.replay.transport.EventQueueItem
@@ -24,6 +28,10 @@ class OtlpLogExporter(
     ) : this(OtlpHttpClient(endpoint = endpoint, config = config))
 
     override suspend fun export(items: List<EventQueueItem>) {
+        if (items.any { it.payload is StoredOtlpPayload }) {
+            httpClient.send(encodeRequest(OtlpSignal.LOGS.shape, items.mapNotNull { OtlpRecordCodec.stored(it.payload)?.record }))
+            return
+        }
         val logRecords: List<LogRecordData> = items.mapNotNull { item ->
             (item.payload as? LogItemPayload)?.logRecord
         }

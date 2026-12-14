@@ -124,10 +124,10 @@ export type ObserveOptions = CommonOptions & {
 	 * This is useful for reducing exposure volume caused by frequent
 	 * re-evaluations (for example, React re-renders).
 	 *
-	 * Set to `0` (the default) to disable deduplication and emit an exposure
-	 * for every evaluation. Set a positive value to enable it.
+	 * Set to `0` to disable deduplication and emit an exposure for every
+	 * evaluation.
 	 *
-	 * @default 0 (disabled)
+	 * @default 300000 (5 minutes)
 	 */
 	flagExposureDedupeWindowMillis?: number
 	/**

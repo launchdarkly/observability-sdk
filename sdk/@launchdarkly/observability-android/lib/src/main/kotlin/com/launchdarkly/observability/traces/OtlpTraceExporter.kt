@@ -2,7 +2,11 @@ package com.launchdarkly.observability.traces
 
 import com.launchdarkly.observability.otlp.OtlpConfiguration
 import com.launchdarkly.observability.otlp.OtlpHttpClient
+import com.launchdarkly.observability.otlp.json.encodeRequest
 import com.launchdarkly.observability.otlp.json.traces.JsonSpanAdapter
+import com.launchdarkly.observability.persistence.OtlpRecordCodec
+import com.launchdarkly.observability.persistence.OtlpSignal
+import com.launchdarkly.observability.persistence.StoredOtlpPayload
 import com.launchdarkly.observability.otlp.json.toJsonBytes
 import com.launchdarkly.observability.replay.transport.EventExporting
 import com.launchdarkly.observability.replay.transport.EventQueueItem
@@ -24,6 +28,10 @@ class OtlpTraceExporter(
     ) : this(OtlpHttpClient(endpoint = endpoint, config = config))
 
     override suspend fun export(items: List<EventQueueItem>) {
+        if (items.any { it.payload is StoredOtlpPayload }) {
+            httpClient.send(encodeRequest(OtlpSignal.SPANS.shape, items.mapNotNull { OtlpRecordCodec.stored(it.payload)?.record }))
+            return
+        }
         val spans: List<SpanData> = items.mapNotNull { item ->
             (item.payload as? SpanItemPayload)?.spanData
         }

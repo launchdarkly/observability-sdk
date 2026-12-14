@@ -1,8 +1,6 @@
 import Foundation
 import OpenTelemetrySdk
-#if !LD_COCOAPODS
-    import Common
-#endif
+import Common
 
 final class CustomSampler: ExportSampler {
     private let sampler: (Int) -> Bool

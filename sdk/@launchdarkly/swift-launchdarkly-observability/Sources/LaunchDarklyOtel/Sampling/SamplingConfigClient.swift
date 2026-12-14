@@ -1,6 +1,4 @@
-#if !LD_COCOAPODS
-    import Common
-#endif
+import Common
 
 protocol SamplingConfigClient {
     func getSamplingConfig(mobileKey: String) async throws -> SamplingConfig?
