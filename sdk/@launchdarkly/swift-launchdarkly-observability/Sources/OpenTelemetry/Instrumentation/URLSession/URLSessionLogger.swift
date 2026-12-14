@@ -89,7 +89,7 @@ class URLSessionLogger {
       returnRequest = instrumentedRequest(for: request, span: span, instrumentation: instrumentation)
     }
 
-    #if os(iOS) && !targetEnvironment(macCatalyst) && !LD_COCOAPODS
+    #if os(iOS) && !targetEnvironment(macCatalyst)
       if let injector = netstatInjector {
         injector.inject(span: span)
       }

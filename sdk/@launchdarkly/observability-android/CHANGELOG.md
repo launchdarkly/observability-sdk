@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.71.0](https://github.com/launchdarkly/observability-sdk/compare/launchdarkly-observability-android-0.70.2...launchdarkly-observability-android-0.71.0) (2026-12-08)
+
+
+### Features
+
+* **android:** persist undelivered events to disk and restore them at next launch ([#917](https://github.com/launchdarkly/observability-sdk/issues/917)) ([90ea27a](https://github.com/launchdarkly/observability-sdk/commit/90ea27acf0ad412bd7f231c80892e372efe98052))
+
 ## [0.70.2](https://github.com/launchdarkly/observability-sdk/compare/launchdarkly-observability-android-0.70.1...launchdarkly-observability-android-0.70.2) (2026-12-03)
 
 

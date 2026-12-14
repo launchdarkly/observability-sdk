@@ -3,9 +3,7 @@ import Foundation
 import OpenTelemetrySdk
 import OSLog
 import LaunchDarkly
-#if !LD_COCOAPODS
-    import Common
-#endif
+import Common
 
 /// The OpenTelemetry pipeline: sampling, session stamping, batching and OTLP export for
 /// logs, metrics and traces, plus the manual recording API and the analytics taxonomy
@@ -138,14 +136,27 @@ public final class ObservabilityService: InternalObserve {
         self.sessionManager = sessionManager
 
         // MARK: - EventQueue
-        let eventQueue = EventQueue()
+        var eventStore: EventStore?
+        if options.persistence.isEnabled, let directory = EventStore.defaultDirectory {
+            eventStore = EventStore(directory: directory,
+                                    maxBytes: options.persistence.maxBytes,
+                                    kinds: [LogItem.self, SpanItem.self, MetricItem.self],
+                                    log: options.log)
+        }
+        let eventQueue = EventQueue(store: eventStore)
         self.eventQueue = eventQueue
+        if let eventStore {
+            Task.detached(priority: .utility) {
+                await eventQueue.restore(await eventStore.recover())
+            }
+        }
 
         // MARK: - BatchWorker
         let batchWorker = BatchWorker(eventQueue: eventQueue, log: options.log)
 
         // MARK: - Transport Service
         let transportService = TransportService(eventQueue: eventQueue,
+                                                eventStore: eventStore,
                                                 batchWorker: batchWorker,
                                                 sessionManager: sessionManager,
                                                 appLifecycleManager: appLifecycleManager)

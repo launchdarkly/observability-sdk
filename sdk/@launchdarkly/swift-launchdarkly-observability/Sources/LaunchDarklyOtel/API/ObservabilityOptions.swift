@@ -144,6 +144,27 @@ public struct ObservabilityOptions {
             self.source = source
         }
     }
+    /// Whether logs, traces and metrics not yet delivered are kept on disk, so that a later launch delivers them
+    /// after the app is terminated, crashes, or runs out of network.
+    public struct Persistence {
+        public static var enabled: Self {
+            .init()
+        }
+
+        public static var disabled: Self {
+            .init(isEnabled: false)
+        }
+
+        public let isEnabled: Bool
+        /// The most the stored events may take on disk, in bytes. Events past it are still delivered, from memory
+        /// only. Zero or less means the default, 5 MB.
+        public let maxBytes: Int
+
+        public init(isEnabled: Bool = true, maxBytes: Int = 5_000_000) {
+            self.isEnabled = isEnabled
+            self.maxBytes = maxBytes
+        }
+    }
     public enum FeatureFlag {
         case enabled
         case disabled
@@ -276,6 +297,7 @@ public struct ObservabilityOptions {
     public var tracingOrigins: TracingOriginsOption
     public var urlBlocklist: [String]
     public var sessionBackgroundTimeout: TimeInterval
+    public var flagExposureDedupeWindow: TimeInterval
     public var isDebug: Bool
     public var logsApiLevel: LogLevel
     public var metricsApi: AppMetrics
@@ -284,6 +306,7 @@ public struct ObservabilityOptions {
     public var crashReporting: CrashReporting
     public var instrumentation: Instrumentation
     public var analytics: Analytics
+    public var persistence: Persistence
     
     /// Creates a configuration for the Observability plugin.
     ///
@@ -310,6 +333,10 @@ public struct ObservabilityOptions {
     ///     Defaults to an empty array.
     ///   - sessionBackgroundTimeout: How long the app may stay in the background before the
     ///     current session is ended. Defaults to 15 minutes.
+    ///   - flagExposureDedupeWindow: How long, in seconds, an identical flag evaluation — the same
+    ///     flag key, value, variation, reason, and context — is suppressed before it is recorded
+    ///     again. The window resets when the evaluation context changes after an identify. Zero or
+    ///     less records every evaluation. Defaults to 10 minutes.
     ///   - isDebug: Enables verbose internal logging and other debug behaviour. Defaults to
     ///     `false`.
     ///   - logsApiLevel: Minimum severity of logs forwarded to the OpenTelemetry logs pipeline.
@@ -331,6 +358,8 @@ public struct ObservabilityOptions {
     ///     Automatic screen detection (`screens`), which is enabled.
     ///   - analytics: Toggles for analytics telemetry (taps, track events).
     ///     Defaults to taps enabled and track events enabled.
+    ///   - persistence: Whether logs, traces and metrics not yet delivered are kept on disk for a
+    ///     later launch to deliver. Defaults to ``Persistence/disabled``.
     public init(
         isEnabled: Bool = true,
         serviceName: String = "observability-swift",
@@ -343,6 +372,7 @@ public struct ObservabilityOptions {
         tracingOrigins: TracingOriginsOption = .disabled,
         urlBlocklist: [String] = [],
         sessionBackgroundTimeout: TimeInterval = 15 * 60,
+        flagExposureDedupeWindow: TimeInterval = 10 * 60,
         isDebug: Bool = false,
         logsApiLevel: LogLevel = .info,
         tracesApi: AppTracing = .enabled,
@@ -350,7 +380,8 @@ public struct ObservabilityOptions {
         log: OSLog = OSLog(subsystem: "com.launchdarkly", category: "LaunchDarklyObservabilityPlugin"),
         crashReporting: CrashReporting = .disabled,
         instrumentation: Instrumentation = .init(),
-        analytics: Analytics = .init()
+        analytics: Analytics = .init(),
+        persistence: Persistence = .disabled
     ) {
         self.serviceName = serviceName
         self.serviceVersion = serviceVersion
@@ -362,6 +393,7 @@ public struct ObservabilityOptions {
         self.tracingOrigins = tracingOrigins
         self.urlBlocklist = urlBlocklist
         self.sessionBackgroundTimeout = sessionBackgroundTimeout
+        self.flagExposureDedupeWindow = flagExposureDedupeWindow
         self.isDebug = isDebug
         self.logsApiLevel = logsApiLevel
         self.tracesApi = tracesApi
@@ -370,6 +402,7 @@ public struct ObservabilityOptions {
         self.crashReporting = crashReporting
         self.instrumentation = instrumentation
         self.analytics = analytics
+        self.persistence = persistence
         self.isEnabled = isEnabled
     }
 }

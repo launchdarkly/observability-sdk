@@ -26,6 +26,10 @@ const val DEFAULT_BACKEND_URL = "https://pub.observability.app.launchdarkly.com"
  * @property resourceAttributes Additional resource attributes to include in telemetry data.
  * @property customHeaders Custom headers to include with OTLP exports.
  * @property sessionBackgroundTimeout Session timeout if app is backgrounded. Defaults to 15 minutes.
+ * @property flagExposureDedupeWindow How long an identical flag evaluation, meaning the same flag key,
+ *   value, variation, reason and context, is suppressed before it is recorded again. The window resets
+ *   when the evaluation context changes after an identify. Zero or less records every evaluation.
+ *   Defaults to 10 minutes.
  * @property debug Enables verbose internal logging if true as well as other debug functionality. Defaults to false.
  * @property logsApiLevel Level for logs to be exported. Defaults to INFO. Set to NONE to disable log exporting.
  * @property tracesApi Options for configuring traces. See [TracesApi]. Tracing is enabled by default.
@@ -37,6 +41,8 @@ const val DEFAULT_BACKEND_URL = "https://pub.observability.app.launchdarkly.com"
  * @property telemetryInspector Optional [TelemetryInspector] for intercepting exported telemetry during testing.
  *   When provided together with [debug] = true, the inspector's exporters are wired into composite
  *   exporters so that test code can assert on the data that flows through the SDK.
+ * @property persistence Whether logs, traces and metrics not yet delivered are kept on disk for a later
+ *   launch to deliver. See [Persistence]. Disabled by default.
  */
 data class ObservabilityOptions(
     val enabled: Boolean = true,
@@ -48,6 +54,7 @@ data class ObservabilityOptions(
     val resourceAttributes: Attributes = Attributes.empty(),
     val customHeaders: Map<String, String> = emptyMap(),
     val sessionBackgroundTimeout: Duration = 15.minutes,
+    val flagExposureDedupeWindow: Duration = 10.minutes,
     val debug: Boolean = false,
     val logsApiLevel: LogLevel = LogLevel.INFO,
     val tracesApi: TracesApi = TracesApi.enabled(),
@@ -57,7 +64,31 @@ data class ObservabilityOptions(
     val logAdapter: ObserveLogAdapter = LDObserveLogging.adapter(),
     val loggerName: String = "LaunchDarklyObservabilityPlugin",
     val telemetryInspector: TelemetryInspector? = null,
+    val persistence: Persistence = Persistence.disabled(),
 ){
+    /**
+     * Whether logs, traces and metrics not yet delivered are kept on disk, so that a later launch delivers them
+     * after the app is killed, crashes, or runs out of network.
+     *
+     * @property enabled Whether undelivered events are stored.
+     * @property maxBytes The most the stored events may take on disk, in bytes. Events past it are still
+     *   delivered, from memory only. Zero or less means the default, 5 MB.
+     */
+    data class Persistence(
+        val enabled: Boolean = true,
+        val maxBytes: Int = DEFAULT_MAX_BYTES,
+    ) {
+        companion object {
+            const val DEFAULT_MAX_BYTES = 5_000_000
+
+            @JvmStatic
+            fun enabled() = Persistence()
+
+            @JvmStatic
+            fun disabled() = Persistence(enabled = false)
+        }
+    }
+
     /**
      * Options for configuring traces.
      *
@@ -304,6 +335,14 @@ data class ObservabilityOptions(
         fun sessionBackgroundTimeout(sessionBackgroundTimeout: Duration) = apply {
             options = options.copy(sessionBackgroundTimeout = sessionBackgroundTimeout)
         }
+
+        /** Sets the flag exposure dedupe window in milliseconds (Java-friendly overload). */
+        fun flagExposureDedupeWindowMillis(millis: Long) = apply {
+            options = options.copy(flagExposureDedupeWindow = millis.milliseconds)
+        }
+        fun flagExposureDedupeWindow(flagExposureDedupeWindow: Duration) = apply {
+            options = options.copy(flagExposureDedupeWindow = flagExposureDedupeWindow)
+        }
         fun debug(debug: Boolean) = apply { options = options.copy(debug = debug) }
         fun logsApiLevel(logsApiLevel: LogLevel) = apply { options = options.copy(logsApiLevel = logsApiLevel) }
         fun tracesApi(tracesApi: TracesApi) = apply { options = options.copy(tracesApi = tracesApi) }
@@ -313,6 +352,7 @@ data class ObservabilityOptions(
         fun logAdapter(logAdapter: ObserveLogAdapter) = apply { options = options.copy(logAdapter = logAdapter) }
         fun loggerName(loggerName: String) = apply { options = options.copy(loggerName = loggerName) }
         fun telemetryInspector(telemetryInspector: TelemetryInspector?) = apply { options = options.copy(telemetryInspector = telemetryInspector) }
+        fun persistence(persistence: Persistence) = apply { options = options.copy(persistence = persistence) }
 
         fun build() = options
     }

@@ -24,6 +24,23 @@ final class MainMenuViewModel: ObservableObject {
 		GlobalAttributesRepro.printSpanExpectation()
 	}
 
+	static let fillSegmentsSpans = 200
+	static let fillSegmentsPaddingCharacters = 8 * 1024
+
+	/// Records more spans than one 512 KiB segment holds. Offline, or followed by a kill, it leaves several segments on
+	/// disk for the next launch to deliver. Each span's index is in its attributes, so the dashboard shows whether all
+	/// of them arrived and none twice.
+	func fillSegments() {
+		let padding = AttributeValue.string(String(repeating: "x", count: Self.fillSegmentsPaddingCharacters))
+		for index in 1...Self.fillSegmentsSpans {
+			LDObserve.shared.startSpan(name: "fill-segments", attributes: [
+				"index": .int(index),
+				"of": .int(Self.fillSegmentsSpans),
+				"padding": padding,
+			]).end()
+		}
+	}
+
 	func triggerNestedSpans() {
 		Task {
 			let span0 = LDObserve.shared.startSpan(name: "NestedSpan", properties: ["test-true": true,
