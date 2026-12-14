@@ -3,11 +3,7 @@ import Foundation
 import WebKit
 #endif
 import UIKit
-#if LD_COCOAPODS
-import LaunchDarklyObservability
-#else
 import Common
-#endif
 
 /// Pure rule engine that decides whether a given UIView/CALayer should
 /// be masked, based on the privacy options the host app configured plus

@@ -1,4 +1,11 @@
+// Material and Cupertino were deprecated in the Flutter SDK after 3.47, in
+// favour of package:material_ui and package:cupertino_ui. Those packages
+// require Flutter 3.47, and this one supports 3.27 and up, so the imports stay
+// until the floor reaches 3.47. Recognizing these widget types is the whole
+// job of this file, so there is nothing to drop in the meantime.
+// ignore: deprecated_member_use
 import 'package:flutter/cupertino.dart';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import 'ld_click.dart';

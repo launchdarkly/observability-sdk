@@ -8,6 +8,7 @@ import LaunchDarkly
 struct TVMainMenuView: View {
     @StateObject private var viewModel = MainMenuViewModel()
     @State private var isSessionReplayEnabled = true
+    @AppStorage(TestAppSettings.eventPersistenceKey) private var isEventPersistenceEnabled = true
     @State private var showFruta = false
     @State private var showMaskingSimple = false
     @State private var showNumberPad = false
@@ -83,6 +84,11 @@ struct TVMainMenuView: View {
         ScrollView {
             VStack(spacing: 48) {
                 headerView
+
+                Toggle(isOn: $isEventPersistenceEnabled) {
+                    Label("Persistence (takes effect at next launch)", systemImage: "externaldrive")
+                }
+                .padding(.horizontal, 80)
 
                 VStack(alignment: .leading, spacing: 32) {
                     Text("Identify")

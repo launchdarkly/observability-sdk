@@ -1,10 +1,6 @@
-#if !LD_COCOAPODS
 import LaunchDarklyOtel
-#endif
 import Foundation
-#if !LD_COCOAPODS
-    import URLSessionInstrumentation
-#endif
+import URLSessionInstrumentation
 
 
 final class NetworkInstrumentationManager: Instrumentation {

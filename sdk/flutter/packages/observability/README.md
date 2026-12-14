@@ -28,17 +28,13 @@ Then fetch dependencies:
 flutter pub get
 ```
 
-On iOS, set the deployment target to at least 15.0. With CocoaPods, set it in `ios/Podfile`:
-
-```ruby
-platform :ios, '15.0'
-```
-
-and set `IPHONEOS_DEPLOYMENT_TARGET` to `15.0` for the Runner target in Xcode. Then install the native pods (from your app's `ios/` directory):
+On iOS, the plugin is distributed through Swift Package Manager only; CocoaPods is not supported. Enable Flutter's Swift Package Manager integration if your project doesn't use it yet:
 
 ```bash
-cd ios && pod install
+flutter config --enable-swift-package-manager
 ```
+
+Then set `IPHONEOS_DEPLOYMENT_TARGET` to at least `15.0` for the Runner target in Xcode.
 
 No extra native setup is required for Android — Gradle resolves the plugin automatically.
 

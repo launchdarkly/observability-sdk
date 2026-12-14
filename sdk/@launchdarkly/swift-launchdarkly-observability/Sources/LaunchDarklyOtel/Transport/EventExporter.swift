@@ -1,7 +1,5 @@
 import Foundation
-#if !LD_COCOAPODS
-    import Common
-#endif
+import Common
 
 public protocol EventExporting: Sendable {
     func export(items: [EventQueueItem]) async throws

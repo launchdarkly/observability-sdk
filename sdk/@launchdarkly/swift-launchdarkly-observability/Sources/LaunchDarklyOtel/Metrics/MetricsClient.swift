@@ -1,7 +1,5 @@
 import OpenTelemetryApi
-#if !LD_COCOAPODS
-    import Common
-#endif
+import Common
 
 final class MetricsClient {
     private let options: ObservabilityOptions

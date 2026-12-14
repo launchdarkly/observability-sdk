@@ -2,11 +2,7 @@ import Foundation
 import LaunchDarklyObservability
 import OSLog
 import Combine
-#if LD_COCOAPODS
-import LaunchDarklyObservability
-#else
 import Common
-#endif
 
 protocol SessionReplayServicing: AnyObject {
     @MainActor
