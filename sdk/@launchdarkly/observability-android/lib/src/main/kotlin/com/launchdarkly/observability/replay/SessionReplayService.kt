@@ -80,7 +80,11 @@ class SessionReplayService(
     private lateinit var sessionManager: SessionManager
     private val logger: ObserveLogger = observabilityContext.logger
     private val eventQueue = EventQueue()
-    private val batchWorker = BatchWorker(eventQueue, logger)
+    private val batchWorker = BatchWorker(
+        eventQueue,
+        logger,
+        intervalMillis = observabilityContext.options.uploadInterval.inWholeMilliseconds,
+    )
     private var captureManager: CaptureManager? = null
     private var interactionSource: InteractionSource? = null
     private val instrumentationScope = CoroutineScope(DispatcherProviderHolder.current.default + SupervisorJob())
