@@ -166,6 +166,8 @@ internal object NativeObservability {
             event.mapOrNull("data")?.let { BridgeValues.normalizeMap(it) },
             (event["metricValue"] as? Number)?.toDouble(),
             event.mapOrNull("contextKeys")?.let { BridgeValues.stringMap(it) },
+            event["traceId"] as? String,
+            event["parentSpanId"] as? String,
         )
     }
 
