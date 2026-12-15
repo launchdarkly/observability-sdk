@@ -80,6 +80,7 @@ const observability = new Observability({
     'js.load_id': JS_LOAD_ID,
   },
   flagExposureDedupeWindowMillis: 1000 * 60 * 5, // 5 minutes
+  persistence: { maxBytes: 5_000_000 },
 });
 
 // Set the values in example-legacy/.env (see .env.example) to record real

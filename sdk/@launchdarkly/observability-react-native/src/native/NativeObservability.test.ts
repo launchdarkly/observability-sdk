@@ -218,6 +218,26 @@ describe('wire options', () => {
 		expect(wire.instrumentation.crashReporting).toBe(false)
 	})
 
+	it('turns persistence on only when it is configured', () => {
+		expect(observabilityWire().persistence).toEqual({ isEnabled: false })
+
+		const wire = (persistence: object) =>
+			toWireObservabilityOptions(
+				{ persistence },
+				resolveOptions('key', {}),
+				{},
+			).persistence
+		expect(wire({})).toEqual({ isEnabled: true })
+		expect(wire({ maxBytes: 1_000_000 })).toEqual({
+			isEnabled: true,
+			maxBytes: 1_000_000,
+		})
+		expect(wire({ isEnabled: false, maxBytes: 1_000_000 })).toEqual({
+			isEnabled: false,
+			maxBytes: 1_000_000,
+		})
+	})
+
 	it('maps the deprecated flags onto the Flutter-shaped switches', () => {
 		const options = {
 			disableLogs: true,

@@ -109,6 +109,22 @@ The earlier option names still work but are deprecated:
 | `disableLogs: true` | `logsApiLevel: ObservabilityLogLevel.none` |
 | `disableMetrics: true` | `metricsEnabled: false` |
 
+### Keeping undelivered telemetry on disk
+
+On iOS and Android the native SDK can store logs, traces and metrics it hasn't delivered yet, and
+send them at the next launch. That way they survive a crash, the app being killed, or losing the
+network. Persistence is off by default; turn it on with `persistence`:
+
+```typescript
+new Observability({
+  // Stores up to 5 MB. Events past the cap are still delivered, from memory only.
+  persistence: { maxBytes: 5_000_000 },
+});
+```
+
+JavaScript hands spans to the native SDK in batches, so a span still waiting in a JavaScript batch
+when the app dies is lost. Session replay is not stored. On web the option is ignored.
+
 ### Logs, exceptions, screen views and clicks
 
 ```typescript

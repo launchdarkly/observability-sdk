@@ -30,6 +30,26 @@ class BridgeOptionsTest {
         assertTrue(options.analytics.taps)
         assertTrue(options.analytics.screenViews)
         assertTrue(options.metricsApi.enabled)
+        assertFalse(options.persistence.enabled)
+    }
+
+    @Test
+    fun `persistence map is mapped onto native options`() {
+        val enabled = BridgeOptions.observabilityOptions(
+            mapOf("persistence" to mapOf("isEnabled" to true)),
+            "1.2.3",
+            "",
+        )
+        assertTrue(enabled.persistence.enabled)
+        assertEquals(ObservabilityOptions.Persistence.DEFAULT_MAX_BYTES, enabled.persistence.maxBytes)
+
+        val capped = BridgeOptions.observabilityOptions(
+            mapOf("persistence" to mapOf("isEnabled" to true, "maxBytes" to 1_000_000.0)),
+            "1.2.3",
+            "",
+        )
+        assertTrue(capped.persistence.enabled)
+        assertEquals(1_000_000, capped.persistence.maxBytes)
     }
 
     @Test

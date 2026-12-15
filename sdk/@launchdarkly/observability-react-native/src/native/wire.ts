@@ -26,6 +26,7 @@ export type WireObservabilityOptions = {
 	traces: { includeErrors: boolean; includeSpans: boolean }
 	analytics: Required<AnalyticsOptions>
 	instrumentation: { launchTimes: boolean; crashReporting: boolean }
+	persistence: { isEnabled: boolean; maxBytes?: number }
 }
 
 export type WireSessionReplayOptions = {
@@ -98,6 +99,15 @@ export function toWireObservabilityOptions(
 		instrumentation: {
 			launchTimes: options.instrumentation?.launchTimes ?? true,
 			crashReporting: options.instrumentation?.crashReporting ?? false,
+		},
+		persistence: {
+			isEnabled: options.persistence
+				? (options.persistence.isEnabled ?? true)
+				: false,
+			// Unset keeps the native default, 5 MB.
+			...(options.persistence?.maxBytes !== undefined
+				? { maxBytes: options.persistence.maxBytes }
+				: {}),
 		},
 	}
 }

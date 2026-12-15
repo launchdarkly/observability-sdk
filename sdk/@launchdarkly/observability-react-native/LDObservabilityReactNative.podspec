@@ -32,7 +32,7 @@ Pod::Spec.new do |s|
   end
   spm_dependency(s,
     url: "https://github.com/launchdarkly/swift-launchdarkly-observability.git",
-    requirement: { kind: "upToNextMinorVersion", minimumVersion: "0.58.0" },
+    requirement: { kind: "upToNextMinorVersion", minimumVersion: "0.59.0" },
     products: ["LaunchDarklyObservability", "LaunchDarklySessionReplay"]
   )
   require_relative "ios/cocoapods/spm_static_library"
