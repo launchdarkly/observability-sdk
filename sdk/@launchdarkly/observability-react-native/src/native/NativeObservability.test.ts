@@ -212,6 +212,21 @@ describe('wire options', () => {
 		})
 	})
 
+	it('lets user resource attributes win over platform attributes', () => {
+		const options: ReactNativeOptions = {
+			resourceAttributes: { 'os.name': 'custom' },
+		}
+		const wire = toWireObservabilityOptions(
+			options,
+			resolveOptions('key', options),
+			{ 'os.name': 'iOS', 'os.version': '26.2' },
+		)
+		expect(wire.attributes).toMatchObject({
+			'os.name': 'custom',
+			'os.version': '26.2',
+		})
+	})
+
 	it('keeps the native defaults for unset service version and session timeout', () => {
 		const wire = observabilityWire()
 		expect(wire).not.toHaveProperty('serviceVersion')

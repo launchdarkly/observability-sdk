@@ -375,6 +375,7 @@ export class ObservabilityClient {
 			this.instrumentationManager.track(key, properties, metricValue)
 			return
 		}
+		if (this.options.disableTrackEvents) return
 		startInternalActiveSpan(
 			this.options.serviceName,
 			LD_TRACK_SPAN_NAME,

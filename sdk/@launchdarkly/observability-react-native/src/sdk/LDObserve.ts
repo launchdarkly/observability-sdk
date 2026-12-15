@@ -431,7 +431,10 @@ class LDObserveClass
 		void client.whenInitialized().then((ready) => {
 			// A stop() before load() cancels initialization; don't load a client
 			// that has been torn down.
-			if (this._initCancelled || !ready) {
+			if (this._initCancelled) return
+			if (!ready) {
+				// Let a later initStandalone() retry with a new client.
+				if (this._earlyClient === client) this._earlyClient = undefined
 				return
 			}
 			this.load(client)

@@ -40,6 +40,8 @@ export type InstrumentationManagerOptions = Required<JsPipelineOptions> & {
 	isEnabled: boolean
 	disableScreenViews: boolean
 	disableClicks: boolean
+	// Only the `track` span: native still adds the session replay timeline event.
+	disableTrackEvents: boolean
 }
 
 export function resolveOptions(
@@ -89,6 +91,8 @@ export function resolveOptions(
 		isEnabled: !disabled,
 		disableScreenViews: disabled || options.analytics?.views === false,
 		disableClicks: disabled || options.analytics?.taps === false,
+		disableTrackEvents:
+			disabled || options.analytics?.trackEvents === false,
 		tracingOrigins: options.tracingOrigins ?? false,
 		urlBlocklist: [
 			...(options.urlBlocklist ?? []),

@@ -185,7 +185,8 @@ export class ObservabilityClient implements PublicOf<NativeObservabilityClient> 
 		properties?: TrackProperties,
 		metricValue?: number,
 	): void {
-		if (this.options.disableTraces) return
+		if (this.options.disableTraces || this.options.disableTrackEvents)
+			return
 		this.emitSpan(TRACK_SPAN_NAME, {
 			...flattenTrackProperties(properties),
 			key,

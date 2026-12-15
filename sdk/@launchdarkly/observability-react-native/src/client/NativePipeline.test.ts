@@ -4,6 +4,7 @@ import { _setNativeBridgeForTesting } from '../native/bridge'
 import { nativeObservability } from '../native/NativeObservability'
 import { createFakeBridge, type FakeBridge } from '../__mocks__/fakeBridge'
 import { ObservabilityClient } from './ObservabilityClient'
+import { SessionManager } from './SessionManager'
 import { _LDObserve } from '../sdk/LDObserve'
 import { Observability } from '../plugin/observability'
 import { LogSeverity, ObservabilityLogLevel } from '../api/ObservabilityOptions'
@@ -295,6 +296,30 @@ describe('ObservabilityClient with the native SDK', () => {
 		await shutdown
 
 		expect(bridge.shutdown).toHaveBeenCalledTimes(1)
+	})
+
+	it('lets initStandalone retry after a failed initialization', async () => {
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+		bridge.start.mockRejectedValueOnce(new Error('boom'))
+		vi.spyOn(SessionManager.prototype, 'initialize').mockRejectedValueOnce(
+			new Error('storage'),
+		)
+
+		expect(
+			await _LDObserve.initStandalone('mob-key', {
+				observability: options,
+			}),
+		).toBe(false)
+		expect(
+			await _LDObserve.initStandalone('mob-key', {
+				observability: options,
+			}),
+		).toBe(true)
+		client = (_LDObserve as any)._sdk
+		expect(client?.isNative()).toBe(true)
+		error.mockRestore()
+		warn.mockRestore()
 	})
 
 	it('falls back to the JavaScript pipeline when the native start fails', async () => {

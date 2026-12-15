@@ -242,6 +242,19 @@ describe('InstrumentationManager on the JavaScript pipeline', () => {
 		await manager.stop()
 	})
 
+	it('emits no track span when analytics.trackEvents is off', async () => {
+		const manager = new InstrumentationManager({
+			...localOptions,
+			disableTrackEvents: true,
+		})
+		await manager.initialize(resourceFromAttributes({}))
+		manager.track('checkout')
+		await manager.flush()
+
+		expect(exportedSpans.some((span) => span.name === 'track')).toBe(false)
+		await manager.stop()
+	})
+
 	it('builds no pipeline when the SDK is disabled', async () => {
 		const manager = new InstrumentationManager({
 			...localOptions,

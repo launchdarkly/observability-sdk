@@ -74,8 +74,8 @@ export function toWireObservabilityOptions(
 			? { contextFriendlyName: options.contextFriendlyName }
 			: {}),
 		attributes: compactAttributes({
-			...resolved.resourceAttributes,
 			...extraAttributes,
+			...resolved.resourceAttributes,
 		}),
 		customHeaders: { ...(options.customHeaders ?? {}) },
 		...(sessionBackgroundTimeout !== undefined

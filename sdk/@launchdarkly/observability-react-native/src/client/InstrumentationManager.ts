@@ -657,6 +657,7 @@ export class InstrumentationManager {
 				return
 			}
 
+			if (this.options.disableTrackEvents) return
 			const attributes: Attributes = {
 				...flattenTrackProperties(properties),
 				key,
