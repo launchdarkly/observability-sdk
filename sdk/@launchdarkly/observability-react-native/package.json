@@ -34,6 +34,11 @@
 				"require": "./dist/index.web.cjs",
 				"default": "./dist/index.web.js"
 			},
+			"node": {
+				"import": "./dist/index.web.js",
+				"require": "./dist/index.web.cjs",
+				"default": "./dist/index.web.js"
+			},
 			"import": "./dist/index.js",
 			"require": "./dist/index.cjs",
 			"default": "./dist/index.js"
