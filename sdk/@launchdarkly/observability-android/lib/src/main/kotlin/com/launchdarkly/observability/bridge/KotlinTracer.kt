@@ -11,6 +11,18 @@ import java.time.Instant
 const val BRIDGE_TRACE_ID_ATTRIBUTE_KEY = "__bridge.trace_id"
 const val BRIDGE_SPAN_ID_ATTRIBUTE_KEY = "__bridge.span_id"
 
+/** The remote parent named by bridge-supplied hex IDs, or null when either is missing or invalid. */
+internal fun bridgeParentContext(traceId: String?, parentSpanId: String?): SpanContext? {
+    if (traceId.isNullOrEmpty() || parentSpanId.isNullOrEmpty()) return null
+    val context = SpanContext.createFromRemoteParent(
+        traceId,
+        parentSpanId,
+        TraceFlags.getSampled(),
+        TraceState.getDefault()
+    )
+    return context.takeIf { it.isValid }
+}
+
 /**
  * Wraps the OTel [Tracer] for bridge layers (e.g. .NET MAUI).
  * Returns [KotlinSpanBuilder] instances that hold a live span.
