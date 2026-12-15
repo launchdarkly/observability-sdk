@@ -190,6 +190,21 @@ describe('ObservabilityClient with the native SDK', () => {
 		})
 	})
 
+	it('sends the active span as the parent of a native track', async () => {
+		await startClient()
+		let parent: { traceId: string; spanId: string } | undefined
+		_LDObserve.withSpan('TrackParent', (scope) => {
+			parent = scope.span.spanContext()
+			_LDObserve.track('in-span')
+		})
+
+		expect(lastCall(bridge.track)[0]).toMatchObject({
+			key: 'in-span',
+			traceId: parent!.traceId,
+			parentSpanId: parent!.spanId,
+		})
+	})
+
 	it('sends screen views and clicks to native', async () => {
 		await startClient()
 		_LDObserve.trackScreenView('Checkout', {

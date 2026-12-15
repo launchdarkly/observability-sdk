@@ -6,6 +6,7 @@ import {
 	Counter,
 	Gauge,
 	Histogram,
+	isSpanContextValid,
 	Span as OtelSpan,
 	SpanKind,
 	SpanOptions,
@@ -644,7 +645,16 @@ export class InstrumentationManager {
 
 			if (this.native) {
 				// Native `track` builds the span (and its metric) from these, like Flutter does.
+				// The native side has no current span of its own, so the active JS span is passed
+				// as the parent.
+				const spanContext = trace.getActiveSpan()?.spanContext()
 				this.native.track({
+					...(spanContext && isSpanContextValid(spanContext)
+						? {
+								traceId: spanContext.traceId,
+								parentSpanId: spanContext.spanId,
+							}
+						: {}),
 					key,
 					data: compactAttributes(
 						this.withSharedAttributes(

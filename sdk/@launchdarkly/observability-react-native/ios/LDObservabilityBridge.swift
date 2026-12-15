@@ -140,7 +140,9 @@ public final class LDObservabilityBridge: NSObject {
       key: key,
       data: (map["data"] as? [String: Any]).map { BridgeValues.normalize($0) },
       metricValue: map["metricValue"] as? NSNumber,
-      contextKeys: (map["contextKeys"] as? [String: Any]).map { BridgeValues.stringMap($0) }
+      contextKeys: (map["contextKeys"] as? [String: Any]).map { BridgeValues.stringMap($0) },
+      traceId: map["traceId"] as? String,
+      parentSpanId: map["parentSpanId"] as? String
     )
   }
 
