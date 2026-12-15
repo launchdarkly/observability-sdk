@@ -147,6 +147,6 @@ walkthrough — building with split debug info, uploading with
 - [`launchdarkly_flutter_observability` package README](../packages/observability/README.md) — install & API usage.
 - [SYMBOLICATION.md](./SYMBOLICATION.md) — symbolicating obfuscated release stack traces.
 - [Flutter installation](https://docs.flutter.dev/get-started/install)
-- [LaunchDarkly Flutter SDK docs](https://docs.launchdarkly.com/sdk/client-side/flutter)
-- [LaunchDarkly observability docs](https://docs.launchdarkly.com/home/observability)
+- [LaunchDarkly Flutter SDK docs](https://launchdarkly.com/docs/sdk/client-side/flutter?utm_source=github&utm_medium=sdk_readme&utm_campaign=devrel&utm_term=observability_sdk&utm_content=observability_sdk_readme)
+- [LaunchDarkly observability docs](https://launchdarkly.com/docs/home/observability?utm_source=github&utm_medium=sdk_readme&utm_campaign=devrel&utm_term=observability_sdk&utm_content=observability_sdk_readme)
 - [Dart `--dart-define-from-file` reference](https://dart.dev/tools/dart-define-from-file)

@@ -10,7 +10,7 @@ This package holds the implementation that powers:
 
 Most applications should install `@launchdarkly/observability` and/or
 `@launchdarkly/session-replay` rather than depending on this package directly.
-See the [SDK reference](https://docs.launchdarkly.com/sdk/observability).
+See the [SDK reference](https://launchdarkly.com/docs/sdk/observability?utm_source=github&utm_medium=sdk_readme&utm_campaign=devrel&utm_term=observability_sdk&utm_content=observability_sdk_readme).
 
 Session replay recording is powered by the
 [launchdarkly/rrweb](https://github.com/launchdarkly/rrweb) fork.

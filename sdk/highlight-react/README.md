@@ -4,7 +4,7 @@
 >
 > `@highlight-run/react` is no longer actively maintained. For error monitoring, logging, tracing, and session replay in React applications, use the [`@launchdarkly/observability`](https://www.npmjs.com/package/@launchdarkly/observability) plugin for the LaunchDarkly React Web SDK (v3.7.0+).
 >
-> See the [Observability SDK documentation](https://launchdarkly.com/docs/sdk/observability/react-web) for setup instructions.
+> See the [Observability SDK documentation](https://launchdarkly.com/docs/sdk/observability/react-web?utm_source=github&utm_medium=sdk_readme&utm_campaign=devrel&utm_term=observability_sdk&utm_content=observability_sdk_readme) for setup instructions.
 
 The `@highlight-run/react` package hosts the react SDK for highlight.
 This includes the `<ErrorBoundary/>` component which allows capturing and rendering an

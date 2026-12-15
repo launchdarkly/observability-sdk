@@ -726,6 +726,6 @@ This project is licensed under the Apache 2.0 License - see the [LICENSE.txt](LI
 
 ## Support
 
-- [LaunchDarkly Documentation](https://docs.launchdarkly.com)
+- [LaunchDarkly Documentation](https://launchdarkly.com/docs/home?utm_source=github&utm_medium=sdk_readme&utm_campaign=devrel&utm_term=observability_sdk&utm_content=observability_sdk_readme)
 - [OpenTelemetry Ruby Documentation](https://opentelemetry.io/docs/instrumentation/ruby/)
 - [GitHub Issues](https://github.com/launchdarkly/observability-sdk/issues)

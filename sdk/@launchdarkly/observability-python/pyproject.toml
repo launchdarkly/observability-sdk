@@ -7,9 +7,9 @@ authors = [
     { name = "LaunchDarkly Authors", email = "dev@launchdarkly.com" },
 ]
 readme = "README.md"
-homepage = "https://www.launchdarkly.com"
+homepage = "https://launchdarkly.com/?utm_source=pypi&utm_medium=sdk_readme&utm_campaign=devrel&utm_term=observability_sdk&utm_content=observability_sdk_pypi"
 repository = "https://github.com/launchdarkly/observability-sdk"
-documentation = "https://docs.launchdarkly.com"
+documentation = "https://launchdarkly.com/docs/home?utm_source=pypi&utm_medium=sdk_readme&utm_campaign=devrel&utm_term=observability_sdk&utm_content=observability_sdk_pypi"
 
 classifiers = [
     "Intended Audience :: Developers",

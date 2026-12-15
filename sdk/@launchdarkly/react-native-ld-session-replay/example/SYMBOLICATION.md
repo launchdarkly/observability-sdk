@@ -2,7 +2,7 @@
 
 To get readable stack traces for JavaScript errors in the LaunchDarkly UI, upload
 this app's React Native symbols (the release bundle plus its sourcemap) with the
-[LaunchDarkly CLI](https://launchdarkly.com/docs/home/getting-started/ldcli).
+[LaunchDarkly CLI](https://launchdarkly.com/docs/home/getting-started/ldcli?utm_source=github&utm_medium=sdk_readme&utm_campaign=devrel&utm_term=observability_sdk&utm_content=observability_sdk_docs).
 
 > **This app runs on Hermes** (`hermesEnabled=true`). In release mode the app
 > executes Hermes **bytecode**, so its stack frames are bytecode offsets (line 1,
@@ -123,12 +123,12 @@ ldcli symbols upload \
 ```
 
 - `--type react-native` is **required** (the only symbol type supported today).
-- `--project` is your LaunchDarkly [project key](https://launchdarkly.com/docs/home/account/project#project-keys)
+- `--project` is your LaunchDarkly [project key](https://launchdarkly.com/docs/home/account/project?utm_source=github&utm_medium=sdk_readme&utm_campaign=devrel&utm_term=observability_sdk&utm_content=observability_sdk_docs#project-keys)
   (not the mobile key from `.env`).
 - A single upload of `./build` covers both platforms — every matching bundle,
   map, and sidecar under `--path` is uploaded.
 - Requires an `ldcli` version that supports `symbols upload`, and CLI
-  [authentication](https://launchdarkly.com/docs/home/getting-started/ldcli#authentication)
+  [authentication](https://launchdarkly.com/docs/home/getting-started/ldcli?utm_source=github&utm_medium=sdk_readme&utm_campaign=devrel&utm_term=observability_sdk&utm_content=observability_sdk_docs#authentication)
   (log in or pass `--access-token`).
 
 > **Version Lane fallback.** If you disable the Metro plugin (no `*.symbolsid`
