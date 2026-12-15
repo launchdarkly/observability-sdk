@@ -9,6 +9,7 @@ import {
 } from './wire'
 import { resolveOptions } from '../client/resolveOptions'
 import { LogSeverity, ObservabilityLogLevel } from '../api/ObservabilityOptions'
+import type { ReactNativeOptions } from '../api/Options'
 import { SDK_VERSION } from '../version'
 
 let bridge: FakeBridge
@@ -252,6 +253,57 @@ describe('wire options', () => {
 		expect(wire.logsApiLevel).toBe(ObservabilityLogLevel.none)
 		expect(wire.traces.includeSpans).toBe(false)
 		expect(wire.metricsEnabled).toBe(false)
+	})
+
+	it('carries a configuration written for the JavaScript-only SDK to native', () => {
+		// Every option the SDK had before the native pipeline, typed as `ReactNativeOptions`.
+		const options: ReactNativeOptions = {
+			serviceName: 'svc',
+			serviceVersion: '2.0.0',
+			backendUrl: 'https://pub.example.com',
+			otlpEndpoint: 'https://otel.example.com',
+			resourceAttributes: { team: 'mobile' },
+			customHeaders: { 'x-tenant': 't1' },
+			tracingOrigins: ['api.example.com'],
+			urlBlocklist: ['secret.example.com'],
+			sessionTimeout: 60_000,
+			debug: true,
+			disableErrorTracking: true,
+			disableLogs: false,
+			disableTraces: false,
+			disableMetrics: false,
+			networkRecording: { recordHeadersAndBody: true },
+			contextFriendlyName: (context) => context.key,
+			flagExposureDedupeWindowMillis: 1000,
+			flagExposureDedupeMaxSize: 10,
+			maxBufferSize: 100,
+			uploadIntervalMillis: 1000,
+		}
+		const wire = toWireObservabilityOptions(
+			options,
+			resolveOptions('key', options),
+			{},
+		)
+		expect(wire).toMatchObject({
+			serviceName: 'svc',
+			serviceVersion: '2.0.0',
+			backendUrl: 'https://pub.example.com',
+			otlpEndpoint: 'https://otel.example.com',
+			attributes: { team: 'mobile' },
+			customHeaders: { 'x-tenant': 't1' },
+			sessionBackgroundTimeoutMillis: 60_000,
+			debug: true,
+			logsApiLevel: LogSeverity.info,
+			metricsEnabled: true,
+			traces: { includeErrors: false, includeSpans: true },
+		})
+		expect(
+			toWireObservabilityOptions(
+				{ sessionTimeout: 60_000, sessionBackgroundTimeout: 30_000 },
+				resolveOptions('key', {}),
+				{},
+			).sessionBackgroundTimeoutMillis,
+		).toBe(30_000)
 	})
 
 	it('fills session replay defaults', () => {

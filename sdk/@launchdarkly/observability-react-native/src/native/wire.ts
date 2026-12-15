@@ -59,6 +59,8 @@ export function toWireObservabilityOptions(
 	extraAttributes: Attributes,
 ): WireObservabilityOptions {
 	// Only explicitly configured customHeaders: the native SDK adds its own project header.
+	const sessionBackgroundTimeout =
+		options.sessionBackgroundTimeout ?? options.sessionTimeout
 	return {
 		isEnabled: options.isEnabled ?? true,
 		serviceName: resolved.serviceName,
@@ -76,11 +78,8 @@ export function toWireObservabilityOptions(
 			...extraAttributes,
 		}),
 		customHeaders: { ...(options.customHeaders ?? {}) },
-		...(options.sessionBackgroundTimeout !== undefined
-			? {
-					sessionBackgroundTimeoutMillis:
-						options.sessionBackgroundTimeout,
-				}
+		...(sessionBackgroundTimeout !== undefined
+			? { sessionBackgroundTimeoutMillis: sessionBackgroundTimeout }
 			: {}),
 		logsApiLevel: resolved.logsApiLevel ?? LogSeverity.info,
 		debug: resolved.debug,
