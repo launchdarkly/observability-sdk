@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.60.0](https://github.com/launchdarkly/observability-sdk/compare/swift-launchdarkly-observability-0.59.0...swift-launchdarkly-observability-0.60.0) (2026-12-15)
+
+
+### Features
+
+* **ios:** add uploadInterval option and a parent for bridge track ([3fd2ed2](https://github.com/launchdarkly/observability-sdk/commit/3fd2ed29d5989f1d8fc98e2b1529f3625aefbf9d))
+
 ## [0.59.0](https://github.com/launchdarkly/observability-sdk/compare/swift-launchdarkly-observability-0.58.0...swift-launchdarkly-observability-0.59.0) (2026-12-08)
 
 

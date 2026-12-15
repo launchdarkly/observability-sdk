@@ -15,5 +15,5 @@
 	"sdk/@launchdarkly/session-replay": "1.2.11",
 	"sdk/highlight-run": "10.8.11",
 	"sdk/@launchdarkly/observability-ruby": "0.3.0",
-	"sdk/@launchdarkly/swift-launchdarkly-observability": "0.59.0"
+	"sdk/@launchdarkly/swift-launchdarkly-observability": "0.60.0"
 }
