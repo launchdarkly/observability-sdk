@@ -35,6 +35,11 @@ pull request and push to `main` that touches this folder. It runs `check` and `j
 11, 17 and 21, and builds the [demo app](../demo) against the plugin from source and runs its
 offline smoke tests.
 
+Until the SDK is on Maven Central, both jobs check out `launchdarkly-labs/java-client-sdk`, which is
+internal, with a read-only token from the labs OctoSTS, and install it into Maven local before
+building. The trust policy that allows it is `.github/launchdarkly/observability-sdk.sts.yaml` in
+java-client-sdk. Pull requests from forks get no OIDC token, so these jobs cannot run for them.
+
 ## Releases
 
 Releases are made by [release-please](https://github.com/googleapis/release-please) from

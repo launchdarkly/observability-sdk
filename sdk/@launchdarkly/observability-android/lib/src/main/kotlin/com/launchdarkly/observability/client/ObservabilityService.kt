@@ -6,6 +6,7 @@ import android.view.ViewConfiguration
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.launchdarkly.observability.context.ObserveLogger
+import com.launchdarkly.observability.api.DEFAULT_UPLOAD_INTERVAL
 import com.launchdarkly.observability.api.ObservabilityOptions
 import com.launchdarkly.observability.bridge.emitLog
 import com.launchdarkly.observability.bridge.toOtelAttributes
@@ -55,6 +56,7 @@ import io.opentelemetry.api.metrics.LongCounter
 import io.opentelemetry.api.metrics.LongUpDownCounter
 import io.opentelemetry.api.metrics.Meter
 import io.opentelemetry.api.trace.Span
+import io.opentelemetry.api.trace.SpanContext
 import io.opentelemetry.api.trace.SpanKind
 import io.opentelemetry.api.trace.Tracer
 import io.opentelemetry.context.Context
@@ -130,17 +132,25 @@ class ObservabilityService(
     private val samplingApiService = SamplingApiService(graphqlClient)
     private val telemetryInspector: TelemetryInspector? = observabilityOptions.telemetryInspector
     private val otlpConfiguration = OtlpConfiguration(headers = observabilityOptions.customHeaders)
+    private val uploadIntervalMillis = observabilityOptions.uploadInterval.inWholeMilliseconds
+        .takeIf { it > 0 } ?: DEFAULT_UPLOAD_INTERVAL.inWholeMilliseconds
     private val eventStore: EventStore? = observabilityOptions.persistence
         .takeIf { observabilityOptions.enabled && it.enabled }
         ?.let {
             EventStore(
                 directory = EventStore.defaultDirectory(application.noBackupFilesDir),
                 maxBytes = it.maxBytes,
+                // Twice the upload interval, so an item sent on time is never written.
+                commitDelayMillis = maxOf(EventStore.COMMIT_DELAY_MS, 2 * uploadIntervalMillis),
                 logger = logger,
             )
         }
     private val eventQueue = EventQueue(store = eventStore)
-    private val batchWorker = BatchWorker(eventQueue = eventQueue, logger = logger)
+    private val batchWorker = BatchWorker(
+        eventQueue = eventQueue,
+        logger = logger,
+        intervalMillis = uploadIntervalMillis,
+    )
     private var metricsReader: PeriodicMetricReader? = null
     private val gaugeCache = ConcurrentHashMap<String, DoubleGauge>()
     private val counterCache = ConcurrentHashMap<String, LongCounter>()
@@ -702,6 +712,20 @@ class ObservabilityService(
         attributes: Attributes,
         contextKeyAttributes: Attributes?
     ) {
+        track(name, metricValue, attributes, contextKeyAttributes, parent = null)
+    }
+
+    /**
+     * @param parent Makes the `track` span a child of a span created outside this SDK, such as a
+     *   React Native JavaScript span. `null` keeps the default parent, the current span.
+     */
+    internal fun track(
+        name: String,
+        metricValue: Double?,
+        attributes: Attributes,
+        contextKeyAttributes: Attributes?,
+        parent: SpanContext?,
+    ) {
         // Broadcast so Session Replay can record a `Track` timeline event for every track path,
         // independent of the span flags below (mirrors the `Navigate` broadcast in emitScreenView).
         // Carries only user-supplied track data, matching the previous SessionReplayHook payload.
@@ -719,11 +743,13 @@ class ObservabilityService(
         attrBuilder.put(AttributeKey.stringKey("key"), name)
         metricValue?.let { attrBuilder.put(AttributeKey.doubleKey("value"), it) }
 
-        otelTracer.spanBuilder(TRACK_SPAN_NAME)
+        val builder = otelTracer.spanBuilder(TRACK_SPAN_NAME)
             .setSpanKind(SpanKind.CLIENT)
             .setAllAttributes(attrBuilder.build())
-            .startSpan()
-            .end()
+        if (parent != null) {
+            builder.setParent(Context.root().with(Span.wrap(parent)))
+        }
+        builder.startSpan().end()
     }
 
     override fun trackScreenView(name: String, screenClass: String?, screenId: String?, category: String?, properties: Map<String, Any?>?) {

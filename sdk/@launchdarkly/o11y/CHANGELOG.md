@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.10.0](https://github.com/launchdarkly/observability-sdk/compare/o11y-1.9.0...o11y-1.10.0) (2026-12-15)
+
+
+### Features
+
+* **o11y:** send initiator_type on resource fetch spans ([#923](https://github.com/launchdarkly/observability-sdk/issues/923)) ([bcc1c6e](https://github.com/launchdarkly/observability-sdk/commit/bcc1c6e114d50e0e846e06deefbe4d1b4267de62))
+
+## [1.9.0](https://github.com/launchdarkly/observability-sdk/compare/o11y-1.8.0...o11y-1.9.0) (2026-12-09)
+
+
+### Features
+
+* **o11y:** name HTTP client spans by method and path ([#942](https://github.com/launchdarkly/observability-sdk/issues/942)) ([f24c126](https://github.com/launchdarkly/observability-sdk/commit/f24c1263a91cf58e30af2fc1dd8266fac7a04a02))
+
+
+### Bug Fixes
+
+* **o11y:** keep blocked same-origin iframe content out of events and playback, and dedupe iframe mutations across full snapshots ([#944](https://github.com/launchdarkly/observability-sdk/issues/944)) ([9d7fd42](https://github.com/launchdarkly/observability-sdk/commit/9d7fd42a2bd8b9119ee43fe504f7905d0b0afe7c))
+
 ## [1.8.0](https://github.com/launchdarkly/observability-sdk/compare/o11y-1.7.1...o11y-1.8.0) (2026-12-09)
 
 

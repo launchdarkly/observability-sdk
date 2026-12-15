@@ -101,3 +101,6 @@ e2e/skipapp-howdy/Android/**/build/
 e2e/skipapp-howdy/**/xcuserdata/
 e2e/skipapp-howdy/**/DerivedData/
 e2e/skipapp-howdy/xcodebuild*.log
+
+# rrweb verifier local run artifacts
+sdk/@launchdarkly/o11y/rrweb-verify/.artifacts/
