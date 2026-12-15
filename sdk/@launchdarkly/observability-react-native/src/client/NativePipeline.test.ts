@@ -6,15 +6,15 @@ import { createFakeBridge, type FakeBridge } from '../__mocks__/fakeBridge'
 import { ObservabilityClient } from './ObservabilityClient'
 import { _LDObserve } from '../sdk/LDObserve'
 import { Observability } from '../plugin/observability'
-import { LogSeverity } from '../api/ObservabilityOptions'
+import { LogSeverity, ObservabilityLogLevel } from '../api/ObservabilityOptions'
 import type { ReactNativeOptions } from '../api/Options'
 
 // Native mode: the JS SDK records telemetry and the native SDK delivers it.
 
 const options: ReactNativeOptions = {
 	serviceName: 'test-service',
-	backendUrl: 'http://127.0.0.1:1',
-	otlpEndpoint: 'http://127.0.0.1:1',
+	backendUrl: 'https://backend.observability.test',
+	otlpEndpoint: 'https://otel.observability.test',
 }
 
 let bridge: FakeBridge
@@ -63,7 +63,7 @@ describe('ObservabilityClient with the native SDK', () => {
 			expect.any(String),
 			expect.objectContaining({
 				serviceName: 'test-service',
-				backendUrl: 'http://127.0.0.1:1',
+				backendUrl: 'https://backend.observability.test',
 				attributes: expect.objectContaining({ team: 'mobile' }),
 			}),
 			undefined,
@@ -135,6 +135,20 @@ describe('ObservabilityClient with the native SDK', () => {
 		})
 	})
 
+	it('drops logs below logsApiLevel', async () => {
+		await startClient({
+			...options,
+			logsApiLevel: ObservabilityLogLevel.warn,
+		})
+		_LDObserve.recordLog('chatty', 'info')
+		_LDObserve.recordLog('careful', 'warn')
+
+		expect(bridge.recordLog.mock.calls.map(([log]) => log.message)).toEqual(
+			['careful'],
+		)
+		expect(lastCall(bridge.recordLog)[0].isInternal).toBe(false)
+	})
+
 	it('sends metrics to native with their kind and shared attributes', async () => {
 		await startClient()
 		_LDObserve.setAttributes({ plan: 'pro' })
@@ -197,6 +211,35 @@ describe('ObservabilityClient with the native SDK', () => {
 		})
 	})
 
+	it('keeps screen views and clicks when custom spans are off', async () => {
+		await startClient({ ...options, traces: { includeSpans: false } })
+		_LDObserve.trackScreenView('Checkout')
+		_LDObserve.trackClick({ id: 'buy' })
+
+		expect(bridge.trackScreenView).toHaveBeenCalledTimes(1)
+		expect(bridge.trackClick).toHaveBeenCalledTimes(1)
+	})
+
+	it('drops screen views and clicks turned off in analytics', async () => {
+		await startClient({
+			...options,
+			analytics: { views: false, taps: false },
+		})
+		_LDObserve.trackScreenView('Checkout')
+		_LDObserve.trackClick({ id: 'buy' })
+
+		expect(bridge.trackScreenView).not.toHaveBeenCalled()
+		expect(bridge.trackClick).not.toHaveBeenCalled()
+	})
+
+	it('returns usable spans when traces are off', async () => {
+		await startClient({ ...options, disableTraces: true })
+		const span = _LDObserve.startWithHeaders('request', { 'x-id': '1' })
+		span.setAttribute('a', 1)
+		span.end()
+		expect(bridge.exportSpans).not.toHaveBeenCalled()
+	})
+
 	it('records exceptions as error spans exported to native', async () => {
 		await startClient()
 		_LDObserve.recordException('not an error', {
@@ -229,6 +272,28 @@ describe('ObservabilityClient with the native SDK', () => {
 	it('shuts down the native SDK', async () => {
 		await startClient()
 		await _LDObserve.shutdown()
+		expect(bridge.shutdown).toHaveBeenCalledTimes(1)
+	})
+
+	it('shuts down the native SDK when shutdown lands during its start', async () => {
+		let finishStart!: (result: object) => void
+		bridge.start.mockReturnValue(
+			new Promise((resolve) => {
+				finishStart = resolve
+			}),
+		)
+		client = new ObservabilityClient('mob-key', options)
+		_LDObserve._init(client)
+		await vi.waitFor(() => expect(bridge.start).toHaveBeenCalled())
+
+		const shutdown = client.shutdown()
+		finishStart({
+			nativeVersion: '0.70.2',
+			sessionId: 'native-session',
+			alreadyStarted: false,
+		})
+		await shutdown
+
 		expect(bridge.shutdown).toHaveBeenCalledTimes(1)
 	})
 
@@ -306,6 +371,24 @@ describe('Observability plugin with the native SDK', () => {
 			key: 'Friendly',
 			canonicalKey: 'u1',
 		})
+	})
+
+	it('records LD.identify as an internal log that ignores logsApiLevel', async () => {
+		const plugin = new Observability({
+			...options,
+			logsApiLevel: ObservabilityLogLevel.none,
+			contextFriendlyName: () => 'Friendly',
+		})
+		const [hook] = plugin.getHooks!(metadata as any)
+		plugin.register({} as any, metadata as any)
+		identify(hook)
+		await _LDObserve.getSessionIdWhenReady(1000)
+		client = (_LDObserve as any)._sdk
+
+		const log = bridge.recordLog.mock.calls.find(
+			([l]) => l.message === 'LD.identify',
+		)?.[0]
+		expect(log).toMatchObject({ isInternal: true })
 	})
 
 	it('sends the client track hook to the native emitter', async () => {

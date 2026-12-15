@@ -8,6 +8,7 @@ import type {
 import { LDTracer, wrapTracer } from '../api/LDTracer'
 import { context } from '@opentelemetry/api'
 import { NOOP_SPAN_OPS } from '../sdk/withSpan'
+import { noOpSpan } from '../utils/NoOpSpan'
 import { resourceFromAttributes } from '@opentelemetry/resources'
 import {
 	ATTR_SERVICE_NAME,
@@ -85,6 +86,7 @@ export class ObservabilityClient {
 	private session: SessionSource
 	// Set when the native SDK started and delivers telemetry for this client.
 	private nativeStart?: NativeStartResult
+	private pendingNativeStart?: Promise<NativeStartResult | undefined>
 	private instrumentationManager: InstrumentationManager
 	private errorInstrumentation?: ErrorInstrumentation
 	private options: InstrumentationManagerOptions
@@ -172,7 +174,8 @@ export class ObservabilityClient {
 		this.initStarted = true
 
 		try {
-			this.nativeStart = await this.startNative()
+			this.pendingNativeStart = this.startNative()
+			this.nativeStart = await this.pendingNativeStart
 			if (this.nativeStart) {
 				this.session = new NativeSession()
 			} else {
@@ -348,8 +351,14 @@ export class ObservabilityClient {
 	 * records it instead, unless `contextFriendlyName` is a function that only JS can evaluate.
 	 */
 	public recordIdentifyLog(attributes: Attributes): void {
+		if (!this.options.isEnabled) return
 		if (this.nativeStart && !nativeObservability.jsOwnsIdentifyLog) return
-		this.recordLog('LD.identify', 'info', attributes)
+		this.instrumentationManager.recordLog(
+			'LD.identify',
+			'info',
+			attributes,
+			{ internal: true },
+		)
 	}
 
 	/**
@@ -378,12 +387,12 @@ export class ObservabilityClient {
 	}
 
 	public trackScreenView(view: ScreenView): void {
-		if (this.options.disableTraces) return
+		if (this.options.disableScreenViews) return
 		this.instrumentationManager.trackScreenView(view)
 	}
 
 	public trackClick(click: ClickEvent): void {
-		if (this.options.disableTraces) return
+		if (this.options.disableClicks) return
 		this.instrumentationManager.trackClick(click)
 	}
 
@@ -412,7 +421,7 @@ export class ObservabilityClient {
 		options?: SpanOptions,
 	): any {
 		if (this.options.disableTraces) {
-			return cb({} as OtelSpan)
+			return cb(noOpSpan)
 		}
 
 		return this.instrumentationManager.runWithHeaders(
@@ -429,7 +438,7 @@ export class ObservabilityClient {
 		options?: SpanOptions,
 	): OtelSpan {
 		if (this.options.disableTraces) {
-			return {} as OtelSpan
+			return noOpSpan
 		}
 
 		return this.instrumentationManager.startWithHeaders(
@@ -445,7 +454,7 @@ export class ObservabilityClient {
 		ctx?: Context,
 	): OtelSpan {
 		if (this.options.disableTraces) {
-			return {} as OtelSpan
+			return noOpSpan
 		}
 
 		return this.instrumentationManager.startSpan(spanName, options, ctx)
@@ -458,7 +467,7 @@ export class ObservabilityClient {
 		ctx?: Context,
 	): T {
 		if (this.options.disableTraces) {
-			return fn({} as OtelSpan)
+			return fn(noOpSpan)
 		}
 
 		return this.instrumentationManager.startActiveSpan(
@@ -509,9 +518,11 @@ export class ObservabilityClient {
 	 * replay). Mirrors Flutter's `shutdown`; the native SDK cannot be restarted in this process.
 	 */
 	public async shutdown(): Promise<void> {
-		const wasNative = this.nativeStart !== undefined
+		const pendingNativeStart = this.pendingNativeStart
 		await this.stop()
-		if (wasNative) {
+		// A native start still in flight completes after stop(), and would leave replay running.
+		const nativeStart = this.nativeStart ?? (await pendingNativeStart)
+		if (nativeStart) {
 			try {
 				await nativeObservability.shutdown()
 			} catch (error) {

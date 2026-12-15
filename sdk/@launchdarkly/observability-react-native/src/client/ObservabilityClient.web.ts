@@ -16,6 +16,7 @@ import type { TrackProperties } from '../api/TrackProperties'
 import type { ClickEvent, ScreenView } from '../api/Interactions'
 import { type LDTracer, wrapTracer } from '../api/LDTracer'
 import { NOOP_SPAN_OPS } from '../sdk/withSpan'
+import { noOpSpan } from '../utils/NoOpSpan'
 import { flattenTrackProperties } from '../utils/trackAttributes'
 import {
 	resolveOptions,
@@ -130,6 +131,15 @@ export class ObservabilityClient implements PublicOf<NativeObservabilityClient> 
 		attributes?: Attributes,
 	): void {
 		if (this.options.disableLogs) return
+		if (toSeverityNumber(level) < this.options.logsApiLevel) return
+		this.sendLog(message, level, attributes)
+	}
+
+	private sendLog(
+		message: any,
+		level: string | number,
+		attributes?: Attributes,
+	): void {
 		const name =
 			typeof level === 'number' ? toLevelName(level) : level.toLowerCase()
 		// The web SDK takes console method names; OpenTelemetry level names map onto them.
@@ -141,8 +151,10 @@ export class ObservabilityClient implements PublicOf<NativeObservabilityClient> 
 		})
 	}
 
+	/** An SDK log, so it skips `logsApiLevel` like on iOS and Android. */
 	recordIdentifyLog(attributes: Attributes): void {
-		this.recordLog('LD.identify', 'info', attributes)
+		if (!this.options.isEnabled) return
+		this.sendLog('LD.identify', 'info', attributes)
 	}
 
 	recordHookTrack(
@@ -182,12 +194,12 @@ export class ObservabilityClient implements PublicOf<NativeObservabilityClient> 
 	}
 
 	trackScreenView(view: ScreenView): void {
-		if (this.options.disableTraces) return
+		if (this.options.disableScreenViews) return
 		this.emitSpan(SCREEN_VIEW_SPAN_NAME, screenViewAttributes(view))
 	}
 
 	trackClick(click: ClickEvent): void {
-		if (this.options.disableTraces) return
+		if (this.options.disableClicks) return
 		this.emitSpan(CLICK_SPAN_NAME, clickAttributes(click))
 	}
 
@@ -208,7 +220,7 @@ export class ObservabilityClient implements PublicOf<NativeObservabilityClient> 
 		cb: (span: OtelSpan) => any,
 		options?: SpanOptions,
 	): any {
-		if (this.options.disableTraces) return cb({} as OtelSpan)
+		if (this.options.disableTraces) return cb(noOpSpan)
 		return WebLDObserve.startManualSpan(name, options ?? {}, (span) => {
 			try {
 				for (const [key, value] of Object.entries(headers)) {
@@ -238,7 +250,7 @@ export class ObservabilityClient implements PublicOf<NativeObservabilityClient> 
 		options?: SpanOptions,
 		ctx?: Context,
 	): OtelSpan {
-		if (this.options.disableTraces) return {} as OtelSpan
+		if (this.options.disableTraces) return noOpSpan
 		return ctx
 			? WebLDObserve.startManualSpan(
 					spanName,
@@ -259,7 +271,7 @@ export class ObservabilityClient implements PublicOf<NativeObservabilityClient> 
 		options?: SpanOptions,
 		ctx?: Context,
 	): T {
-		if (this.options.disableTraces) return fn({} as OtelSpan)
+		if (this.options.disableTraces) return fn(noOpSpan)
 		return WebLDObserve.startManualSpan(
 			spanName,
 			options ?? {},

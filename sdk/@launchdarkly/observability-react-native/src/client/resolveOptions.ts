@@ -36,7 +36,10 @@ export type InstrumentationManagerOptions = Required<JsPipelineOptions> & {
 	otlpEndpoint: string
 	customHeaders: Record<string, string>
 	contextFriendlyName?: ObservabilityOptions['contextFriendlyName']
-	logsApiLevel?: ObservabilityLogLevel
+	logsApiLevel: ObservabilityLogLevel
+	isEnabled: boolean
+	disableScreenViews: boolean
+	disableClicks: boolean
 }
 
 export function resolveOptions(
@@ -83,6 +86,9 @@ export function resolveOptions(
 			options.traces?.includeSpans === false ||
 			(options.disableTraces ?? false),
 		logsApiLevel,
+		isEnabled: !disabled,
+		disableScreenViews: disabled || options.analytics?.views === false,
+		disableClicks: disabled || options.analytics?.taps === false,
 		tracingOrigins: options.tracingOrigins ?? false,
 		urlBlocklist: [
 			...(options.urlBlocklist ?? []),

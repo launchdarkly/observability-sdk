@@ -1,5 +1,8 @@
-import WebObserve from '@launchdarkly/observability'
+import WebObserve, {
+	LDObserve as WebLDObserve,
+} from '@launchdarkly/observability'
 import type { ReactNativeOptions } from '../api/Options'
+import { resolveOptions } from './resolveOptions'
 import type { SessionReplayOptions } from '../api/SessionReplayOptions'
 import { toWebObserveOptions } from '../web/webOptions'
 import { toWebRecordOptions } from '../web/webRecordOptions'
@@ -24,6 +27,10 @@ export async function createStandaloneClient(
 		sdkKey: mobileKey,
 	} as any
 	new WebObserve(toWebObserveOptions(observability)).getHooks?.(metadata)
+	const attributes = resolveOptions('', observability).resourceAttributes
+	if (Object.keys(attributes).length) {
+		WebLDObserve.setAttributes(attributes)
+	}
 	if (replay) {
 		try {
 			const { default: WebRecord } =
