@@ -9848,7 +9848,7 @@ __metadata:
   peerDependencies:
     "@launchdarkly/react-native-client-sdk": ^10.0.0
     "@react-native-async-storage/async-storage": ">=1.17.0"
-    react-native: ">=0.70.0"
+    react-native: ">=0.75.0"
   peerDependenciesMeta:
     "@react-native-async-storage/async-storage":
       optional: true
@@ -9988,7 +9988,7 @@ __metadata:
     "@launchdarkly/observability-react-native": ">=0.23.0"
     "@launchdarkly/react-native-client-sdk": ^10.12.5
     react: "*"
-    react-native: "*"
+    react-native: ">=0.75.0"
   languageName: unknown
   linkType: soft
 
