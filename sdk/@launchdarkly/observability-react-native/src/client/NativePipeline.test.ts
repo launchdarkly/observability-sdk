@@ -500,4 +500,29 @@ describe('Observability plugin with the native SDK', () => {
 			metricValue: 2,
 		})
 	})
+
+	it('skips the track hook span without the native module when track events are off', () => {
+		_setNativeBridgeForTesting(null)
+		const startActiveSpan = vi.fn()
+		const provider = vi
+			.spyOn(trace, 'getTracerProvider')
+			.mockReturnValue({ getTracer: () => ({ startActiveSpan }) } as any)
+		const track = (pluginOptions: ReactNativeOptions) => {
+			const [hook] = new Observability(pluginOptions).getHooks!(
+				metadata as any,
+			)
+			hook!.afterTrack!({
+				key: 'checkout',
+				context: { kind: 'user', key: 'u1' },
+			} as any)
+		}
+
+		track({ ...options, analytics: { trackEvents: false } })
+		track({ ...options, isEnabled: false })
+		expect(startActiveSpan).not.toHaveBeenCalled()
+
+		track(options)
+		expect(startActiveSpan).toHaveBeenCalledTimes(1)
+		provider.mockRestore()
+	})
 })

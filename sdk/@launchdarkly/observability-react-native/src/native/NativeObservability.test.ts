@@ -82,10 +82,25 @@ describe('NativeObservabilityCoordinator', () => {
 		)
 		await nativeObservability.start()
 
-		nativeObservability.configureReplay(toWireSessionReplayOptions({}))
+		expect(
+			nativeObservability.configureReplay(toWireSessionReplayOptions({})),
+		).toBe(false)
 
 		expect(warn).toHaveBeenCalled()
 		expect(bridge.start.mock.calls[0]![3]).toBeUndefined()
+		warn.mockRestore()
+	})
+
+	it('reports success for late replay options when the start already included replay', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+		nativeObservability.setMobileKey('mob-key')
+		nativeObservability.configureReplay(toWireSessionReplayOptions({}))
+		await nativeObservability.start()
+
+		expect(
+			nativeObservability.configureReplay(toWireSessionReplayOptions({})),
+		).toBe(true)
+		expect(bridge.start).toHaveBeenCalledTimes(1)
 		warn.mockRestore()
 	})
 

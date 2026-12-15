@@ -262,6 +262,12 @@ class TracingHook implements Hook {
 				return
 			}
 
+			if (
+				this._options?.isEnabled === false ||
+				this._options?.analytics?.trackEvents === false
+			) {
+				return
+			}
 			startInternalActiveSpan(
 				this._options?.serviceName,
 				LD_TRACK_SPAN_NAME,

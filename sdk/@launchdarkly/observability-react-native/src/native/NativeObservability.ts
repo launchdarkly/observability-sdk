@@ -84,7 +84,8 @@ export class NativeObservabilityCoordinator {
 	/**
 	 * @param fallbackObservability Observability settings to use when no observability plugin
 	 * configures the native SDK, such as the replay plugin's deprecated `backendUrl`.
-	 * @returns `false` when the native SDK already started, so the options are ignored.
+	 * @returns `false` when the native SDK already started without session replay. Options passed
+	 * after the start are ignored either way.
 	 */
 	configureReplay(
 		options: WireSessionReplayOptions,
@@ -94,7 +95,7 @@ export class NativeObservabilityCoordinator {
 			console.warn(
 				'[LDObserve] Session replay options were provided after the native SDK started; they are ignored.',
 			)
-			return false
+			return this.replay !== undefined
 		}
 		this.replay = options
 		this.fallbackObservability = fallbackObservability
