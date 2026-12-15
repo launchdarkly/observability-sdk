@@ -20,7 +20,7 @@ import { TurboModuleRegistry, type TurboModule } from 'react-native'
  *   maskTestIDs, unmaskTestIDs } }
  * - span: { name, traceId, spanId, parentSpanId, startTimeSeconds, endTimeSeconds,
  *   statusCode (0 unset, 1 ok, 2 error), attributes, events: [{ name, attributes }] }
- * - log: { message, severityNumber, traceId, spanId, attributes }
+ * - log: { message, severityNumber, isInternal, traceId, spanId, attributes }
  * - metric: { kind: 'gauge' | 'count' | 'incr' | 'histogram' | 'upDownCounter', name, value,
  *   attributes }
  * - track: { key, data, metricValue, contextKeys }

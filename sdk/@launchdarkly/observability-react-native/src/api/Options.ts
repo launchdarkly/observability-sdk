@@ -71,8 +71,8 @@ export interface ReactNativeOptions extends ObservabilityOptions {
 	/**
 	 * Maximum inactivity, in milliseconds, before a JS reload starts a new session.
 	 * @deprecated Use {@link ObservabilityOptions.sessionBackgroundTimeout}. On iOS and
-	 * Android the native SDK owns the session; this value only applies to the JavaScript
-	 * fallback used when the native module is unavailable (for example in Expo Go).
+	 * Android the native SDK owns the session, and this value is used as
+	 * `sessionBackgroundTimeout` when that is unset.
 	 */
 	sessionTimeout?: number
 

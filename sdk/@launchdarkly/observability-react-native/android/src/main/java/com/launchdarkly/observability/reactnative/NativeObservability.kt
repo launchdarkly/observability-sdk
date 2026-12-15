@@ -80,8 +80,11 @@ internal object NativeObservability {
                 replayInstalled = replay != null
                 // React Native usually starts after the host Activity was created, so session
                 // replay missed its onActivityCreated(). Without this the replay is black.
+                // The SDK is already running, so a failure here must not fail the start: JS would
+                // fall back to its own exporters and deliver everything twice.
                 if (replayInstalled && activity != null) {
-                    LDReplay.registerActivity(activity)
+                    runCatching { LDReplay.registerActivity(activity) }
+                        .onFailure { Log.w(TAG, "registering the current activity with session replay failed", it) }
                 }
                 StartResult(nativeVersion, sessionId(), alreadyStarted = false)
             }
@@ -132,7 +135,7 @@ internal object NativeObservability {
             (log["severityNumber"] as? Number)?.toInt() ?: 9,
             (log["traceId"] as? String)?.takeIf { it.isNotEmpty() },
             (log["spanId"] as? String)?.takeIf { it.isNotEmpty() },
-            false,
+            log["isInternal"] as? Boolean ?: false,
             BridgeValues.normalizeMap(log.mapValue("attributes")),
         )
     }

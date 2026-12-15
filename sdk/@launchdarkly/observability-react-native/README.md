@@ -18,6 +18,24 @@ npm install @launchdarkly/observability-react-native
 yarn add @launchdarkly/observability-react-native
 ```
 
+### iOS
+
+CocoaPods trunk is read-only, so the LaunchDarkly iOS SDK is installed from its
+[Swift package](https://github.com/launchdarkly/swift-launchdarkly-observability) rather than
+as a pod. The `LDObservabilityReactNative` pod declares the package with React Native's
+`spm_dependency`, so `pod install` adds it to the Pods project and Xcode resolves it on the
+next build. This needs:
+
+- React Native 0.75 or later.
+- `react_native_post_install(installer, ...)` in your Podfile's `post_install` block. The
+  React Native template and Expo prebuild already include it.
+
+Static libraries (the default), `use_frameworks! :linkage => :static` and
+`use_frameworks! :linkage => :dynamic` are all supported. You can ignore React Native's
+`[SPM] WARNING!!! ... with static linking, this might cause linker errors` message during
+`pod install`: the pod builds into the shared products directory so the package links
+without duplicate module maps.
+
 ## Usage
 
 ```typescript
@@ -90,6 +108,22 @@ The earlier option names still work but are deprecated:
 | `disableTraces: true` | `traces: { includeSpans: false }` |
 | `disableLogs: true` | `logsApiLevel: ObservabilityLogLevel.none` |
 | `disableMetrics: true` | `metricsEnabled: false` |
+
+### Keeping undelivered telemetry on disk
+
+On iOS and Android the native SDK can store logs, traces and metrics it hasn't delivered yet, and
+send them at the next launch. That way they survive a crash, the app being killed, or losing the
+network. Persistence is off by default; turn it on with `persistence`:
+
+```typescript
+new Observability({
+  // Stores up to 5 MB. Events past the cap are still delivered, from memory only.
+  persistence: { maxBytes: 5_000_000 },
+});
+```
+
+JavaScript hands spans to the native SDK in batches, so a span still waiting in a JavaScript batch
+when the app dies is lost. Session replay is not stored. On web the option is ignored.
 
 ### Logs, exceptions, screen views and clicks
 

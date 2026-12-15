@@ -374,6 +374,19 @@ pod 'LDObservabilityReactNative', :modular_headers => true
 use_frameworks! :linkage => :static
 ```
 
+### iOS: `Unable to find module dependency: 'LaunchDarklyObservability'`
+
+The LaunchDarkly iOS SDK is a Swift package that the `LDObservabilityReactNative` pod adds
+during `react_native_post_install`. Make sure your Podfile's `post_install` block calls
+`react_native_post_install(installer, ...)`, run `pod install` again, and let Xcode finish
+resolving packages (**File > Packages > Resolve Package Versions**) before building.
+
+### iOS: `redefinition of module 'SessionReplayC'`
+
+The pod avoids this by building into the shared products directory during `pod install`. If you
+see it, make sure no later `post_install` step resets `CONFIGURATION_BUILD_DIR` for the
+`LDObservabilityReactNative` target, then run `pod install` and clean the build folder.
+
 ## Contributing
 
 - [Development workflow](CONTRIBUTING.md#development-workflow)

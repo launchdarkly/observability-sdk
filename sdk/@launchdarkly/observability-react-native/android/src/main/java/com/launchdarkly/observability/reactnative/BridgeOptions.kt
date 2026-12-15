@@ -29,6 +29,7 @@ internal object BridgeOptions {
         val analytics = map.map("analytics")
         val instrumentation = map.map("instrumentation")
         val traces = map.map("traces")
+        val persistence = map.map("persistence")
 
         // A single `analytics.taps` flag drives both tap detection (`instrumentations.userTaps`)
         // and publishing `click` spans (`analytics.taps`), matching iOS and Flutter.
@@ -72,6 +73,11 @@ internal object BridgeOptions {
                 // detection would report "MainActivity" and overwrite the route that JS reports
                 // through trackScreenView.
                 screens = false,
+            ),
+            persistence = ObservabilityOptions.Persistence(
+                enabled = persistence.bool("isEnabled") ?: false,
+                maxBytes = persistence.number("maxBytes")?.toInt()
+                    ?: ObservabilityOptions.Persistence.DEFAULT_MAX_BYTES,
             ),
         )
     }

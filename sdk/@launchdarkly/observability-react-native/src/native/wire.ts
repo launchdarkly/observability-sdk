@@ -26,6 +26,7 @@ export type WireObservabilityOptions = {
 	traces: { includeErrors: boolean; includeSpans: boolean }
 	analytics: Required<AnalyticsOptions>
 	instrumentation: { launchTimes: boolean; crashReporting: boolean }
+	persistence: { isEnabled: boolean; maxBytes?: number }
 }
 
 export type WireSessionReplayOptions = {
@@ -58,6 +59,8 @@ export function toWireObservabilityOptions(
 	extraAttributes: Attributes,
 ): WireObservabilityOptions {
 	// Only explicitly configured customHeaders: the native SDK adds its own project header.
+	const sessionBackgroundTimeout =
+		options.sessionBackgroundTimeout ?? options.sessionTimeout
 	return {
 		isEnabled: options.isEnabled ?? true,
 		serviceName: resolved.serviceName,
@@ -75,11 +78,8 @@ export function toWireObservabilityOptions(
 			...extraAttributes,
 		}),
 		customHeaders: { ...(options.customHeaders ?? {}) },
-		...(options.sessionBackgroundTimeout !== undefined
-			? {
-					sessionBackgroundTimeoutMillis:
-						options.sessionBackgroundTimeout,
-				}
+		...(sessionBackgroundTimeout !== undefined
+			? { sessionBackgroundTimeoutMillis: sessionBackgroundTimeout }
 			: {}),
 		logsApiLevel: resolved.logsApiLevel ?? LogSeverity.info,
 		debug: resolved.debug,
@@ -98,6 +98,15 @@ export function toWireObservabilityOptions(
 		instrumentation: {
 			launchTimes: options.instrumentation?.launchTimes ?? true,
 			crashReporting: options.instrumentation?.crashReporting ?? false,
+		},
+		persistence: {
+			isEnabled: options.persistence
+				? (options.persistence.isEnabled ?? true)
+				: false,
+			// Unset keeps the native default, 5 MB.
+			...(options.persistence?.maxBytes !== undefined
+				? { maxBytes: options.persistence.maxBytes }
+				: {}),
 		},
 	}
 }

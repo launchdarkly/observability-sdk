@@ -1,5 +1,9 @@
+import { trace } from '@opentelemetry/api'
+import { logs } from '@opentelemetry/api-logs'
+import { resourceFromAttributes } from '@opentelemetry/resources'
 import type { ReadableLogRecord } from '@opentelemetry/sdk-logs'
 import type { ReadableSpan } from '@opentelemetry/sdk-trace-base'
+import { ObservabilityLogLevel } from '../api/ObservabilityOptions'
 import { ObservabilityClient } from './ObservabilityClient'
 import { InstrumentationManager } from './InstrumentationManager'
 import { CustomLogExporter } from '../otel/CustomLogExporter'
@@ -26,6 +30,7 @@ const localOptions = {
 	customHeaders: {},
 	sessionTimeout: 15 * 60 * 1000,
 	debug: false,
+	isEnabled: true,
 	disableErrorTracking: false,
 	disableLogs: false,
 	disableTraces: false,
@@ -209,5 +214,43 @@ describe('InstrumentationManager recordError', () => {
 				),
 			).toHaveLength(0)
 		})
+	})
+})
+
+describe('InstrumentationManager on the JavaScript pipeline', () => {
+	beforeEach(() => {
+		// Earlier tests registered global providers; OpenTelemetry keeps only the first one.
+		logs.disable()
+		trace.disable()
+	})
+
+	it('exports logs at or above logsApiLevel, plus internal logs', async () => {
+		const manager = new InstrumentationManager({
+			...localOptions,
+			logsApiLevel: ObservabilityLogLevel.warn,
+		})
+		await manager.initialize(resourceFromAttributes({}))
+		manager.recordLog('chatty', 'info')
+		manager.recordLog('careful', 'warn')
+		manager.recordLog('LD.identify', 'info', {}, { internal: true })
+		await manager.flush()
+
+		expect(exportedLogs.map((log) => log.body)).toEqual([
+			'careful',
+			'LD.identify',
+		])
+		await manager.stop()
+	})
+
+	it('builds no pipeline when the SDK is disabled', async () => {
+		const manager = new InstrumentationManager({
+			...localOptions,
+			isEnabled: false,
+		})
+		await manager.initialize(resourceFromAttributes({}))
+
+		expect((manager as any).traceProvider).toBeUndefined()
+		expect((manager as any).loggerProvider).toBeUndefined()
+		await manager.stop()
 	})
 })

@@ -85,6 +85,25 @@ export interface InstrumentationOptions {
 }
 
 /**
+ * On-disk storage for logs, traces and metrics that haven't been delivered yet, so that a later
+ * launch delivers them after the app is killed, crashes, or loses its network (iOS and Android).
+ * Session replay is not stored.
+ */
+export interface PersistenceOptions {
+	/**
+	 * Whether undelivered events are stored.
+	 * @default true
+	 */
+	isEnabled?: boolean
+	/**
+	 * The most the stored events may take on disk, in bytes. Events past it are still delivered,
+	 * from memory only. Zero or less means the default.
+	 * @default 5000000 (5 MB)
+	 */
+	maxBytes?: number
+}
+
+/**
  * Observability options shared with the Flutter SDK. On iOS and Android they configure the native
  * observability SDK, which delivers and buffers the telemetry; on web they configure
  * `@launchdarkly/observability`.
@@ -160,4 +179,10 @@ export interface ObservabilityOptions {
 	analytics?: AnalyticsOptions
 
 	instrumentation?: InstrumentationOptions
+
+	/**
+	 * Keeps undelivered logs, traces and metrics on disk for a later launch to deliver (iOS and
+	 * Android; ignored on web). Off unless set: pass `{}` to store up to 5 MB.
+	 */
+	persistence?: PersistenceOptions
 }

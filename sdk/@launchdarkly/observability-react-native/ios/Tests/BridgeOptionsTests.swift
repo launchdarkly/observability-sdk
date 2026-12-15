@@ -19,6 +19,18 @@ final class BridgeOptionsTests: XCTestCase {
     if case .none = options.crashReporting.source {} else {
       XCTFail("crash reporting should default to off")
     }
+    XCTAssertFalse(options.persistence.isEnabled)
+  }
+
+  func testPersistenceMapIsMappedOntoNativeOptions() {
+    let enabled = BridgeOptions.observabilityOptions(["persistence": ["isEnabled": true]], hostAppVersion: "")
+    XCTAssertTrue(enabled.persistence.isEnabled)
+    XCTAssertEqual(enabled.persistence.maxBytes, 5_000_000)
+
+    let capped = BridgeOptions.observabilityOptions(
+      ["persistence": ["isEnabled": true, "maxBytes": 1_000_000.0]], hostAppVersion: "")
+    XCTAssertTrue(capped.persistence.isEnabled)
+    XCTAssertEqual(capped.persistence.maxBytes, 1_000_000)
   }
 
   func testObservabilityMapIsMappedOntoNativeOptions() {

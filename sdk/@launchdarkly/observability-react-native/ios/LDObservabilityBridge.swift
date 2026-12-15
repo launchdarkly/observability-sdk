@@ -109,7 +109,7 @@ public final class LDObservabilityBridge: NSObject {
       severity: (map["severityNumber"] as? NSNumber)?.intValue ?? 9,
       traceId: (map["traceId"] as? String).flatMap { $0.isEmpty ? nil : $0 },
       spanId: (map["spanId"] as? String).flatMap { $0.isEmpty ? nil : $0 },
-      isInternal: false,
+      isInternal: (map["isInternal"] as? Bool) ?? false,
       attributes: BridgeValues.normalize(BridgeOptions.dictionary(map["attributes"]))
     )
   }

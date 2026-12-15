@@ -165,6 +165,12 @@ export class InstrumentationManager {
 				...(this.options.customHeaders ?? {}),
 			}
 
+			if (!this.options.isEnabled) {
+				this.isInitialized = true
+				this._log('disabled; no telemetry is recorded')
+				return
+			}
+
 			if (!native) this.initializeSampling()
 			this.initializeTracing()
 			this.initializeLogs()
@@ -364,8 +370,9 @@ export class InstrumentationManager {
 			})
 	}
 
+	// Built even when customer logs are off: internal logs such as `LD.identify` still go out.
 	private initializeLogs() {
-		if (this.options.disableLogs || this.native) return
+		if (this.native) return
 
 		const logExporter = new CustomLogExporter(
 			{
@@ -571,17 +578,21 @@ export class InstrumentationManager {
 	/**
 	 * @param level A level name (`'info'`, `'warn'`, ...) or an OpenTelemetry severity number
 	 * (see `LogSeverity`).
+	 * @param internal SDK logs such as `LD.identify`, which skip `logsApiLevel` like the native
+	 * internal logger does.
 	 */
 	public recordLog(
 		message: any,
 		level: string | number,
 		attributes?: Attributes,
+		{ internal = false }: { internal?: boolean } = {},
 	): void {
 		try {
+			const severityNumber = toSeverityNumber(level)
+			if (!internal && severityNumber < this.options.logsApiLevel) return
 			this.sessionManager?.touch()
 			const body =
 				typeof message === 'string' ? message : JSON.stringify(message)
-			const severityNumber = toSeverityNumber(level)
 			const logAttributes: Attributes = {
 				...attributes,
 				'log.source': 'react-native-plugin',
@@ -589,11 +600,11 @@ export class InstrumentationManager {
 			}
 
 			if (this.native) {
-				if (this.options.disableLogs) return
 				const spanContext = trace.getActiveSpan()?.spanContext()
 				this.native.recordLog({
 					message: body,
 					severityNumber,
+					isInternal: internal,
 					traceId: spanContext?.traceId ?? '',
 					spanId: spanContext?.spanId ?? '',
 					attributes: compactAttributes(

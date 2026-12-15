@@ -18,6 +18,7 @@ enum BridgeOptions {
     let analytics = dictionary(map["analytics"])
     let instrumentation = dictionary(map["instrumentation"])
     let traces = dictionary(map["traces"])
+    let persistence = dictionary(map["persistence"])
 
     // A single `analytics.taps` flag drives both tap detection (`instrumentation.userTaps`) and
     // publishing `click` spans (`analytics.taps`), matching Android and Flutter.
@@ -62,6 +63,10 @@ enum BridgeOptions {
         screenViews: (bool(analytics["views"]) ?? true) ? .enabled : .disabled,
         appLifecycle: (bool(analytics["appLifecycle"]) ?? true) ? .enabled : .disabled,
         appLaunch: (bool(analytics["appLaunch"]) ?? true) ? .enabled : .disabled
+      ),
+      persistence: ObservabilityOptions.Persistence(
+        isEnabled: bool(persistence["isEnabled"]) ?? false,
+        maxBytes: number(persistence["maxBytes"])?.intValue ?? ObservabilityOptions.Persistence.enabled.maxBytes
       )
     )
   }

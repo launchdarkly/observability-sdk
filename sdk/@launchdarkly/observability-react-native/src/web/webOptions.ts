@@ -1,6 +1,49 @@
 import type { ObserveOptions } from '@launchdarkly/observability'
+import { LogSeverity, ObservabilityLogLevel } from '../api/ObservabilityOptions'
 import type { ReactNativeOptions } from '../api/Options'
 import { resolveOptions } from '../client/resolveOptions'
+
+type ConsoleMethod = NonNullable<
+	ObserveOptions['consoleMethodsToRecord']
+>[number]
+
+const CONSOLE_METHOD_SEVERITY: Record<ConsoleMethod, LogSeverity> = {
+	assert: LogSeverity.error,
+	count: LogSeverity.info,
+	countReset: LogSeverity.info,
+	debug: LogSeverity.debug,
+	dir: LogSeverity.info,
+	dirxml: LogSeverity.info,
+	error: LogSeverity.error,
+	group: LogSeverity.info,
+	groupCollapsed: LogSeverity.info,
+	groupEnd: LogSeverity.info,
+	info: LogSeverity.info,
+	log: LogSeverity.info,
+	table: LogSeverity.info,
+	time: LogSeverity.info,
+	timeEnd: LogSeverity.info,
+	timeLog: LogSeverity.info,
+	trace: LogSeverity.trace,
+	warn: LogSeverity.warn,
+}
+
+/** The browser SDK records console calls as logs; `logsApiLevel` picks which methods. */
+function consoleRecording(
+	options: ReactNativeOptions,
+	level: ObservabilityLogLevel,
+): Partial<ObserveOptions> {
+	if (level === ObservabilityLogLevel.none) {
+		return { disableConsoleRecording: true }
+	}
+	// Without an explicit level the browser SDK keeps its default of recording every method.
+	if (options.logsApiLevel === undefined) return {}
+	return {
+		consoleMethodsToRecord: (
+			Object.keys(CONSOLE_METHOD_SEVERITY) as ConsoleMethod[]
+		).filter((method) => CONSOLE_METHOD_SEVERITY[method] >= level),
+	}
+}
 
 /** Maps the React Native options onto the web SDK's `ObserveOptions`. */
 export function toWebObserveOptions(
@@ -26,6 +69,13 @@ export function toWebObserveOptions(
 				}
 			: {}),
 		debug: resolved.debug,
+		...consoleRecording(options, resolved.logsApiLevel),
+		...(resolved.disableMetrics
+			? {
+					enablePerformanceRecording: false,
+					enableLongtaskRecording: false,
+				}
+			: {}),
 		...(friendlyName !== undefined
 			? {
 					// The browser SDK types contexts with js-client-sdk-common; the shapes match.
