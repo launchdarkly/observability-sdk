@@ -876,6 +876,8 @@ export class InstrumentationManager {
 				await this.meterProvider.shutdown()
 			}
 
+			// Calls after stop() would otherwise keep reaching the still-running native SDK.
+			this.native = undefined
 			this.isInitialized = false
 			this._log('InstrumentationManager stopped')
 		} catch (e) {

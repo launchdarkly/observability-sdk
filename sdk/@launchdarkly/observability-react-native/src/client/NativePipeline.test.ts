@@ -221,24 +221,64 @@ describe('ObservabilityClient with the native SDK', () => {
 		expect(bridge.trackClick).toHaveBeenCalledTimes(1)
 	})
 
-	it('drops screen views and clicks turned off in analytics', async () => {
+	it('leaves analytics switches to native, which still records the replay timeline', async () => {
 		await startClient({
 			...options,
-			analytics: { views: false, taps: false },
+			analytics: { views: false, taps: false, trackEvents: false },
 		})
 		_LDObserve.trackScreenView('Checkout')
 		_LDObserve.trackClick({ id: 'buy' })
+		_LDObserve.track('purchase')
 
-		expect(bridge.trackScreenView).not.toHaveBeenCalled()
-		expect(bridge.trackClick).not.toHaveBeenCalled()
+		expect(lastCall(bridge.start)[2]).toMatchObject({
+			analytics: { views: false, taps: false, trackEvents: false },
+		})
+		expect(bridge.trackScreenView).toHaveBeenCalledTimes(1)
+		expect(bridge.trackClick).toHaveBeenCalledTimes(1)
+		expect(bridge.track).toHaveBeenCalledTimes(1)
 	})
 
-	it('returns usable spans when traces are off', async () => {
+	it('sends track to native when traces are off', async () => {
+		await startClient({ ...options, disableTraces: true })
+		_LDObserve.track('purchase')
+		expect(lastCall(bridge.track)[0]).toMatchObject({ key: 'purchase' })
+	})
+
+	it('returns non-recording spans when traces are off', async () => {
 		await startClient({ ...options, disableTraces: true })
 		const span = _LDObserve.startWithHeaders('request', { 'x-id': '1' })
 		span.setAttribute('a', 1)
 		span.end()
+		await _LDObserve.flush()
+
+		expect(span.isRecording()).toBe(false)
+		expect(span.spanContext().traceId).toMatch(/^0+$/)
 		expect(bridge.exportSpans).not.toHaveBeenCalled()
+	})
+
+	it('reports no session id before the native SDK starts', async () => {
+		bridge.start.mockReturnValue(new Promise(() => {}))
+		const pending = new ObservabilityClient('mob-key', options)
+		expect(pending.getSessionInfo().sessionId).toBe('')
+	})
+
+	it('stops reaching native after shutdown', async () => {
+		await startClient()
+		await _LDObserve.shutdown()
+		bridge.recordLog.mockClear()
+		bridge.track.mockClear()
+		bridge.trackScreenView.mockClear()
+		bridge.trackClick.mockClear()
+
+		client!.recordLog('late', 'error')
+		client!.track('late')
+		client!.trackScreenView({ name: 'Late' })
+		client!.trackClick({ id: 'late' })
+
+		expect(bridge.recordLog).not.toHaveBeenCalled()
+		expect(bridge.track).not.toHaveBeenCalled()
+		expect(bridge.trackScreenView).not.toHaveBeenCalled()
+		expect(bridge.trackClick).not.toHaveBeenCalled()
 	})
 
 	it('records exceptions as error spans exported to native', async () => {
@@ -331,6 +371,30 @@ describe('ObservabilityClient with the native SDK', () => {
 		expect(started.nativeVersion()).toBe('')
 		_LDObserve.recordLog('js', 'info')
 		expect(bridge.recordLog).not.toHaveBeenCalled()
+		warn.mockRestore()
+	})
+
+	it('applies the analytics switches in JS after falling back', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+		bridge.start.mockRejectedValue(new Error('boom'))
+		const started = await startClient({
+			...options,
+			analytics: { views: false, taps: false },
+		})
+		const screenView = vi.spyOn(
+			(started as any).instrumentationManager,
+			'trackScreenView',
+		)
+		const click = vi.spyOn(
+			(started as any).instrumentationManager,
+			'trackClick',
+		)
+
+		_LDObserve.trackScreenView('Checkout')
+		_LDObserve.trackClick({ id: 'buy' })
+
+		expect(screenView).not.toHaveBeenCalled()
+		expect(click).not.toHaveBeenCalled()
 		warn.mockRestore()
 	})
 })

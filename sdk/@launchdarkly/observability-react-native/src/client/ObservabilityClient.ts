@@ -110,7 +110,11 @@ export class ObservabilityClient {
 	) {
 		this.options = resolveOptions(sdkKey, options)
 		this.sessionManager = new SessionManager(this.options)
-		this.session = this.sessionManager
+		// Until the native start settles, don't hand out a JavaScript session id that native-path
+		// telemetry would never carry.
+		this.session = nativeObservability.isAvailable()
+			? new NativeSession()
+			: this.sessionManager
 		this.instrumentationManager = new InstrumentationManager(this.options)
 		if (nativeObservability.isAvailable()) {
 			nativeObservability.configureObservability(
@@ -179,6 +183,7 @@ export class ObservabilityClient {
 			if (this.nativeStart) {
 				this.session = new NativeSession()
 			} else {
+				this.session = this.sessionManager
 				// Resolve (and possibly resume) the session before building the
 				// resource, so the session id baked into the tracer resource is the
 				// resumed id from the start.
@@ -342,7 +347,7 @@ export class ObservabilityClient {
 		properties?: TrackProperties,
 		metricValue?: number,
 	): void {
-		if (this.options.disableTraces) return
+		if (!this.nativeStart && this.options.disableTraces) return
 		this.instrumentationManager.track(key, properties, metricValue)
 	}
 
@@ -387,13 +392,16 @@ export class ObservabilityClient {
 		)
 	}
 
+	// With the native SDK, screen views, clicks and track always go to native: session replay builds
+	// its Navigate/Click/Track timeline from them, and native applies the analytics switches itself.
+
 	public trackScreenView(view: ScreenView): void {
-		if (this.options.disableScreenViews) return
+		if (!this.nativeStart && this.options.disableScreenViews) return
 		this.instrumentationManager.trackScreenView(view)
 	}
 
 	public trackClick(click: ClickEvent): void {
-		if (this.options.disableClicks) return
+		if (!this.nativeStart && this.options.disableClicks) return
 		this.instrumentationManager.trackClick(click)
 	}
 

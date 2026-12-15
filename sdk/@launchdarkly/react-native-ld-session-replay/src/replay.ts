@@ -33,8 +33,11 @@ const MOBILE_KEY_REQUIRED_MESSAGE =
 const NATIVE_MODULE_MISSING_MESSAGE =
   'Session replay needs the LDObservabilityReactNative native module from @launchdarkly/observability-react-native. Rebuild the app after installing it.';
 
-function configure(options: SessionReplayOptions): void {
-  nativeObservability.configureReplay(
+const STARTED_WITHOUT_REPLAY_MESSAGE =
+  'The native SDK already started without session replay options. Call configureSessionReplay() before the Observability plugin or LDObserve starts it.';
+
+function configure(options: SessionReplayOptions): boolean {
+  return nativeObservability.configureReplay(
     toWireSessionReplayOptions(
       withInternalSentinels(normalizeReplayOptions(options))
     ),
@@ -71,7 +74,9 @@ export function configureSessionReplay(
     return Promise.reject(new Error(NATIVE_MODULE_MISSING_MESSAGE));
   }
   nativeObservability.setMobileKey(key);
-  configure(options);
+  if (!configure(options)) {
+    return Promise.reject(new Error(STARTED_WITHOUT_REPLAY_MESSAGE));
+  }
   return Promise.resolve();
 }
 

@@ -13,7 +13,7 @@ jest.mock('@launchdarkly/observability-react-native', () => ({
   _nativeObservability: {
     isAvailable: jest.fn(() => true),
     setMobileKey: jest.fn(),
-    configureReplay: jest.fn(),
+    configureReplay: jest.fn(() => true),
     start: jest.fn().mockResolvedValue({
       nativeVersion: '0.70.2',
       sessionId: 's1',
@@ -51,6 +51,13 @@ describe('configureSessionReplay', () => {
       /native module/
     );
     expect(mocked.configureReplay).not.toHaveBeenCalled();
+  });
+
+  it('rejects when the native SDK already started without replay options', async () => {
+    mocked.configureReplay!.mockReturnValueOnce(false);
+    await expect(configureSessionReplay('mob-key-123')).rejects.toThrow(
+      /already started/
+    );
   });
 
   it('passes the mobile key and Flutter-shaped options to the native start', async () => {

@@ -24,7 +24,11 @@
 	"exports": {
 		".": {
 			"types": "./dist/index.d.ts",
-			"react-native": "./dist/index.js",
+			"react-native": {
+				"import": "./dist/index.js",
+				"require": "./dist/index.cjs",
+				"default": "./dist/index.js"
+			},
 			"browser": {
 				"import": "./dist/index.web.js",
 				"require": "./dist/index.web.cjs",
@@ -88,7 +92,7 @@
 	"peerDependencies": {
 		"@launchdarkly/react-native-client-sdk": "^10.0.0",
 		"@react-native-async-storage/async-storage": ">=1.17.0",
-		"react-native": ">=0.70.0"
+		"react-native": ">=0.75.0"
 	},
 	"peerDependenciesMeta": {
 		"@react-native-async-storage/async-storage": {

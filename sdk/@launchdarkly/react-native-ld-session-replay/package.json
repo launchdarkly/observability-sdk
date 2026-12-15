@@ -88,7 +88,7 @@
     "@launchdarkly/observability-react-native": ">=0.23.0",
     "@launchdarkly/react-native-client-sdk": "^10.12.5",
     "react": "*",
-    "react-native": "*"
+    "react-native": ">=0.75.0"
   },
   "workspaces": [
     "example",
