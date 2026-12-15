@@ -27,6 +27,8 @@ as a pod. The `LDObservabilityReactNative` pod declares the package with React N
 next build. This needs:
 
 - React Native 0.75 or later.
+- Xcode 26 or later. Xcode 16 links the Swift package into the app twice and fails with
+  `duplicate symbol` errors.
 - `react_native_post_install(installer, ...)` in your Podfile's `post_install` block. The
   React Native template and Expo prebuild already include it.
 

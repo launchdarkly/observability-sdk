@@ -22,6 +22,9 @@ The LaunchDarkly session replay plugin for React Native targets React Native
 architecture the host app uses, so no per-app configuration is required for the
 module to load.
 
+iOS builds need Xcode 26 or later; see
+[`duplicate symbol` errors](#ios-duplicate-symbol-errors-on-xcode-16).
+
 This package is JavaScript only. On iOS and Android, replay runs in the native module that ships
 with `@launchdarkly/observability-react-native`, so that package is a required peer dependency.
 Observability and replay share one native SDK and one `session.id`. On web (react-native-web), the
@@ -386,6 +389,13 @@ resolving packages (**File > Packages > Resolve Package Versions**) before build
 The pod avoids this by building into the shared products directory during `pod install`. If you
 see it, make sure no later `post_install` step resets `CONFIGURATION_BUILD_DIR` for the
 `LDObservabilityReactNative` target, then run `pod install` and clean the build folder.
+
+### iOS: `duplicate symbol` errors on Xcode 16
+
+Xcode 16 links the LaunchDarkly Swift package both into the `LDObservabilityReactNative` static
+library and directly into the app, so linking fails with thousands of `duplicate symbol` errors
+(for example in `<App>.debug.dylib`). Build with Xcode 26 or later; App Store uploads already
+require it.
 
 ## Contributing
 
