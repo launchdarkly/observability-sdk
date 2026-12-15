@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.72.0](https://github.com/launchdarkly/observability-sdk/compare/launchdarkly-observability-android-0.71.0...launchdarkly-observability-android-0.72.0) (2026-12-15)
+
+
+### Features
+
+* **android:** add uploadInterval option and a parent for bridge track ([#954](https://github.com/launchdarkly/observability-sdk/issues/954)) ([b2d2cbe](https://github.com/launchdarkly/observability-sdk/commit/b2d2cbea8ebd23353cefaa75042f68761244a214))
+
 ## [0.71.0](https://github.com/launchdarkly/observability-sdk/compare/launchdarkly-observability-android-0.70.2...launchdarkly-observability-android-0.71.0) (2026-12-08)
 
 
