@@ -1,8 +1,6 @@
 import Foundation
 import OSLog
-#if !LD_COCOAPODS
-    import Common
-#endif
+import Common
 
 public final actor BatchWorker {
     enum Constants {

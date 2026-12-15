@@ -1,8 +1,4 @@
-#if LD_COCOAPODS
-import LaunchDarklyObservability
-#else
 import LaunchDarklyOtel
-#endif
 import Foundation
 #if canImport(KSCrashRecording)
     import KSCrashInstallations

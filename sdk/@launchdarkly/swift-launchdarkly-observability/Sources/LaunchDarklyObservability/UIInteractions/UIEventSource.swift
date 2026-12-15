@@ -1,6 +1,4 @@
-#if !LD_COCOAPODS
 import LaunchDarklyOtel
-#endif
 import UIKit
 
 public protocol UIEventSource: AnyObject {

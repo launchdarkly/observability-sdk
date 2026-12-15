@@ -62,33 +62,10 @@ Add the Swift Package dependency in Xcode or add it to your `Package.swift`:
 
 Then add the products you use to your target: `LaunchDarklyObservability`, plus `LaunchDarklySessionReplay` for Session Replay and `LaunchDarklyKSCrash` for KSCrash crash reporting.
 
-### CocoaPods
-
 > [!IMPORTANT]
-> CocoaPods trunk stopped accepting new versions on December 2, 2026, so 0.57.2 is the last
-> version available from trunk. Newer versions are released for Swift Package Manager only.
-
-Add the pods to your `Podfile`:
-
-```ruby
-pod 'LaunchDarklyObservability'
-pod 'LaunchDarklySessionReplay'    # optional, only if using Session Replay
-pod 'LaunchDarklyKSCrash'          # optional, only if using KSCrash crash reporting
-```
-
-Some transitive dependencies (e.g. LDSwiftEventSource) still declare an iOS 11.0 deployment target, which is below the minimum required by recent Xcode SDKs. Add the following `post_install` hook to your `Podfile` to raise their deployment target automatically:
-
-```ruby
-post_install do |installer|
-  installer.pods_project.targets.each do |target|
-    target.build_configurations.each do |config|
-      if config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'].to_f < 15.0
-        config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
-      end
-    end
-  end
-end
-```
+> CocoaPods is no longer supported. CocoaPods trunk stopped accepting new versions on
+> December 2, 2026, so 0.57.2 is the last version published there. Migrate to Swift Package
+> Manager to get newer versions.
 
 ## Usage
 
@@ -166,13 +143,7 @@ config.plugins = [
 Install it on its own, without the instrumentation package:
 
 ```swift
-// Swift Package Manager
 .product(name: "LaunchDarklyOtel", package: "swift-launchdarkly-observability")
-```
-
-```ruby
-# CocoaPods
-pod 'LaunchDarklyOtel'
 ```
 
 Because this plugin installs no hooks, nothing is captured automatically: no HTTP spans, taps,
@@ -681,7 +652,7 @@ Manual `trackScreenView(...)` calls work even when automatic detection (`instrum
 Crash reporting is off by default. Crash reporters install process-wide signal and exception
 handlers, so enable one only if your app doesn't already run another crash reporter.
 
-For KSCrash, add the `LaunchDarklyKSCrash` product (or pod) and select it:
+For KSCrash, add the `LaunchDarklyKSCrash` product and select it:
 
 ```swift
 import LaunchDarklyObservability

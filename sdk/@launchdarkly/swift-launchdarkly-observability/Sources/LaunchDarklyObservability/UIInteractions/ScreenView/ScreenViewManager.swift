@@ -1,6 +1,4 @@
-#if !LD_COCOAPODS
 import LaunchDarklyOtel
-#endif
 import Foundation
 
 /// Drives automatic `screen_view` capture by starting the `UIViewController`

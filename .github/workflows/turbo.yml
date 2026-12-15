@@ -66,6 +66,7 @@ jobs:
                         - '!sdk/@launchdarkly/launchdarkly_flutter_observability/**'
                         - '!sdk/@launchdarkly/observability-dotnet/**'
                         - '!sdk/@launchdarkly/observability-java/**'
+                        - '!sdk/@launchdarkly/launchdarkly-java-client/**'
                         - '!sdk/@launchdarkly/observability-python/**'
                         - '!sdk/@launchdarkly/observability-ruby/**'
                         - '!sdk/@launchdarkly/swift-launchdarkly-observability/**'
@@ -78,6 +79,7 @@ jobs:
                         - '!.github/workflows/flutter-observability-publish.yml'
                         - '!.github/workflows/dotnet-plugin.yml'
                         - '!.github/workflows/java-observability.yml'
+                        - '!.github/workflows/java-client-observability.yml'
                         - '!.github/workflows/java-plugin-e2e.yml'
                         - '!.github/workflows/python-plugin.yml'
                         - '!.github/workflows/ruby-plugin.yml'
@@ -85,6 +87,10 @@ jobs:
                         - '!.github/workflows/swift-testapp-simulator-artifact.yml'
                         - '!.github/workflows/swift-downstream.yml'
                         - '!.github/actions/publish-swift-sdk/**'
+                        - '!.github/actions/publish-java-client-sdk/**'
+                        - '!CLAUDE.md'
+                        - '!release-please-config.json'
+                        - '!.release-please-manifest.json'
 
     yarn-monorepo:
         name: Build Yarn Turborepo
@@ -96,6 +102,9 @@ jobs:
         env:
             TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
             TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
+            # This runner label now boots the ubuntu-26.04 image, which Playwright
+            # has no browser builds for; use the 24.04 builds instead.
+            PLAYWRIGHT_HOST_PLATFORM_OVERRIDE: ubuntu24.04-x64
         steps:
             - name: Checkout
               uses: actions/checkout@v4

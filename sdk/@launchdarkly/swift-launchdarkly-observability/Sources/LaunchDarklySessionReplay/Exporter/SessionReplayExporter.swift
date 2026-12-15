@@ -2,11 +2,7 @@ import Foundation
 import Combine
 import LaunchDarklyObservability
 import OSLog
-#if LD_COCOAPODS
-    import LaunchDarklyObservability
-#else
-    import Common
-#endif
+import Common
 
 actor SessionReplayExporter: EventExporting {
     private let replayApiService: SessionReplayAPIService

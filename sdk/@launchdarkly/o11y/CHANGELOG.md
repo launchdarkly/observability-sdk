@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.0](https://github.com/launchdarkly/observability-sdk/compare/o11y-1.7.1...o11y-1.8.0) (2026-12-09)
+
+
+### Features
+
+* **observability:** enable flag evaluation exposure dedupe by default ([#922](https://github.com/launchdarkly/observability-sdk/issues/922)) ([9c82311](https://github.com/launchdarkly/observability-sdk/commit/9c82311399828c168167687edd841b1f9c40e473))
+
 ## [1.7.1](https://github.com/launchdarkly/observability-sdk/compare/o11y-1.7.0...o11y-1.7.1) (2026-11-30)
 
 

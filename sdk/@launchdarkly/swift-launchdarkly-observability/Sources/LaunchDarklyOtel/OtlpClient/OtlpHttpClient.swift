@@ -1,8 +1,6 @@
 import Foundation
 import LaunchDarkly
-#if !LD_COCOAPODS
-    import Common
-#endif
+import Common
 
 public final class OtlpHttpClient: @unchecked Sendable {
     public enum Constants {

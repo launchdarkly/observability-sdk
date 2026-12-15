@@ -1,10 +1,6 @@
 import Foundation
 import LaunchDarklyObservability
-#if LD_COCOAPODS
-    import LaunchDarklyObservability
-#else
-    import Common
-#endif
+import Common
 
 /// @objc adapter for the C# / MAUI bridge.
 /// Converts Foundation types to Swift types

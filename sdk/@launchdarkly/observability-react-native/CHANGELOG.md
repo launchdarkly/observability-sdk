@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.0](https://github.com/launchdarkly/observability-sdk/compare/observability-react-native-0.21.2...observability-react-native-0.22.0) (2026-12-09)
+
+
+### Features
+
+* **observability:** enable flag evaluation exposure dedupe by default ([#922](https://github.com/launchdarkly/observability-sdk/issues/922)) ([9c82311](https://github.com/launchdarkly/observability-sdk/commit/9c82311399828c168167687edd841b1f9c40e473))
+
 ## [0.21.2](https://github.com/launchdarkly/observability-sdk/compare/observability-react-native-0.21.1...observability-react-native-0.21.2) (2026-12-03)
 
 

@@ -1,9 +1,5 @@
 import Foundation
-#if LD_COCOAPODS
-    import LaunchDarklyObservability
-#else
-    import Common
-#endif
+import Common
 
 struct PushPayloadVariables: Codable {
     struct EventsInput: Codable {
