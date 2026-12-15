@@ -1,5 +1,6 @@
 package com.launchdarkly.observability.reactnative
 
+import com.launchdarkly.observability.api.DEFAULT_UPLOAD_INTERVAL
 import com.launchdarkly.observability.api.ObservabilityOptions
 import io.opentelemetry.api.common.AttributeKey
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -9,6 +10,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 class BridgeOptionsTest {
 
@@ -50,6 +52,19 @@ class BridgeOptionsTest {
         )
         assertTrue(capped.persistence.enabled)
         assertEquals(1_000_000, capped.persistence.maxBytes)
+    }
+
+    @Test
+    fun `upload interval is mapped from milliseconds`() {
+        val options = BridgeOptions.observabilityOptions(
+            mapOf("uploadIntervalMillis" to 5000.0),
+            "1.2.3",
+            "",
+        )
+        assertEquals(5.seconds, options.uploadInterval)
+
+        val missing = BridgeOptions.observabilityOptions(emptyMap(), "1.2.3", "")
+        assertEquals(DEFAULT_UPLOAD_INTERVAL, missing.uploadInterval)
     }
 
     @Test

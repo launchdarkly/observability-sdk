@@ -27,6 +27,7 @@ export type WireObservabilityOptions = {
 	analytics: Required<AnalyticsOptions>
 	instrumentation: { launchTimes: boolean; crashReporting: boolean }
 	persistence: { isEnabled: boolean; maxBytes?: number }
+	uploadIntervalMillis: number
 }
 
 export type WireSessionReplayOptions = {
@@ -108,6 +109,8 @@ export function toWireObservabilityOptions(
 				? { maxBytes: options.persistence.maxBytes }
 				: {}),
 		},
+		// React Native's own default (5 s), not the native one (1.5 s), so upgraded apps keep their cadence.
+		uploadIntervalMillis: resolved.uploadIntervalMillis,
 	}
 }
 

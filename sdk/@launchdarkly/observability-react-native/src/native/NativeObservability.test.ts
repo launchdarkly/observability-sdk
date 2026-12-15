@@ -249,6 +249,10 @@ describe('wire options', () => {
 		expect(wire.instrumentation.crashReporting).toBe(false)
 	})
 
+	it('sends the React Native upload interval default, not the native one', () => {
+		expect(observabilityWire().uploadIntervalMillis).toBe(5000)
+	})
+
 	it('turns persistence on only when it is configured', () => {
 		expect(observabilityWire().persistence).toEqual({ isEnabled: false })
 
@@ -326,6 +330,7 @@ describe('wire options', () => {
 			logsApiLevel: LogSeverity.info,
 			metricsEnabled: true,
 			traces: { includeErrors: false, includeSpans: true },
+			uploadIntervalMillis: 1000,
 		})
 		expect(
 			toWireObservabilityOptions(

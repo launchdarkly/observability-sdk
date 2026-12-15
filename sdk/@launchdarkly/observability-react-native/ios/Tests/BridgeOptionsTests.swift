@@ -33,6 +33,14 @@ final class BridgeOptionsTests: XCTestCase {
     XCTAssertEqual(capped.persistence.maxBytes, 1_000_000)
   }
 
+  func testUploadIntervalIsMappedFromMilliseconds() {
+    let options = BridgeOptions.observabilityOptions(["uploadIntervalMillis": 5000.0], hostAppVersion: "")
+    XCTAssertEqual(options.uploadInterval, 5)
+
+    let missing = BridgeOptions.observabilityOptions([:], hostAppVersion: "")
+    XCTAssertEqual(missing.uploadInterval, BatchWorker.defaultInterval)
+  }
+
   func testObservabilityMapIsMappedOntoNativeOptions() {
     let options = BridgeOptions.observabilityOptions([
       "isEnabled": false,

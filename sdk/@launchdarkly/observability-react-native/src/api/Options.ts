@@ -153,10 +153,10 @@ export interface ReactNativeOptions extends ObservabilityOptions {
 	maxBufferSize?: number
 
 	/**
-	 * The delay, in milliseconds, between scheduled uploads of buffered spans
-	 * and log records. Only applies to the JavaScript fallback used when the
-	 * native module is unavailable; on iOS and Android the native SDK schedules
-	 * delivery.
+	 * The delay, in milliseconds, between scheduled uploads of buffered
+	 * telemetry. On iOS and Android it sets the native SDK's upload interval,
+	 * which also covers metrics and Session Replay; on the JavaScript fallback
+	 * it applies to spans and log records.
 	 *
 	 * @default 5000
 	 */

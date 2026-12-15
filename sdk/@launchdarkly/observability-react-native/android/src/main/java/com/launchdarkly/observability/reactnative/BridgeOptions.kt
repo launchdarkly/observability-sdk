@@ -1,5 +1,6 @@
 package com.launchdarkly.observability.reactnative
 
+import com.launchdarkly.observability.api.DEFAULT_UPLOAD_INTERVAL
 import com.launchdarkly.observability.api.ObservabilityOptions
 import com.launchdarkly.observability.replay.PrivacyProfile
 import com.launchdarkly.observability.replay.ReplayOptions
@@ -79,6 +80,8 @@ internal object BridgeOptions {
                 maxBytes = persistence.number("maxBytes")?.toInt()
                     ?: ObservabilityOptions.Persistence.DEFAULT_MAX_BYTES,
             ),
+            uploadInterval = map.number("uploadIntervalMillis")
+                ?.toLong()?.milliseconds ?: DEFAULT_UPLOAD_INTERVAL,
         )
     }
 

@@ -51,8 +51,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/launchdarkly/swift-launchdarkly-observability.git",
       "state" : {
-        "revision" : "58c85350939d57ade83dcc0242631e500be51549",
-        "version" : "0.59.0"
+        "revision" : "05b411a4d20bbb9877d5966a56a792c9e1775248",
+        "version" : "0.60.0"
       }
     }
   ],
