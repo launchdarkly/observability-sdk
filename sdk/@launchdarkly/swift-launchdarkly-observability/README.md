@@ -401,6 +401,12 @@ let config = { () -> LDConfig in
 Observability(options: .init(flagExposureDedupeWindow: 60))   // or 0 to record every evaluation
 ```
 
+`uploadInterval` (in seconds, default 1.5) is how often queued logs, traces, metrics and Session Replay data are sent. A longer interval sends fewer, larger requests. Zero or less uses the default:
+
+```swift
+Observability(options: .init(uploadInterval: 10))
+```
+
 `analytics` controls analytics telemetry, emitted as OpenTelemetry spans:
 
 - `taps` (default `.enabled`): publish a `click` span for each detected tap. Tap detection is governed by `instrumentation.userTaps` (default `.enabled`); if that is disabled, no taps are issued and this flag has no effect. Session Replay capture is unaffected by either flag.
