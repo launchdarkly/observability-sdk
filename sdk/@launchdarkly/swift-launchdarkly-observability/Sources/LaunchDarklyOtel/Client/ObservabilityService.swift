@@ -136,10 +136,13 @@ public final class ObservabilityService: InternalObserve {
         self.sessionManager = sessionManager
 
         // MARK: - EventQueue
+        let uploadInterval = options.uploadInterval > 0 ? options.uploadInterval : BatchWorker.defaultInterval
         var eventStore: EventStore?
         if options.persistence.isEnabled, let directory = EventStore.defaultDirectory {
+            // Twice the upload interval, so an item sent on time is never written.
             eventStore = EventStore(directory: directory,
                                     maxBytes: options.persistence.maxBytes,
+                                    commitDelay: max(EventStore.Constants.commitDelay, 2 * uploadInterval),
                                     kinds: [LogItem.self, SpanItem.self, MetricItem.self],
                                     log: options.log)
         }
@@ -152,7 +155,7 @@ public final class ObservabilityService: InternalObserve {
         }
 
         // MARK: - BatchWorker
-        let batchWorker = BatchWorker(eventQueue: eventQueue, log: options.log)
+        let batchWorker = BatchWorker(eventQueue: eventQueue, log: options.log, interval: uploadInterval)
 
         // MARK: - Transport Service
         let transportService = TransportService(eventQueue: eventQueue,
@@ -573,6 +576,24 @@ extension ObservabilityService: TrackEmitting {
         contextKeyAttributes: [String: AttributeValue]?,
         environmentCredential: String? = nil
     ) {
+        track(name: name,
+              metricValue: metricValue,
+              attributes: attributes,
+              contextKeyAttributes: contextKeyAttributes,
+              environmentCredential: environmentCredential,
+              parent: nil)
+    }
+
+    /// - Parameter parent: Makes the `track` span a child of a span created outside this SDK, such as a React
+    ///   Native JavaScript span. `nil` keeps the default parent, the active span.
+    func track(
+        name: String,
+        metricValue: Double?,
+        attributes: [String: AttributeValue],
+        contextKeyAttributes: [String: AttributeValue]?,
+        environmentCredential: String?,
+        parent: SpanContext?
+    ) {
         // Broadcast so Session Replay can record a `Track` event for every track path, independent
         // of the trackEvents span flag below (mirrors the `Navigate` broadcast in recordScreenView).
         // Carries only user-supplied track data, matching the previous SessionReplayHook payload.
@@ -611,6 +632,9 @@ extension ObservabilityService: TrackEmitting {
         // rather than INTERNAL. Built via the decorator so the span kind can be set.
         let builder = tracerDecorator.spanBuilder(spanName: SemanticConvention.trackSpanName)
         builder.setSpanKind(spanKind: .consumer)
+        if let parent {
+            builder.setParent(parent)
+        }
         for (key, value) in spanAttributes {
             builder.setAttribute(key: key, value: value)
         }

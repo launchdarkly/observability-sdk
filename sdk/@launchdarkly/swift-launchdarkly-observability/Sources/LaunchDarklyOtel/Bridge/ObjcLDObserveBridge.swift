@@ -32,22 +32,38 @@ public final class ObjcLDObserveBridge: NSObject {
     /// the span to the same context the web SDK records.
     @objc(trackWithKey:data:metricValue:contextKeys:)
     public static func track(key: String, data: [String: Any]?, metricValue: NSNumber?, contextKeys: [String: String]?) {
-        guard let contextKeys, !contextKeys.isEmpty,
-              let service = LDObserve.shared.client as? ObservabilityService else {
-            // No explicit context (or no live service): fall back to the public
-            // path, which uses the cached identify context for the span.
+        track(key: key, data: data, metricValue: metricValue, contextKeys: contextKeys, traceId: nil, parentSpanId: nil)
+    }
+
+    /// Records a custom `track` event like ``track(key:data:metricValue:contextKeys:)``, as a child of a span the
+    /// host created: `traceId` (32 hex characters) and `parentSpanId` (16 hex characters) identify it, for example
+    /// the active React Native JavaScript span. When either is `nil`, empty or invalid, the span keeps its default
+    /// parent.
+    @objc(trackWithKey:data:metricValue:contextKeys:traceId:parentSpanId:)
+    public static func track(
+        key: String,
+        data: [String: Any]?,
+        metricValue: NSNumber?,
+        contextKeys: [String: String]?,
+        traceId: String?,
+        parentSpanId: String?
+    ) {
+        guard let service = LDObserve.shared.client as? ObservabilityService else {
             LDObserve.shared.track(key: key, properties: data, metricValue: metricValue?.doubleValue)
             return
         }
-        var contextKeyAttributes: [String: AttributeValue] = [:]
-        for (kind, value) in contextKeys {
-            contextKeyAttributes[kind] = .string(value)
+        // Without explicit context keys the span uses the cached identify keys.
+        var contextKeyAttributes: [String: AttributeValue]?
+        if let contextKeys, !contextKeys.isEmpty {
+            contextKeyAttributes = contextKeys.mapValues { .string($0) }
         }
         service.track(
             name: key,
             metricValue: metricValue?.doubleValue,
             attributes: data?.toOtelAttributes() ?? [:],
-            contextKeyAttributes: contextKeyAttributes
+            contextKeyAttributes: contextKeyAttributes,
+            environmentCredential: nil,
+            parent: bridgeParentContext(traceId: traceId, parentSpanId: parentSpanId)
         )
     }
 

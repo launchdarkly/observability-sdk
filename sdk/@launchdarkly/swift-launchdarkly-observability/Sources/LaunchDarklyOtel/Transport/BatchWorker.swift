@@ -17,9 +17,10 @@ public final actor BatchWorker {
         var attempts: Int
     }
     
+    public static let defaultInterval: TimeInterval = 1.5
+
     private let eventQueue: EventQueue
-    private let interval = TimeInterval(4)
-    private let minInterval = TimeInterval(1.5)
+    private let interval: TimeInterval
     private var task: Task<Void, Never>?
     private var log: OSLog
     private var exporters = [ObjectIdentifier: any EventExporting]()
@@ -29,9 +30,11 @@ public final actor BatchWorker {
     private var flushableWorker: FlushableWorker?
     
     public init(eventQueue: EventQueue,
-                log: OSLog) {
+                log: OSLog,
+                interval: TimeInterval = BatchWorker.defaultInterval) {
         self.eventQueue = eventQueue
         self.log = log
+        self.interval = interval > 0 ? interval : Self.defaultInterval
     }
     
     public func addExporter(_ exporter: EventExporting) async {
@@ -41,7 +44,7 @@ public final actor BatchWorker {
     
     public func start() async {
         if flushableWorker == nil {
-            flushableWorker = FlushableWorker(interval: 1.5) { [weak self] isFlushing in
+            flushableWorker = FlushableWorker(interval: interval) { [weak self] isFlushing in
                 await self?.sendQueueItems(isFlushing: isFlushing)
             }
         }
