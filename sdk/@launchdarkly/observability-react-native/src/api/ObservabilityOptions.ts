@@ -164,7 +164,7 @@ export interface ObservabilityOptions {
 
 	/**
 	 * Minimum severity of exported logs.
-	 * @default ObservabilityLogLevel.info
+	 * @default ObservabilityLogLevel.trace (every log is exported)
 	 */
 	logsApiLevel?: ObservabilityLogLevel
 

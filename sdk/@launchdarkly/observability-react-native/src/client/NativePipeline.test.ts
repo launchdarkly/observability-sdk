@@ -136,6 +136,19 @@ describe('ObservabilityClient with the native SDK', () => {
 		})
 	})
 
+	it('exports debug and trace logs by default, like the JavaScript-only SDK did', async () => {
+		await startClient(options)
+		_LDObserve.recordLog('verbose', 'debug')
+		_LDObserve.recordLog('very verbose', 'trace')
+
+		expect(bridge.recordLog.mock.calls.map(([log]) => log.message)).toEqual(
+			['verbose', 'very verbose'],
+		)
+		expect(lastCall(bridge.start)[2].logsApiLevel).toBe(
+			ObservabilityLogLevel.trace,
+		)
+	})
+
 	it('drops logs below logsApiLevel', async () => {
 		await startClient({
 			...options,

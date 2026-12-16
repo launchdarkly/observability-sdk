@@ -82,7 +82,7 @@ export function toWireObservabilityOptions(
 		...(sessionBackgroundTimeout !== undefined
 			? { sessionBackgroundTimeoutMillis: sessionBackgroundTimeout }
 			: {}),
-		logsApiLevel: resolved.logsApiLevel ?? LogSeverity.info,
+		logsApiLevel: resolved.logsApiLevel ?? LogSeverity.trace,
 		debug: resolved.debug,
 		metricsEnabled: !resolved.disableMetrics,
 		traces: {

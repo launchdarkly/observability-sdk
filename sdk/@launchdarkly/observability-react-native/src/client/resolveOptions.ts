@@ -52,7 +52,7 @@ export function resolveOptions(
 	const logsApiLevel = disabled
 		? LogLevel.none
 		: (options.logsApiLevel ??
-			(options.disableLogs ? LogLevel.none : LogLevel.info))
+			(options.disableLogs ? LogLevel.none : LogLevel.trace))
 	return {
 		projectId: sdkKey,
 		serviceName: options.serviceName ?? DEFAULT_SERVICE_NAME,

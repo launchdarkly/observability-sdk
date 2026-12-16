@@ -327,7 +327,7 @@ describe('wire options', () => {
 			customHeaders: { 'x-tenant': 't1' },
 			sessionBackgroundTimeoutMillis: 60_000,
 			debug: true,
-			logsApiLevel: LogSeverity.info,
+			logsApiLevel: LogSeverity.trace,
 			metricsEnabled: true,
 			traces: { includeErrors: false, includeSpans: true },
 			uploadIntervalMillis: 1000,
