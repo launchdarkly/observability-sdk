@@ -252,7 +252,7 @@ export class Observability implements LDPlugin {
 
 	register(client: LDClientMin, metadata: LDPluginEnvironmentMetadata): void {
 		const sdkKey = metadata.sdkKey || metadata.mobileKey || ''
-		_LDObserve._register(sdkKey, this._options, () => client.getContext())
+		_LDObserve._register(sdkKey, this._options, () => client.getContext?.())
 	}
 
 	getHooks?(metadata: LDPluginEnvironmentMetadata): Hook[] {

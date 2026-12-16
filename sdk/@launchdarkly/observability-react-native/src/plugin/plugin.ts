@@ -6,7 +6,12 @@ import {
 } from '@launchdarkly/react-native-client-sdk'
 
 // Plugin interface types for React Native LaunchDarkly SDK integration
-export type LDClientMin = Pick<ReactNativeLDClient, 'getContext'>
+// getContext stays optional so existing callers and plugins that pass a
+// minimal client remain type-compatible; telemetry is then explicitly
+// unattributed. The React Native LDClient always provides it.
+export interface LDClientMin {
+	getContext?: ReactNativeLDClient['getContext']
+}
 
 export interface LDPlugin {
 	getMetadata(): LDPluginMetadata

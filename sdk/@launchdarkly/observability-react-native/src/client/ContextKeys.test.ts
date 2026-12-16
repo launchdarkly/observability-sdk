@@ -8,6 +8,7 @@ import { CustomLogExporter } from '../otel/CustomLogExporter'
 import { CustomTraceExporter } from '../otel/CustomTraceExporter'
 import { Observability } from '../plugin/observability'
 import { _LDObserve } from '../sdk/LDObserve'
+import { readContextKeys } from './contextAttribution'
 import {
 	afterAll,
 	beforeAll,
@@ -414,5 +415,25 @@ describe('InstrumentationManager context keys', () => {
 			)
 			expect(exported.events[0].attributes?.[USER_KEY]).toBeUndefined()
 		})
+	})
+
+	it('registers a minimal client without getContext as unattributed', () => {
+		const register = vi
+			.spyOn(_LDObserve, '_register')
+			.mockImplementation(() => {})
+		try {
+			new Observability(localOptions).register(
+				{},
+				{
+					sdk: { name: 'test-sdk', version: '1.0.0' },
+					mobileKey: 'mob-key',
+				},
+			)
+			const getContext = register.mock.calls[0]![2]
+			expect(getContext()).toBeUndefined()
+			expect(readContextKeys(getContext)).toEqual({})
+		} finally {
+			register.mockRestore()
+		}
 	})
 })
