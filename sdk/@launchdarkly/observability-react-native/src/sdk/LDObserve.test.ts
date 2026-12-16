@@ -331,6 +331,46 @@ describe('LDObserve Buffering', () => {
 			)
 		})
 
+		it('a second registration during a pending shutdown does not replace the parked one', async () => {
+			const clientA = new ObservabilityClient('sdkKey', {})
+			const settleA = withManualInit(clientA)
+			_LDObserve._init(clientA)
+			settleA()(true)
+			await vi.waitFor(
+				() => expect(_LDObserve.isInitialized()).toBe(true),
+				{
+					timeout: 2000,
+				},
+			)
+
+			// Keep the old client's shutdown in flight, then register twice in
+			// the parked window.
+			let releaseStop!: () => void
+			const stopped = new Promise<void>((resolve) => {
+				releaseStop = () => resolve()
+			})
+			vi.spyOn(clientA, 'stop').mockReturnValue(stopped)
+			const stopPromise = _LDObserve.stop()
+			_LDObserve._register('sdkKeyA', {}, () => undefined)
+
+			// The second registration must be ignored — the one-owner rule is
+			// the same as when a client is already active — instead of replacing
+			// the parked registration and dropping its sdkKey/options/getContext.
+			_LDObserve._register('sdkKeyB', {}, () => undefined)
+
+			releaseStop()
+			await stopPromise
+
+			// The parked (first) registration's client is the one that starts.
+			await vi.waitFor(
+				() => expect((_LDObserve as any)._earlyClient).toBeTruthy(),
+				{ timeout: 2000 },
+			)
+			expect(((_LDObserve as any)._earlyClient as any).sdkKey).toBe(
+				'sdkKeyA',
+			)
+		})
+
 		it('_register starts the client synchronously once the previous shutdown has settled', async () => {
 			const clientA = new ObservabilityClient('sdkKey', {})
 			const settleA = withManualInit(clientA)
@@ -410,6 +450,321 @@ describe('LDObserve Buffering', () => {
 			expect(captured!.name).toBe('test')
 			expect(captured!.ctx?.getValue(marker)).toBe('call-time')
 			expect(captured!.ctx?.getValue(contextKeysSnapshot)).toBeDefined()
+		})
+	})
+
+	describe('post-stop calls are dropped, not buffered', () => {
+		function withManualInit(client: ObservabilityClient) {
+			let settle!: (ready: boolean) => void
+			vi.spyOn(client, 'whenInitialized').mockImplementation(
+				() =>
+					new Promise<boolean>((resolve) => {
+						settle = resolve
+					}),
+			)
+			return () => settle
+		}
+
+		it('calls made after stop() on a loaded client are dropped', async () => {
+			const clientA = new ObservabilityClient('sdkKey', {})
+			const settleA = withManualInit(clientA)
+			vi.spyOn(clientA, 'stop').mockResolvedValue(undefined)
+			_LDObserve._init(clientA)
+			settleA()(true)
+			await vi.waitFor(
+				() => expect(_LDObserve.isInitialized()).toBe(true),
+				{
+					timeout: 2000,
+				},
+			)
+
+			await _LDObserve.stop()
+			expect(_LDObserve._getBufferStatus().stopped).toBe(true)
+
+			// Telemetry after an explicit shutdown must not be queued up to
+			// replay into a future client.
+			_LDObserve.recordError(new Error('after stop'))
+			_LDObserve.recordLog('after stop', 'info')
+			_LDObserve.track('after-stop', {})
+			_LDObserve.startSpan('after-stop')
+			expect(_LDObserve._getBufferStatus().bufferSize).toBe(0)
+		})
+
+		it('calls made after aborting an in-flight init with stop() are dropped', async () => {
+			const clientA = new ObservabilityClient('sdkKey', {})
+			withManualInit(clientA)
+			_LDObserve._init(clientA)
+			await _LDObserve.stop()
+
+			_LDObserve.recordError(new Error('after stop'))
+			_LDObserve.recordLog('after stop', 'info')
+			expect(_LDObserve._getBufferStatus().bufferSize).toBe(0)
+		})
+
+		it('calls made after registering during a pending shutdown are buffered for the new client', async () => {
+			const clientA = new ObservabilityClient('sdkKey', {})
+			const settleA = withManualInit(clientA)
+			_LDObserve._init(clientA)
+			settleA()(true)
+			await vi.waitFor(
+				() => expect(_LDObserve.isInitialized()).toBe(true),
+				{
+					timeout: 2000,
+				},
+			)
+
+			// Keep the old client's shutdown in flight while a successor
+			// registers, so _register() parks on the shutdown and defers _init().
+			let releaseStop!: () => void
+			const stopped = new Promise<void>((resolve) => {
+				releaseStop = () => resolve()
+			})
+			vi.spyOn(clientA, 'stop').mockReturnValue(stopped)
+			const stopPromise = _LDObserve.stop()
+			_LDObserve._register('sdkKey', {}, () => undefined)
+			expect((_LDObserve as any)._earlyClient).toBeUndefined()
+
+			// A successor has been requested: calls in the deferred window are
+			// buffered for it, not dropped.
+			_LDObserve.recordError(new Error('during pending shutdown'))
+			expect(_LDObserve._getBufferStatus().stopped).toBe(false)
+			expect(_LDObserve._getBufferStatus().bufferSize).toBe(1)
+
+			// Hold the deferred client's init so we can spy on it before load()
+			// replays the buffer. (_register creates the client itself, so this
+			// has to go through the prototype; restore it right away so the spy
+			// does not leak into other tests.)
+			let settleB!: (ready: boolean) => void
+			const whenInitSpy = vi
+				.spyOn(ObservabilityClient.prototype as any, 'whenInitialized')
+				.mockImplementation(
+					() =>
+						new Promise<boolean>((resolve) => {
+							settleB = resolve
+						}),
+				)
+			releaseStop()
+			await stopPromise
+			// Once the shutdown settled, the deferred _init() created the fresh
+			// client.
+			const clientB: any = (_LDObserve as any)._earlyClient
+			expect(clientB).toBeTruthy()
+			expect(clientB).not.toBe(clientA)
+			const consumeSpy = vi.spyOn(clientB, 'consumeCustomError')
+			whenInitSpy.mockRestore()
+
+			settleB(true)
+			await vi.waitFor(
+				() => expect(_LDObserve.isInitialized()).toBe(true),
+				{ timeout: 2000 },
+			)
+			expect(_LDObserve._getBufferStatus().bufferSize).toBe(0)
+			// The window call replayed into the new client.
+			expect(consumeSpy).toHaveBeenCalledTimes(1)
+			expect((consumeSpy.mock.calls[0] as any[])[0]).toBeInstanceOf(Error)
+		})
+
+		it('a second stop() cancels the deferred registration parked on the shutdown', async () => {
+			const clientA = new ObservabilityClient('sdkKey', {})
+			const settleA = withManualInit(clientA)
+			_LDObserve._init(clientA)
+			settleA()(true)
+			await vi.waitFor(
+				() => expect(_LDObserve.isInitialized()).toBe(true),
+				{
+					timeout: 2000,
+				},
+			)
+
+			// Keep the old client's shutdown in flight while a successor
+			// registers, so _register() parks on the shutdown and defers _init().
+			let releaseStop!: () => void
+			const stopped = new Promise<void>((resolve) => {
+				releaseStop = () => resolve()
+			})
+			vi.spyOn(clientA, 'stop').mockReturnValue(stopped)
+			const stopPromise = _LDObserve.stop()
+			_LDObserve._register('sdkKey', {}, () => undefined)
+			expect((_LDObserve as any)._earlyClient).toBeUndefined()
+
+			// A second stop() while the successor is parked must cancel the
+			// deferred _init(): the reporter asked to shut down after the
+			// successor was requested, so no successor may start once the
+			// shutdown settles, and post-stop telemetry must be dropped, not
+			// buffered for the cancelled successor. (Spy on the prototype so a
+			// wrongly-started successor is observable.)
+			let settleB!: (ready: boolean) => void
+			const whenInitSpy = vi
+				.spyOn(ObservabilityClient.prototype as any, 'whenInitialized')
+				.mockImplementation(
+					() =>
+						new Promise<boolean>((resolve) => {
+							settleB = resolve
+						}),
+				)
+			try {
+				await _LDObserve.stop()
+
+				// The stop re-entered the stopped state: calls after it are
+				// dropped, not queued up for the cancelled successor.
+				_LDObserve.recordError(new Error('after second stop'))
+				expect(_LDObserve._getBufferStatus().stopped).toBe(true)
+				expect(_LDObserve._getBufferStatus().bufferSize).toBe(0)
+
+				releaseStop()
+				await stopPromise
+				// Let the shutdown's cleanup microtasks (and any wrongly-parked
+				// deferred _init()) run.
+				await new Promise((resolve) => setTimeout(resolve, 20))
+
+				// The successor was never started: no second client was
+				// constructed and the early-client view stayed empty.
+				expect(whenInitSpy).not.toHaveBeenCalled()
+				expect((_LDObserve as any)._earlyClient).toBeUndefined()
+			} finally {
+				whenInitSpy.mockRestore()
+			}
+		})
+
+		it('stop() cancelling a parked registration drops the calls buffered in its window', async () => {
+			const clientA = new ObservabilityClient('sdkKey', {})
+			const settleA = withManualInit(clientA)
+			_LDObserve._init(clientA)
+			settleA()(true)
+			await vi.waitFor(
+				() => expect(_LDObserve.isInitialized()).toBe(true),
+				{
+					timeout: 2000,
+				},
+			)
+
+			// Keep the old client's shutdown in flight while a successor
+			// registers, so _register() parks on the shutdown and defers _init().
+			let releaseStop!: () => void
+			const stopped = new Promise<void>((resolve) => {
+				releaseStop = () => resolve()
+			})
+			vi.spyOn(clientA, 'stop').mockReturnValue(stopped)
+			const stopPromise = _LDObserve.stop()
+			_LDObserve._register('sdkKey', {}, () => undefined)
+
+			// Calls in the parked window are buffered for the deferred
+			// registration.
+			_LDObserve.recordError(new Error('parked-window error'))
+			expect(_LDObserve._getBufferStatus().bufferSize).toBe(1)
+
+			// A stop() that cancels that registration must drop them too: no
+			// later client may replay the cancelled registration's telemetry.
+			await _LDObserve.stop()
+			expect(_LDObserve._getBufferStatus().bufferSize).toBe(0)
+			expect(_LDObserve._getBufferStatus().stopped).toBe(true)
+
+			releaseStop()
+			await stopPromise
+			// Let the cancelled parked callback (and the shutdown cleanup) run.
+			await new Promise((resolve) => setTimeout(resolve, 20))
+
+			// A brand-new registration starts a fresh client; none of the
+			// cancelled window's calls replay into it.
+			const consumeSpy = vi.spyOn(
+				ObservabilityClient.prototype as any,
+				'consumeCustomError',
+			)
+			try {
+				_LDObserve._register('sdkKey', {}, () => undefined)
+				await vi.waitFor(
+					() => expect(_LDObserve.isInitialized()).toBe(true),
+					{ timeout: 2000 },
+				)
+				expect(consumeSpy).not.toHaveBeenCalled()
+			} finally {
+				consumeSpy.mockRestore()
+			}
+		})
+
+		it('stop() before the first registration keeps buffering cold-start telemetry', async () => {
+			// No client has ever been registered and no registration is parked:
+			// the stop is vacuous (nothing was torn down, nothing cancelled), so
+			// it must not open a gap that drops calls buffered for the future
+			// first registration.
+			await _LDObserve.stop()
+			expect(_LDObserve._getBufferStatus().stopped).toBe(false)
+
+			_LDObserve.recordError(new Error('cold start'))
+			expect(_LDObserve._getBufferStatus().bufferSize).toBe(1)
+
+			// The first registration still starts the client and replays them.
+			const client = new ObservabilityClient('sdkKey', {})
+			const consumeSpy = vi.spyOn(client, 'consumeCustomError')
+			_LDObserve._init(client)
+			await vi.waitFor(
+				() => expect(_LDObserve.isInitialized()).toBe(true),
+				{ timeout: 2000 },
+			)
+			expect(_LDObserve._getBufferStatus().bufferSize).toBe(0)
+			expect(consumeSpy).toHaveBeenCalledTimes(1)
+		})
+
+		it('stop() after a failed init enters the stopped state', async () => {
+			const clientA = new ObservabilityClient('sdkKey', {})
+			const settleA = withManualInit(clientA)
+			_LDObserve._init(clientA)
+			// Init fails: the registration state is released (no usable client),
+			// but a registration did exist.
+			settleA()(false)
+			await new Promise((resolve) => setTimeout(resolve, 0))
+			expect((_LDObserve as any)._earlyClient).toBeUndefined()
+
+			// Still buffering (no stop yet)...
+			_LDObserve.recordError(new Error('after failed init'))
+			expect(_LDObserve._getBufferStatus().bufferSize).toBe(1)
+
+			// ...but the explicit shutdown must enter the stopped state and drop
+			// the calls buffered for the failed registration: no later client
+			// may replay them.
+			await _LDObserve.stop()
+			expect(_LDObserve._getBufferStatus().stopped).toBe(true)
+			expect(_LDObserve._getBufferStatus().bufferSize).toBe(0)
+
+			_LDObserve.recordError(new Error('after stop'))
+			expect(_LDObserve._getBufferStatus().bufferSize).toBe(0)
+		})
+
+		it('a later registration leaves the stopped state and buffers again', async () => {
+			const clientA = new ObservabilityClient('sdkKey', {})
+			const settleA = withManualInit(clientA)
+			vi.spyOn(clientA, 'stop').mockResolvedValue(undefined)
+			_LDObserve._init(clientA)
+			settleA()(true)
+			await vi.waitFor(
+				() => expect(_LDObserve.isInitialized()).toBe(true),
+				{
+					timeout: 2000,
+				},
+			)
+			await _LDObserve.stop()
+
+			// A brand-new registration (e.g. the app reloaded and re-registered)
+			// resumes normal pre-init buffering for ITS lifetime.
+			const clientB = new ObservabilityClient('sdkKey', {})
+			const recordErrorSpy = vi.spyOn(clientB, 'consumeCustomError')
+			_LDObserve._init(clientB)
+			expect(_LDObserve._getBufferStatus().stopped).toBe(false)
+
+			_LDObserve.recordError(new Error('buffered for B'))
+			expect(_LDObserve._getBufferStatus().bufferSize).toBe(1)
+
+			await vi.waitFor(
+				() => expect(_LDObserve.isInitialized()).toBe(true),
+				{ timeout: 2000 },
+			)
+			expect(_LDObserve._getBufferStatus().bufferSize).toBe(0)
+			// Only the post-registration call replays into B — the post-stop
+			// calls were dropped, never buffered.
+			expect(recordErrorSpy).toHaveBeenCalledTimes(1)
+			expect((recordErrorSpy.mock.calls[0] as any[])[0]).toBeInstanceOf(
+				Error,
+			)
 		})
 	})
 })

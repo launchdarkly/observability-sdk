@@ -53,6 +53,21 @@ class LDObserveClass
 	// tearing down.
 	private _shutdown?: Promise<unknown>
 	private _standaloneStarting = false
+	// The registration currently parked on _shutdown (undefined when none is).
+	// While one is parked, a later _register() is ignored — the same one-owner
+	// rule as the _earlyClient/_isLoaded guard — and a stop() that cancels the
+	// parked registration clears it.
+	private _parkedRegistration?: {
+		sdkKey: string
+		options: ReactNativeOptions | undefined
+		getContext: () => LDContext | undefined
+	}
+	// Whether a client was ever registered (even if its init failed and the
+	// registration state was released). Distinguishes a stop() that shuts down
+	// a real — if failed — registration (post-stop calls must be dropped)
+	// from a vacuous stop() before the first registration (buffering for that
+	// future registration must continue).
+	private _hadRegistration = false
 
 	private _resolveTracer(): LDTracer {
 		if (this._isLoaded) {
@@ -84,6 +99,8 @@ class LDObserveClass
 		this._initGeneration = 0
 		this._shutdown = undefined
 		this._standaloneStarting = false
+		this._parkedRegistration = undefined
+		this._hadRegistration = false
 		super._resetForTesting()
 	}
 
@@ -234,11 +251,18 @@ class LDObserveClass
 		mobileKey: string,
 		options: StandaloneOptions = {},
 	): Promise<boolean> {
-		if (this._isLoaded || this._earlyClient || this._standaloneStarting) {
+		if (
+			this._isLoaded ||
+			this._earlyClient ||
+			this._standaloneStarting ||
+			this._parkedRegistration
+		) {
 			console.warn('[LDObserve] Observability is already initialized.')
 			return false
 		}
 		this._standaloneStarting = true
+		// Like a parked _register(): calls made while starting buffer for this client.
+		this._stopped = false
 		try {
 			// Like _register(): never start over a client that is still tearing down.
 			await this._shutdown
@@ -478,6 +502,13 @@ class LDObserveClass
 			// Release the registration state so a later _register() can start a
 			// new client instead of being blocked by the torn-down one.
 			this._earlyClient = undefined
+			// Drop calls buffered for the client being torn down: its session is
+			// ending, so replaying them into some future client would record
+			// that (stopped) session's telemetry there.
+			this._callBuffer = []
+			// Enter the stopped state: calls made while shut down are dropped,
+			// not buffered up for some future client to replay.
+			this._stopped = true
 			// Remember the shutdown so _register() can wait for it to finish
 			// before starting a new client over the same global providers.
 			return this._recordShutdown(earlyClient[method]())
@@ -486,6 +517,29 @@ class LDObserveClass
 			// No client to stop (nothing registered yet, or the previous one
 			// already stopped or failed init). Don't buffer a `stop` that would
 			// tear down the next registered client when the buffer replays.
+			//
+			// A deferred registration may still be parked on an in-flight
+			// shutdown (its _init() waits for _shutdown to settle): cancel it —
+			// drop the calls buffered in its window, and re-enter the stopped
+			// state so calls made after this stop are dropped too, instead of
+			// buffering for the cancelled successor.
+			if (this._parkedRegistration) {
+				this._parkedRegistration = undefined
+				this._initGeneration += 1
+				this._callBuffer = []
+				this._stopped = true
+			} else if (this._hadRegistration) {
+				// A previous registration existed but its init failed (or it was
+				// already released): this stop is a real shutdown, so enter the
+				// stopped state and drop calls buffered for the failed
+				// registration instead of replaying them into a later client.
+				this._callBuffer = []
+				this._stopped = true
+			}
+			// With nothing registered yet there is nothing to cancel: leave the
+			// (pre-init) buffering state alone. In particular a stop() before
+			// the first registration must not open a gap that would drop
+			// cold-start telemetry buffered for that future registration.
 			return Promise.resolve()
 		}
 		const response = this._bufferCall(method, [])
@@ -494,7 +548,11 @@ class LDObserveClass
 		// has been torn down.
 		this._initGeneration += 1
 		this._earlyClient = undefined
+		this._parkedRegistration = undefined
 		this._isLoaded = false
+		// Enter the stopped state: calls made after this are dropped, not
+		// buffered up for some future client to replay.
+		this._stopped = true
 		return this._recordShutdown(response)
 	}
 
@@ -541,13 +599,34 @@ class LDObserveClass
 	): void {
 		// The facade and global OpenTelemetry providers have one owner.
 		if (this._earlyClient || this._isLoaded) return
+		// So does the parked window: while a registration is waiting for an
+		// in-flight shutdown, a later _register() is ignored — same as when a
+		// client is already active — so the first registration keeps owning
+		// the pipeline (its sdkKey, options and getContext).
+		if (this._parkedRegistration) return
 		if (this._shutdown) {
 			// A previous client is still shutting down (or its shutdown is still
 			// resolving). Starting a new client now would race that teardown for
 			// the global tracer, logger and meter providers — the old client's
 			// stop() could register after (and shut down) the new pipeline.
 			// Wait for the shutdown to finish first.
+			//
+			// The successor registration does leave the stopped state, though:
+			// calls made between now and the deferred _init() below are buffered
+			// for the new client, not dropped. Only a stop() with no successor
+			// keeps dropping.
+			// Tag the parked registration with a new generation (before leaving
+			// the stopped state): a stop() arriving while the deferred _init()
+			// is still parked bumps the generation again, cancelling this
+			// callback.
+			const parked = { sdkKey, options, getContext }
+			this._parkedRegistration = parked
+			const generation = ++this._initGeneration
+			this._stopped = false
 			void this._shutdown.then(() => {
+				if (generation !== this._initGeneration) return
+				if (this._parkedRegistration !== parked) return
+				this._parkedRegistration = undefined
 				if (this._earlyClient || this._isLoaded) return
 				this._init(new ObservabilityClient(sdkKey, options, getContext))
 			})
@@ -557,7 +636,11 @@ class LDObserveClass
 	}
 
 	_init(client: ObservabilityClient): void {
+		this._hadRegistration = true
 		this._earlyClient = client
+		// A new registration leaves the stopped state: pre-init calls buffer
+		// again so they replay into this client once it loads.
+		this._stopped = false
 		// Tag this registration with a new generation: the whenInitialized()
 		// callback below only acts if its generation is still current. A stale
 		// completion — from a client that was stopped or superseded since —
