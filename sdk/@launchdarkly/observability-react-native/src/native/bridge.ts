@@ -17,6 +17,9 @@ export function getNativeBridge(): NativeBridge | null {
 	if (override !== undefined) return override
 	if (nativeModule === undefined) {
 		try {
+			// Covers the Legacy Architecture too: outside bridgeless mode, TurboModuleRegistry.get()
+			// falls back to NativeModules[name] when there is no TurboModule proxy (React Native
+			// >= 0.75, this package's minimum). No separate NativeModules lookup is needed.
 			nativeModule =
 				TurboModuleRegistry?.get<Spec>('LDObservabilityReactNative') ??
 				null
