@@ -136,14 +136,16 @@ public final class LDObservabilityBridge: NSObject {
   @objc public func track(_ event: NSDictionary) {
     let map = BridgeOptions.dictionary(event)
     guard let key = map["key"] as? String else { return }
-    ObjcLDObserveBridge.track(
-      key: key,
-      data: (map["data"] as? [String: Any]).map { BridgeValues.normalize($0) },
-      metricValue: map["metricValue"] as? NSNumber,
-      contextKeys: (map["contextKeys"] as? [String: Any]).map { BridgeValues.stringMap($0) },
-      traceId: map["traceId"] as? String,
-      parentSpanId: map["parentSpanId"] as? String
-    )
+    onMainInOrder {
+      ObjcLDObserveBridge.track(
+        key: key,
+        data: (map["data"] as? [String: Any]).map { BridgeValues.normalize($0) },
+        metricValue: map["metricValue"] as? NSNumber,
+        contextKeys: (map["contextKeys"] as? [String: Any]).map { BridgeValues.stringMap($0) },
+        traceId: map["traceId"] as? String,
+        parentSpanId: map["parentSpanId"] as? String
+      )
+    }
   }
 
   @objc public func identify(
@@ -153,7 +155,7 @@ public final class LDObservabilityBridge: NSObject {
     observabilityHook: Bool
   ) {
     let keys = BridgeValues.stringMap(BridgeOptions.dictionary(contextKeys)) as NSDictionary
-    Task { @MainActor in
+    onMainInOrder {
       if observabilityHook {
         ObjcLDObserveBridge.getObservabilityHookProxy()?.afterIdentify(
           contextKeys: keys,
@@ -172,7 +174,7 @@ public final class LDObservabilityBridge: NSObject {
   @objc public func trackScreenView(_ view: NSDictionary) {
     let map = BridgeOptions.dictionary(view)
     guard let name = map["name"] as? String else { return }
-    Task { @MainActor in
+    onMainInOrder {
       LDObserve.shared.trackScreenView(
         name: name,
         screenClass: map["screenClass"] as? String,
@@ -185,7 +187,7 @@ public final class LDObservabilityBridge: NSObject {
 
   @objc public func trackClick(_ click: NSDictionary) {
     let map = BridgeOptions.dictionary(click)
-    Task { @MainActor in
+    onMainInOrder {
       LDObserve.shared.trackClick(
         id: map["id"] as? String,
         tag: map["tag"] as? String,
@@ -240,6 +242,15 @@ public final class LDObservabilityBridge: NSObject {
       LDReplay.shared.stop()
       await LDReplay.shared.flush()
       completion()
+    }
+  }
+
+  // Identify, screen views, clicks and track feed the session replay timeline, so they must reach
+  // native in the order JS sent them. Separate `Task { @MainActor }` blocks don't guarantee that;
+  // the main dispatch queue is FIFO.
+  private func onMainInOrder(_ operation: @escaping @MainActor () -> Void) {
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated(operation)
     }
   }
 

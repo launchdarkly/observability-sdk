@@ -158,17 +158,20 @@ internal object NativeObservability {
     }
 
     // Native `track` emits the `track` span and the Session Replay `Track` timeline event, which
-    // is why JS routes track here instead of through exportSpans.
+    // is why JS routes track here instead of through exportSpans. It is posted to the main thread
+    // like screen views and clicks so the replay timeline keeps the order JS sent them in.
     fun track(event: Map<String, Any?>) {
         val key = event["key"] as? String ?: return
-        LDObserveBridge.track(
-            key,
-            event.mapOrNull("data")?.let { BridgeValues.normalizeMap(it) },
-            (event["metricValue"] as? Number)?.toDouble(),
-            event.mapOrNull("contextKeys")?.let { BridgeValues.stringMap(it) },
-            event["traceId"] as? String,
-            event["parentSpanId"] as? String,
-        )
+        mainHandler.post {
+            LDObserveBridge.track(
+                key,
+                event.mapOrNull("data")?.let { BridgeValues.normalizeMap(it) },
+                (event["metricValue"] as? Number)?.toDouble(),
+                event.mapOrNull("contextKeys")?.let { BridgeValues.stringMap(it) },
+                event["traceId"] as? String,
+                event["parentSpanId"] as? String,
+            )
+        }
     }
 
     fun identify(
