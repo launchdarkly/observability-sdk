@@ -1,3 +1,9 @@
+import type { LDContext } from '@launchdarkly/js-sdk-common'
+import type { ReactNativeOptions } from '../api/Options'
+import {
+	contextKeysSnapshot,
+	EMPTY_CONTEXT_KEYS,
+} from '../client/contextAttribution'
 import {
 	Attributes,
 	AttributeValue,
@@ -5,6 +11,7 @@ import {
 	Context,
 	Span as OtelSpan,
 	SpanOptions,
+	trace,
 } from '@opentelemetry/api'
 import { wrapTracer } from '../api/LDTracer'
 import type { LDTracer } from '../api/LDTracer'
@@ -66,31 +73,50 @@ class LDObserveClass
 		attributes?: Attributes,
 		options?: { span: OtelSpan },
 	): void {
+		const snapshot = this._bufferedContextKeys()
+		const activeSpan =
+			snapshot === undefined ? undefined : trace.getActiveSpan()
 		return this._bufferCall('consumeCustomError', [
 			error,
 			attributes,
-			options,
+			options ?? (activeSpan && { span: activeSpan }),
+			snapshot,
 		])
 	}
 
 	recordMetric(metric: Metric): void {
-		return this._bufferCall('recordMetric', [metric])
+		return this._bufferCall('recordMetric', [
+			metric,
+			this._bufferedContextKeys(),
+		])
 	}
 
 	recordCount(metric: Metric): void {
-		return this._bufferCall('recordCount', [metric])
+		return this._bufferCall('recordCount', [
+			metric,
+			this._bufferedContextKeys(),
+		])
 	}
 
 	recordIncr(metric: Metric): void {
-		return this._bufferCall('recordIncr', [metric])
+		return this._bufferCall('recordIncr', [
+			metric,
+			this._bufferedContextKeys(),
+		])
 	}
 
 	recordHistogram(metric: Metric): void {
-		return this._bufferCall('recordHistogram', [metric])
+		return this._bufferCall('recordHistogram', [
+			metric,
+			this._bufferedContextKeys(),
+		])
 	}
 
 	recordUpDownCounter(metric: Metric): void {
-		return this._bufferCall('recordUpDownCounter', [metric])
+		return this._bufferCall('recordUpDownCounter', [
+			metric,
+			this._bufferedContextKeys(),
+		])
 	}
 
 	flush(): Promise<void> {
@@ -98,7 +124,12 @@ class LDObserveClass
 	}
 
 	recordLog(message: any, level: string, attributes?: Attributes): void {
-		return this._bufferCall('recordLog', [message, level, attributes])
+		return this._bufferCall('recordLog', [
+			message,
+			level,
+			attributes,
+			this._bufferedContextKeys(),
+		])
 	}
 
 	setAttributes(
@@ -111,17 +142,17 @@ class LDObserveClass
 		return this._bufferCall('removeAttributes', [keys])
 	}
 
-	// Internal: sets the LaunchDarkly context keys stamped on all telemetry.
-	_setContextKeys(contextKeys: Attributes): void {
-		return this._bufferCall('setContextKeys', [contextKeys])
-	}
-
 	track(
 		key: string,
 		properties?: TrackProperties,
 		metricValue?: number,
 	): void {
-		return this._bufferCall('track', [key, properties, metricValue])
+		return this._bufferCall('track', [
+			key,
+			properties,
+			metricValue,
+			this._bufferedContextKeys(),
+		])
 	}
 
 	parseHeaders(headers: Record<string, string>): RequestContext {
@@ -160,6 +191,7 @@ class LDObserveClass
 			spanName,
 			headers,
 			options,
+			this._spanContext(),
 		])
 		return this._isLoaded
 			? response
@@ -171,7 +203,11 @@ class LDObserveClass
 		options?: SpanOptions,
 		ctx?: Context,
 	): OtelSpan {
-		const response = this._bufferCall('startSpan', [spanName, options, ctx])
+		const response = this._bufferCall('startSpan', [
+			spanName,
+			options,
+			this._spanContext(ctx),
+		])
 		return this._isLoaded
 			? response
 			: noOpSpan.setAttribute('method', 'startSpan')
@@ -283,6 +319,31 @@ class LDObserveClass
 	isInitialized(): boolean {
 		const response = this._bufferCall('getIsInitialized', [])
 		return this._isLoaded ? response : false
+	}
+
+	// An empty map explicitly preserves captures made before context activation.
+	private _bufferedContextKeys(): Attributes | undefined {
+		if (this._isLoaded) return undefined
+		return (
+			this._earlyClient?.getContextKeyAttributes() ?? EMPTY_CONTEXT_KEYS
+		)
+	}
+
+	private _spanContext(ctx?: Context): Context | undefined {
+		const snapshot = this._bufferedContextKeys()
+		return snapshot === undefined
+			? ctx
+			: (ctx ?? context.active()).setValue(contextKeysSnapshot, snapshot)
+	}
+
+	_register(
+		sdkKey: string,
+		options: ReactNativeOptions | undefined,
+		getContext: () => LDContext | undefined,
+	): void {
+		// The facade and global OpenTelemetry providers have one owner.
+		if (this._earlyClient || this._isLoaded) return
+		this._init(new ObservabilityClient(sdkKey, options, getContext))
 	}
 
 	_init(client: ObservabilityClient): void {

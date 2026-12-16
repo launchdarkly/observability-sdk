@@ -1,13 +1,12 @@
 import {
 	Hook,
+	ReactNativeLDClient,
 	LDPluginEnvironmentMetadata,
 	LDPluginMetadata,
 } from '@launchdarkly/react-native-client-sdk'
 
 // Plugin interface types for React Native LaunchDarkly SDK integration
-export interface LDClientMin {
-	// Minimal interface for LaunchDarkly client
-}
+export type LDClientMin = Pick<ReactNativeLDClient, 'getContext'>
 
 export interface LDPlugin {
 	getMetadata(): LDPluginMetadata
