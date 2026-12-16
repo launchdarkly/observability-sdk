@@ -615,9 +615,10 @@ export class InstrumentationManager {
 		headers: Record<string, string>,
 		cb: (span: OtelSpan) => any,
 		options?: SpanOptions,
+		ctx?: Context,
 	): any {
 		const tracer = this.getTracer()
-		return tracer.startActiveSpan(name, options || {}, (span) => {
+		const instrument = (span: OtelSpan) => {
 			try {
 				Object.entries(headers).forEach(([key, value]) => {
 					span.setAttribute(`http.header.${key}`, value)
@@ -627,7 +628,13 @@ export class InstrumentationManager {
 			} finally {
 				span.end()
 			}
-		})
+		}
+		// An explicit context (captured by the buffered facade before init)
+		// parents the span and carries the context-keys snapshot; without one,
+		// the span uses whatever context is active now.
+		return ctx
+			? tracer.startActiveSpan(name, options || {}, ctx, instrument)
+			: tracer.startActiveSpan(name, options || {}, instrument)
 	}
 
 	public startWithHeaders(

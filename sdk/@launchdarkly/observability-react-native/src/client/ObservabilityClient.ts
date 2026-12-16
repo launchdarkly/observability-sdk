@@ -365,6 +365,7 @@ export class ObservabilityClient {
 		headers: Record<string, string>,
 		cb: (span: OtelSpan) => any,
 		options?: SpanOptions,
+		ctx?: Context,
 	): any {
 		if (this.options.disableTraces) {
 			return cb({} as OtelSpan)
@@ -375,6 +376,7 @@ export class ObservabilityClient {
 			headers,
 			cb,
 			options,
+			ctx,
 		)
 	}
 

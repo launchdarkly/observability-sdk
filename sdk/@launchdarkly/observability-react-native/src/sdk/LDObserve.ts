@@ -32,9 +32,14 @@ class LDObserveClass
 	// Captured at _init time, before async initialization completes, so the
 	// (provisional) session id can be read synchronously.
 	private _earlyClient?: ObservabilityClient
-	// Set when stop() runs before load(), so the readiness poller in _init()
-	// stops waiting for a client that has been torn down mid-initialization.
-	private _initCancelled = false
+	// Bumped by every _init() and stop(). A whenInitialized() completion from an
+	// earlier generation is stale: it must not clear a newer registration or
+	// load() a client that has since been stopped or superseded.
+	private _initGeneration = 0
+	// Shutdown of the most recently stopped client. _register() parks on it so
+	// a new client never starts (and never touches the global OpenTelemetry
+	// providers) while the previous one is still tearing down.
+	private _shutdown?: Promise<void>
 
 	private _resolveTracer(): LDTracer {
 		if (this._isLoaded) {
@@ -63,7 +68,8 @@ class LDObserveClass
 	_resetForTesting(): void {
 		this._lazyTracer = undefined
 		this._earlyClient = undefined
-		this._initCancelled = false
+		this._initGeneration = 0
+		this._shutdown = undefined
 		super._resetForTesting()
 	}
 
@@ -176,15 +182,18 @@ class LDObserveClass
 		options?: SpanOptions,
 	): any {
 		// The buffered span is only created when the buffer replays, so capture
-		// the context active at invocation (plus the context-keys snapshot) and
-		// restore it around the callback; otherwise the span would be parented
-		// to — and attributed with — the context active at replay time.
-		const ctx = this._spanContext()
+		// the context active at invocation (parent context plus the
+		// context-keys snapshot) and start the span under it at replay;
+		// otherwise the span would be parented to — and attributed with — the
+		// context active at replay time. Passing the context down (instead of
+		// restoring it around the callback) also keeps the replayed span itself
+		// active inside `cb`, so child work and recordError attach to it.
 		const response = this._bufferCall('runWithHeaders', [
 			name,
 			headers,
-			ctx ? (span: OtelSpan) => context.with(ctx, () => cb(span)) : cb,
+			cb,
 			options,
+			this._spanContext(),
 		])
 		return this._isLoaded
 			? response
@@ -318,16 +327,20 @@ class LDObserveClass
 		// When init() is still in flight (early client captured but not yet
 		// loaded), buffering `stop` would resolve immediately and never reach the
 		// client — so the in-flight async init() could still finish (e.g. emit
-		// app_reload) after we asked to stop. Stop the early client directly to set
-		// its `stopped` guard now, and cancel the readiness poller so it does not
-		// spin forever waiting for a client that will never initialize.
+		// app_reload) after we asked to stop. Stop the early client directly to
+		// set its `stopped` guard now, and invalidate its pending
+		// whenInitialized() callback (stale generation) so it cannot act after a
+		// newer registration lands.
 		if (!this._isLoaded && this._earlyClient) {
-			this._initCancelled = true
+			this._initGeneration += 1
 			const earlyClient = this._earlyClient
 			// Release the registration state so a later _register() can start a
 			// new client instead of being blocked by the torn-down one.
 			this._earlyClient = undefined
-			return earlyClient.stop()
+			// Remember the shutdown so _register() can wait for it to finish
+			// before starting a new client over the same global providers.
+			this._shutdown = Promise.resolve(earlyClient.stop()).catch(() => {})
+			return this._shutdown
 		}
 		if (!this._isLoaded) {
 			// No client to stop (nothing registered yet, or the previous one
@@ -336,11 +349,14 @@ class LDObserveClass
 			return Promise.resolve()
 		}
 		const response = this._bufferCall('stop', [])
-		// Release the registration state so a later _register() can start a new
-		// client after this one has been torn down.
+		// Invalidate any pending init callback and release the registration
+		// state so a later _register() can start a new client after this one
+		// has been torn down.
+		this._initGeneration += 1
 		this._earlyClient = undefined
 		this._isLoaded = false
-		return response ?? Promise.resolve()
+		this._shutdown = Promise.resolve(response).catch(() => {})
+		return this._shutdown
 	}
 
 	isInitialized(): boolean {
@@ -370,25 +386,39 @@ class LDObserveClass
 	): void {
 		// The facade and global OpenTelemetry providers have one owner.
 		if (this._earlyClient || this._isLoaded) return
+		if (this._shutdown) {
+			// A previous client is still shutting down (or its shutdown is still
+			// resolving). Starting a new client now would race that teardown for
+			// the global tracer, logger and meter providers — the old client's
+			// stop() could register after (and shut down) the new pipeline.
+			// Wait for the shutdown to finish first.
+			void this._shutdown.then(() => {
+				if (this._earlyClient || this._isLoaded) return
+				this._init(new ObservabilityClient(sdkKey, options, getContext))
+			})
+			return
+		}
 		this._init(new ObservabilityClient(sdkKey, options, getContext))
 	}
 
 	_init(client: ObservabilityClient): void {
 		this._earlyClient = client
-		this._initCancelled = false
+		// Tag this registration with a new generation: the whenInitialized()
+		// callback below only acts if its generation is still current. A stale
+		// completion — from a client that was stopped or superseded since —
+		// must not clear the newer registration or load() a torn-down client.
+		const generation = ++this._initGeneration
 		// Await the client's terminal init outcome instead of polling
 		// getIsInitialized() on a timer: this resolves once init is ready,
 		// stop-aborted, or (a retryable) failure leaves it pending forever — so
 		// there is no timer that spins indefinitely when init never becomes ready.
 		void client.whenInitialized().then((ready) => {
-			// A stop() before load() cancels initialization; don't load a client
-			// that has been torn down. A failed init never becomes ready either.
-			// In both cases there is no usable client, so release the
-			// registration state; otherwise _register() would keep early-
-			// returning and a later client could never start.
-			if (this._initCancelled || !ready) {
+			if (generation !== this._initGeneration) return
+			// A failed init never becomes ready: there is no usable client, so
+			// release the registration state; otherwise _register() would keep
+			// early-returning and a later client could never start.
+			if (!ready) {
 				this._earlyClient = undefined
-				this._initCancelled = false
 				return
 			}
 			this.load(client)

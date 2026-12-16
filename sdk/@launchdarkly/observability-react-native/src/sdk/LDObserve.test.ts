@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { _LDObserve } from './LDObserve'
 import { ObservabilityClient } from '../client/ObservabilityClient'
+import { context, createContextKey, trace } from '@opentelemetry/api'
+import { contextKeysSnapshot } from '../client/contextAttribution'
 
 describe('LDObserve Buffering', () => {
 	beforeEach(() => {
@@ -219,6 +221,176 @@ describe('LDObserve Buffering', () => {
 
 			earlyTracer.startSpan('post-init-span')
 			expect(getTracerSpy).toHaveBeenCalled()
+		})
+	})
+
+	describe('init/shutdown races', () => {
+		// A client whose whenInitialized() completion we control manually, to
+		// simulate completions that arrive out of order (e.g. a client stopped
+		// mid-init whose callback runs after a newer client was registered).
+		function withManualInit(client: ObservabilityClient) {
+			let settle!: (ready: boolean) => void
+			vi.spyOn(client, 'whenInitialized').mockImplementation(
+				() =>
+					new Promise<boolean>((resolve) => {
+						settle = resolve
+					}),
+			)
+			return () => settle
+		}
+
+		it('a stale whenInitialized callback does not clear a newer registration', async () => {
+			const clientA = new ObservabilityClient('sdkKey', {})
+			const settleA = withManualInit(clientA)
+			_LDObserve._init(clientA)
+
+			// Stop the initializing client; _register() must now be able to start
+			// a new client.
+			await _LDObserve.stop()
+			const clientB = new ObservabilityClient('sdkKey', {})
+			const settleB = withManualInit(clientB)
+			_LDObserve._init(clientB)
+
+			// A's completion finally arrives — after B was registered. It must not
+			// tear down B's registration.
+			settleA()(false)
+			await new Promise((resolve) => setTimeout(resolve, 20))
+
+			settleB()(true)
+			await vi.waitFor(
+				() => expect(_LDObserve.isInitialized()).toBe(true),
+				{
+					timeout: 2000,
+				},
+			)
+			expect((_LDObserve as any)._earlyClient).toBe(clientB)
+		})
+
+		it('a stale whenInitialized callback does not load a superseded, stopped client', async () => {
+			const clientA = new ObservabilityClient('sdkKey', {})
+			const settleA = withManualInit(clientA)
+			_LDObserve._init(clientA)
+
+			await _LDObserve.stop()
+			const clientB = new ObservabilityClient('sdkKey', {})
+			const settleB = withManualInit(clientB)
+			_LDObserve._init(clientB)
+
+			// A's completion reports ready even though A was stopped and
+			// superseded: the stale callback must not load() the stopped client
+			// (which would flush the call buffer into it).
+			settleA()(true)
+			await new Promise((resolve) => setTimeout(resolve, 20))
+			expect(_LDObserve._getBufferStatus().isLoaded).toBe(false)
+
+			// B still loads normally once its own init completes.
+			settleB()(true)
+			await vi.waitFor(
+				() => expect(_LDObserve.isInitialized()).toBe(true),
+				{
+					timeout: 2000,
+				},
+			)
+			expect((_LDObserve as any)._earlyClient).toBe(clientB)
+		})
+
+		it('_register waits for the previous client to finish shutting down', async () => {
+			const clientA = new ObservabilityClient('sdkKey', {})
+			const settleA = withManualInit(clientA)
+			_LDObserve._init(clientA)
+
+			// Make the shutdown itself asynchronous and manually controlled.
+			let releaseStop!: () => void
+			const stopped = new Promise<void>((resolve) => {
+				releaseStop = () => resolve()
+			})
+			vi.spyOn(clientA, 'stop').mockReturnValue(stopped)
+
+			// Fire-and-forget stop (shutdown still in flight), then register a
+			// new client immediately.
+			const stopPromise = _LDObserve.stop()
+			_LDObserve._register('sdkKey', {}, () => undefined)
+
+			// The old client's shutdown is still running: no new client may have
+			// been created yet (it would race the teardown for the global
+			// OpenTelemetry providers).
+			expect((_LDObserve as any)._earlyClient).toBeUndefined()
+
+			releaseStop()
+			await stopPromise
+
+			// Once the shutdown completed, _register proceeds with a fresh client.
+			await vi.waitFor(
+				() => {
+					const early: any = (_LDObserve as any)._earlyClient
+					expect(early).toBeTruthy()
+					expect(early).not.toBe(clientA)
+					expect(_LDObserve.isInitialized()).toBe(true)
+				},
+				{ timeout: 2000 },
+			)
+		})
+
+		it('buffered runWithHeaders keeps the replayed span active for its callback', async () => {
+			let spanInCb: any
+			let activeInCb: any
+			_LDObserve.runWithHeaders('test', { 'x-a': 'b' }, (span) => {
+				spanInCb = span
+				activeInCb = trace.getSpan(context.active())
+			})
+
+			_LDObserve._init(new ObservabilityClient('sdkKey', {}))
+			await vi.waitFor(
+				() => expect(_LDObserve.isInitialized()).toBe(true),
+				{
+					timeout: 2000,
+				},
+			)
+
+			// The replayed span must still be the active span inside the
+			// callback, so child work and recordError attach to it (and not to
+			// whatever was active at replay time).
+			expect(activeInCb).toBe(spanInCb)
+		})
+
+		it('buffered runWithHeaders captures the call-time context and context-keys snapshot', async () => {
+			const marker = createContextKey('runWithHeaders marker')
+			let captured: {
+				name: string
+				cb: (span: any) => any
+				ctx?: any
+			}
+
+			await context.with(
+				context.active().setValue(marker, 'call-time'),
+				() => {
+					_LDObserve.runWithHeaders('test', { 'x-a': 'b' }, () => {})
+				},
+			)
+
+			const client = new ObservabilityClient('sdkKey', {})
+			vi.spyOn(client, 'runWithHeaders').mockImplementation(((
+				name: string,
+				_headers: any,
+				_cb: any,
+				_options: any,
+				ctx: any,
+			) => {
+				captured = { name, ctx }
+			}) as any as any)
+			_LDObserve._init(client)
+			await vi.waitFor(
+				() => expect(_LDObserve.isInitialized()).toBe(true),
+				{
+					timeout: 2000,
+				},
+			)
+
+			// The buffered call must carry the context captured at invocation
+			// time — parent context included — not the replay-time one.
+			expect(captured!.name).toBe('test')
+			expect(captured!.ctx?.getValue(marker)).toBe('call-time')
+			expect(captured!.ctx?.getValue(contextKeysSnapshot)).toBeDefined()
 		})
 	})
 })
