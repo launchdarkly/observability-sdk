@@ -13,7 +13,10 @@ import {
   AutoEnvAttributes,
 } from '@launchdarkly/react-native-client-sdk';
 import {useEffect, useState} from 'react';
-import {createSessionReplayPlugin} from '@launchdarkly/session-replay-react-native';
+import {
+  createSessionReplayPlugin,
+  type SessionReplayOptions,
+} from '@launchdarkly/session-replay-react-native';
 import {
   LDObserve,
   Observability,
@@ -30,7 +33,12 @@ import DialogsScreen from './DialogsScreen';
 import MaskingScreen from './MaskingScreen';
 import TracingScreen from './TracingScreen';
 import ApiScreen from './ApiScreen';
-import {applyGlobalAttributes, recordEarlyTelemetry} from './repro';
+import {
+  applyGlobalAttributes,
+  configureReplayLate,
+  recordEarlyTelemetry,
+  REPRO_LATE_REPLAY_CONFIG,
+} from './repro';
 
 // Pick the LaunchDarkly instance once for the client-side URLs (they must stay
 // paired with the mobile key, or identify fails with a 401). The observability
@@ -50,7 +58,7 @@ const {env: LD_ENV, endpoints} = resolveLDEnvironment(LAUNCHDARKLY_ENV, {
 const JS_LOAD_ID = Math.random().toString(36).slice(2, 8);
 console.log(`[soft-reload] JS_LOAD_ID=${JS_LOAD_ID} (new value each JS load)`);
 
-const plugin = createSessionReplayPlugin({
+const replayOptions: SessionReplayOptions = {
   isEnabled: true,
   serviceName: 'session-replay-rn-legacy-example',
   serviceVersion: SERVICE_VERSION,
@@ -64,7 +72,8 @@ const plugin = createSessionReplayPlugin({
   sampleRate: 1.0,
   otlpEndpoint: endpoints.otlpEndpoint,
   backendUrl: endpoints.backendUrl,
-});
+};
+const plugin = createSessionReplayPlugin(replayOptions);
 
 const observability = new Observability({
   serviceName: 'session-replay-rn-legacy-example',
@@ -106,7 +115,7 @@ console.log(
 );
 
 const client = new ReactNativeLDClient(MOBILE_KEY, AutoEnvAttributes.Enabled, {
-  plugins: [observability, plugin],
+  plugins: REPRO_LATE_REPLAY_CONFIG ? [observability] : [observability, plugin],
   streamUri: endpoints.streamUri,
   baseUri: endpoints.baseUri,
   eventsUri: endpoints.eventsUri,
@@ -173,6 +182,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('masking');
   const [status, setStatus] = useState('identifying…');
   const [testFlag, setTestFlag] = useState<boolean>();
+  const [reproLines, setReproLines] = useState<string[]>([]);
 
   useEffect(() => {
     const onTestFlagChange = () => setTestFlag(evaluateTestFlag('observe'));
@@ -182,6 +192,9 @@ export default function App() {
       .then(() => {
         setStatus('identified — session replay active');
         setTestFlag(evaluateTestFlag('sync'));
+        if (REPRO_LATE_REPLAY_CONFIG) {
+          configureReplayLate(MOBILE_KEY, replayOptions).then(setReproLines);
+        }
       })
       .catch((e: unknown) => {
         console.log(e);
@@ -212,6 +225,11 @@ export default function App() {
         <Text testID="safe" style={styles.status}>
           {TEST_FLAG_KEY}: {testFlag === undefined ? '…' : String(testFlag)}
         </Text>
+        {reproLines.map(line => (
+          <Text key={line} testID="safe" style={styles.reproLine}>
+            {line}
+          </Text>
+        ))}
         <View style={styles.actionBar}>
           <Text testID="safe" style={styles.actionLabel}>
             JS load: {JS_LOAD_ID}
@@ -304,6 +322,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     paddingHorizontal: 12,
     paddingVertical: 4,
+  },
+  reproLine: {
+    color: '#fc6',
+    fontSize: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 2,
   },
   actionBar: {
     flexDirection: 'row',
