@@ -259,6 +259,32 @@ describe('ObservabilityClient with the native SDK', () => {
 		expect(lastCall(bridge.track)[0]).toMatchObject({ key: 'purchase' })
 	})
 
+	it('sends screen views to native when only screen view spans are off', async () => {
+		await startClient({ ...options, analytics: { views: false } })
+		_LDObserve.trackScreenView('Checkout')
+
+		expect(lastCall(bridge.start)[2].analytics).toMatchObject({
+			views: false,
+		})
+		expect(lastCall(bridge.trackScreenView)[0]).toMatchObject({
+			name: 'Checkout',
+		})
+	})
+
+	it('sends LDObserve.track to native when custom spans are off, like the client track hook', async () => {
+		await startClient({ ...options, traces: { includeSpans: false } })
+		_LDObserve.track('purchase', { sku: 'a1' })
+		client!.recordHookTrack('checkout', undefined, undefined, {})
+
+		expect(lastCall(bridge.start)[2].traces).toMatchObject({
+			includeSpans: false,
+		})
+		expect(bridge.track.mock.calls.map(([t]) => t.key)).toEqual([
+			'purchase',
+			'checkout',
+		])
+	})
+
 	it('returns non-recording spans when traces are off', async () => {
 		await startClient({ ...options, disableTraces: true })
 		const span = _LDObserve.startWithHeaders('request', { 'x-id': '1' })
