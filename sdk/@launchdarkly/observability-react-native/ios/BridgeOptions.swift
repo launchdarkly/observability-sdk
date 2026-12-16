@@ -69,7 +69,8 @@ enum BridgeOptions {
         maxBytes: number(persistence["maxBytes"])?.intValue ?? ObservabilityOptions.Persistence.enabled.maxBytes
       ),
       uploadInterval: number(map["uploadIntervalMillis"])
-        .map { $0.doubleValue / 1000.0 } ?? BatchWorker.defaultInterval
+        .map { $0.doubleValue / 1000.0 }
+        .flatMap { $0 > 0 ? $0 : nil } ?? BatchWorker.defaultInterval
     )
   }
 

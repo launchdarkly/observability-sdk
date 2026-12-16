@@ -1,4 +1,5 @@
 import { trace } from '@opentelemetry/api'
+import { PixelRatio, Platform } from 'react-native'
 import { logs } from '@opentelemetry/api-logs'
 import { resourceFromAttributes } from '@opentelemetry/resources'
 import type { ReadableLogRecord } from '@opentelemetry/sdk-logs'
@@ -253,6 +254,28 @@ describe('InstrumentationManager on the JavaScript pipeline', () => {
 
 		expect(exportedSpans.some((span) => span.name === 'track')).toBe(false)
 		await manager.stop()
+	})
+
+	it('keeps Android click coordinates density-independent', async () => {
+		const os = Platform.OS
+		;(Platform as { OS: string }).OS = 'android'
+		const ratio = vi.spyOn(PixelRatio, 'get').mockReturnValue(3)
+		try {
+			const manager = new InstrumentationManager(localOptions)
+			await manager.initialize(resourceFromAttributes({}))
+			manager.trackClick({ id: 'buy', x: 10.4, y: 20.6 })
+			await manager.flush()
+
+			const click = exportedSpans.find(
+				(span) => span.attributes['event.id'] === 'buy',
+			)!
+			expect(click.attributes['event.x']).toBe(10.4)
+			expect(click.attributes['event.y']).toBe(20.6)
+			await manager.stop()
+		} finally {
+			;(Platform as { OS: string }).OS = os
+			ratio.mockRestore()
+		}
 	})
 
 	it('builds no pipeline when the SDK is disabled', async () => {

@@ -81,7 +81,7 @@ internal object BridgeOptions {
                     ?: ObservabilityOptions.Persistence.DEFAULT_MAX_BYTES,
             ),
             uploadInterval = map.number("uploadIntervalMillis")
-                ?.toLong()?.milliseconds ?: DEFAULT_UPLOAD_INTERVAL,
+                ?.toLong()?.takeIf { it > 0 }?.milliseconds ?: DEFAULT_UPLOAD_INTERVAL,
         )
     }
 

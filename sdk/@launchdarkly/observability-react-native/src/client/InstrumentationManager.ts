@@ -1,4 +1,5 @@
 import type { LDContext } from '@launchdarkly/js-sdk-common'
+import { PixelRatio, Platform } from 'react-native'
 import {
 	CONTEXT_KEYS_ATTRIBUTE_PREFIX,
 	EMPTY_CONTEXT_KEYS,
@@ -808,6 +809,8 @@ export class InstrumentationManager {
 		try {
 			this.sessionManager?.touch()
 			if (this.native) {
+				// Native taps on Android are in pixels; JS coordinates are density-independent.
+				const scale = Platform.OS === 'android' ? PixelRatio.get() : 1
 				this.native.trackClick({
 					...(click.id ? { id: click.id } : {}),
 					...(click.tag ? { tag: click.tag } : {}),
@@ -815,8 +818,12 @@ export class InstrumentationManager {
 					...(click.text ? { text: click.text } : {}),
 					...(click.xpath ? { xpath: click.xpath } : {}),
 					...(click.screenId ? { screenId: click.screenId } : {}),
-					...(click.x !== undefined ? { x: click.x } : {}),
-					...(click.y !== undefined ? { y: click.y } : {}),
+					...(click.x !== undefined
+						? { x: Math.round(click.x * scale) }
+						: {}),
+					...(click.y !== undefined
+						? { y: Math.round(click.y * scale) }
+						: {}),
 					timestampMillis: Date.now(),
 					properties: compactAttributes(
 						this.withSharedAttributes(

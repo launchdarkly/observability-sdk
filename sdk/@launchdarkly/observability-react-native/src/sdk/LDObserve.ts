@@ -23,7 +23,6 @@ import { TrackProperties } from '../api/TrackProperties'
 import { BufferedClass } from './BufferedClass'
 import { noOpSpan } from '../utils/NoOpSpan'
 import { NOOP_SPAN_OPS, runInSpan, SpanOps } from './withSpan'
-import { PixelRatio, Platform } from 'react-native'
 import { ATTR_EXCEPTION_STACKTRACE } from '@opentelemetry/semantic-conventions'
 import type {
 	RecordExceptionOptions,
@@ -224,18 +223,7 @@ class LDObserveClass
 	}
 
 	trackClick(click: ClickEvent): void {
-		const scale = Platform.OS === 'android' ? PixelRatio.get() : 1
-		return this._bufferCall('trackClick', [
-			{
-				...click,
-				...(click.x !== undefined
-					? { x: Math.round(click.x * scale) }
-					: {}),
-				...(click.y !== undefined
-					? { y: Math.round(click.y * scale) }
-					: {}),
-			},
-		])
+		return this._bufferCall('trackClick', [click])
 	}
 
 	shutdown(): Promise<void> {

@@ -65,6 +65,15 @@ class BridgeOptionsTest {
 
         val missing = BridgeOptions.observabilityOptions(emptyMap(), "1.2.3", "")
         assertEquals(DEFAULT_UPLOAD_INTERVAL, missing.uploadInterval)
+
+        for (millis in listOf(0.0, -1.0)) {
+            val nonPositive = BridgeOptions.observabilityOptions(
+                mapOf("uploadIntervalMillis" to millis),
+                "1.2.3",
+                "",
+            )
+            assertEquals(DEFAULT_UPLOAD_INTERVAL, nonPositive.uploadInterval)
+        }
     }
 
     @Test

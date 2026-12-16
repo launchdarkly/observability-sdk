@@ -1,6 +1,7 @@
 import type { LDContext } from '@launchdarkly/js-sdk-common'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { context, propagation, trace } from '@opentelemetry/api'
+import { PixelRatio, Platform } from 'react-native'
 import { _setNativeBridgeForTesting } from '../native/bridge'
 import { nativeObservability } from '../native/NativeObservability'
 import { createFakeBridge, type FakeBridge } from '../__mocks__/fakeBridge'
@@ -263,6 +264,24 @@ describe('ObservabilityClient with the native SDK', () => {
 			y: 21,
 			timestampMillis: expect.any(Number),
 		})
+	})
+
+	it('sends Android click coordinates to native in pixels', async () => {
+		const os = Platform.OS
+		;(Platform as { OS: string }).OS = 'android'
+		const ratio = vi.spyOn(PixelRatio, 'get').mockReturnValue(3)
+		try {
+			await startClient()
+			_LDObserve.trackClick({ id: 'buy', x: 10.4, y: 20.6 })
+
+			expect(lastCall(bridge.trackClick)[0]).toMatchObject({
+				x: 31,
+				y: 62,
+			})
+		} finally {
+			;(Platform as { OS: string }).OS = os
+			ratio.mockRestore()
+		}
 	})
 
 	it('keeps screen views and clicks when custom spans are off', async () => {

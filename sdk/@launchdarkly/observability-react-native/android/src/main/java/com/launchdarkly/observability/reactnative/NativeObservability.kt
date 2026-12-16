@@ -260,6 +260,7 @@ internal object NativeObservability {
             callback(runCatching {
                 LDReplay.stop()
                 LDReplay.flush()
+                LDObserve.flush()
             })
         }
     }

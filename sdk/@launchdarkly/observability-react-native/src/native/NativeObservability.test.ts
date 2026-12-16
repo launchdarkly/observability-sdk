@@ -253,6 +253,19 @@ describe('wire options', () => {
 		expect(observabilityWire().uploadIntervalMillis).toBe(5000)
 	})
 
+	it('sends the default upload interval for non-positive values', () => {
+		for (const uploadIntervalMillis of [0, -1]) {
+			const options = { uploadIntervalMillis }
+			expect(
+				toWireObservabilityOptions(
+					options,
+					resolveOptions('key', options),
+					{},
+				).uploadIntervalMillis,
+			).toBe(5000)
+		}
+	})
+
 	it('turns persistence on only when it is configured', () => {
 		expect(observabilityWire().persistence).toEqual({ isEnabled: false })
 

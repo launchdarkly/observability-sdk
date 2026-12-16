@@ -8,6 +8,7 @@ import type {
 	SessionReplayOptions,
 } from '../api/SessionReplayOptions'
 import type { InstrumentationManagerOptions } from '../client/resolveOptions'
+import { DEFAULT_UPLOAD_INTERVAL_MILLIS } from '../constants/telemetry'
 
 /** Wire shapes sent to the native module; see `NativeLDObservabilityReactNative.ts`. */
 export type WireObservabilityOptions = {
@@ -110,7 +111,10 @@ export function toWireObservabilityOptions(
 				: {}),
 		},
 		// React Native's own default (5 s), not the native one (1.5 s), so upgraded apps keep their cadence.
-		uploadIntervalMillis: resolved.uploadIntervalMillis,
+		uploadIntervalMillis:
+			resolved.uploadIntervalMillis > 0
+				? resolved.uploadIntervalMillis
+				: DEFAULT_UPLOAD_INTERVAL_MILLIS,
 	}
 }
 
