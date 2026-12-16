@@ -140,14 +140,8 @@ class LDObserveClass
 		cb: (span: OtelSpan) => any,
 		options?: SpanOptions,
 	): any {
-		const response = this._bufferCall('runWithHeaders', [
-			name,
-			headers,
-			cb,
-			options,
-		])
 		return this._isLoaded
-			? response
+			? this._bufferCall('runWithHeaders', [name, headers, cb, options])
 			: cb(noOpSpan.setAttribute('method', 'runWithHeaders'))
 	}
 
@@ -183,15 +177,8 @@ class LDObserveClass
 		options?: SpanOptions,
 		ctx?: Context,
 	): T {
-		const response = this._bufferCall('startActiveSpan', [
-			spanName,
-			fn,
-			options,
-			ctx,
-		])
-
 		return this._isLoaded
-			? response
+			? this._bufferCall('startActiveSpan', [spanName, fn, options, ctx])
 			: fn(noOpSpan.setAttribute('method', 'startActiveSpan'))
 	}
 
