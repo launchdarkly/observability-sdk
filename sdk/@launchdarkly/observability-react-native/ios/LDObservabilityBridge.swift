@@ -229,7 +229,7 @@ public final class LDObservabilityBridge: NSObject {
   /// Flushes queued session replay events. The observability pipeline flushes on its own
   /// schedule; this SDK version has no public observability flush.
   @objc public func flush(completion: @escaping () -> Void) {
-    Task { @MainActor in
+    enqueue { @MainActor in
       await LDReplay.shared.flush()
       completion()
     }
@@ -260,7 +260,16 @@ public final class LDObservabilityBridge: NSObject {
     let previous = lastTask
     lastTask = Task { @MainActor in
       await previous.value
+      // Let the track, screen view, click and identify calls JS sent earlier run first.
+      await Self.mainQueueTurn()
       await operation()
+    }
+  }
+
+  // Resumes once the main queue reaches this point, after the blocks already queued there.
+  private static func mainQueueTurn() async {
+    await withCheckedContinuation { continuation in
+      DispatchQueue.main.async { continuation.resume() }
     }
   }
 

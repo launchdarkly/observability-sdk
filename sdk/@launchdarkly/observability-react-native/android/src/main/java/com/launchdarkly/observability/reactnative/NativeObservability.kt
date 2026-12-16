@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import java.util.concurrent.Executors
 import com.launchdarkly.observability.BuildConfig as ObservabilityBuildConfig
 import com.launchdarkly.observability.bridge.AttributeConverter
 import com.launchdarkly.observability.bridge.LDObserveBridge
@@ -32,6 +33,9 @@ internal object NativeObservability {
     )
 
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+
+    // Flushes block (the metrics reader is joined for up to 5 s), so they never run on the main thread.
+    private val flushExecutor by lazy { Executors.newSingleThreadExecutor() }
 
     // Only written on the main thread; read from any thread.
     @Volatile
@@ -247,22 +251,32 @@ internal object NativeObservability {
     }
 
     fun flush(callback: (Result<Unit>) -> Unit) {
-        callback(runCatching {
-            LDObserve.flush()
-            LDReplay.flush()
-        })
+        afterMainWork {
+            callback(runCatching {
+                LDObserve.flush()
+                LDReplay.flush()
+            })
+        }
     }
 
     // Session replay is the only native component with a teardown; the observability SDK keeps
     // its automatic instrumentation running, matching Flutter.
     fun shutdown(callback: (Result<Unit>) -> Unit) {
         mainHandler.post {
-            callback(runCatching {
-                LDReplay.stop()
-                LDReplay.flush()
-                LDObserve.flush()
-            })
+            val stopped = runCatching { LDReplay.stop() }
+            flushExecutor.execute {
+                callback(stopped.mapCatching {
+                    LDReplay.flush()
+                    LDObserve.flush()
+                })
+            }
         }
+    }
+
+    // Runs [block] off the main thread, after the work already posted there (track, screen views,
+    // clicks, identify), so a flush includes the events JS sent before it.
+    private fun afterMainWork(block: () -> Unit) {
+        mainHandler.post { flushExecutor.execute(block) }
     }
 
     private fun hostAppVersion(application: Application): String = try {
