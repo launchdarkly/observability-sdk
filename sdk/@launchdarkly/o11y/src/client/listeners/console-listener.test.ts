@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConsoleListener, isLaunchDarklySdkLogLine } from './console-listener'
 import type { ConsoleMessage } from '../types/shared-types'
 import { sdkLog, setSdkDebugLogging } from '../utils/sdkLogger'
@@ -185,9 +185,13 @@ describe('ConsoleListener and the LaunchDarkly SDK logger', () => {
 
 describe('ConsoleListener and uncaught errors', () => {
 	let cleanup: (() => void) | undefined
+	// Stands in for the app's own handler; with none, Vitest reports the event as uncaught.
+	const appHandler = () => {}
+	beforeEach(() => window.addEventListener('error', appHandler))
 	afterEach(() => {
 		cleanup?.()
 		cleanup = undefined
+		window.removeEventListener('error', appHandler)
 	})
 
 	const listen = (recordUncaughtErrors?: boolean) => {
