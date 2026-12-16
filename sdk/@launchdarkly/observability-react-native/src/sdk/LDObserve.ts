@@ -413,6 +413,12 @@ class LDObserveClass
 			// the global tracer, logger and meter providers — the old client's
 			// stop() could register after (and shut down) the new pipeline.
 			// Wait for the shutdown to finish first.
+			//
+			// The successor registration does leave the stopped state, though:
+			// calls made between now and the deferred _init() below are buffered
+			// for the new client, not dropped. Only a stop() with no successor
+			// keeps dropping.
+			this._stopped = false
 			void this._shutdown.then(() => {
 				if (this._earlyClient || this._isLoaded) return
 				this._init(new ObservabilityClient(sdkKey, options, getContext))
