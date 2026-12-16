@@ -349,6 +349,14 @@ class LDObserveClass
 			// No client to stop (nothing registered yet, or the previous one
 			// already stopped or failed init). Don't buffer a `stop` that would
 			// tear down the next registered client when the buffer replays.
+			//
+			// A deferred registration may still be parked on an in-flight
+			// shutdown (its _init() waits for _shutdown to settle): cancel it
+			// by bumping the generation, and re-enter the stopped state so
+			// calls made after this stop are dropped instead of buffering for
+			// the cancelled successor.
+			this._initGeneration += 1
+			this._stopped = true
 			return Promise.resolve()
 		}
 		const response = this._bufferCall('stop', [])
@@ -418,8 +426,14 @@ class LDObserveClass
 			// calls made between now and the deferred _init() below are buffered
 			// for the new client, not dropped. Only a stop() with no successor
 			// keeps dropping.
+			// Tag the parked registration with a new generation (before leaving
+			// the stopped state): a stop() arriving while the deferred _init()
+			// is still parked bumps the generation again, cancelling this
+			// callback.
+			const generation = ++this._initGeneration
 			this._stopped = false
 			void this._shutdown.then(() => {
+				if (generation !== this._initGeneration) return
 				if (this._earlyClient || this._isLoaded) return
 				this._init(new ObservabilityClient(sdkKey, options, getContext))
 			})
