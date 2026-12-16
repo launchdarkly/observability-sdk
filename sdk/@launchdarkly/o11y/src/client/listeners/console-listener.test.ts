@@ -182,3 +182,38 @@ describe('ConsoleListener and the LaunchDarkly SDK logger', () => {
 		expect(errorSpy).not.toHaveBeenCalled()
 	})
 })
+
+describe('ConsoleListener and uncaught errors', () => {
+	let cleanup: (() => void) | undefined
+	afterEach(() => {
+		cleanup?.()
+		cleanup = undefined
+	})
+
+	const listen = (recordUncaughtErrors?: boolean) => {
+		const recorded: ConsoleMessage[] = []
+		cleanup = ConsoleListener((c) => recorded.push(c), {
+			level: ['error'],
+			logger: makeFakeConsole(),
+			stringifyOptions,
+			recordUncaughtErrors,
+		})
+		window.dispatchEvent(
+			new ErrorEvent('error', {
+				message: 'uncaught boom',
+				error: new Error('uncaught boom'),
+			}),
+		)
+		return recorded
+	}
+
+	it('logs uncaught errors by default', () => {
+		const recorded = listen()
+		expect(recorded).toHaveLength(1)
+		expect(recorded[0].type).toBe('Error')
+	})
+
+	it('does not log uncaught errors when recordUncaughtErrors is false', () => {
+		expect(listen(false)).toHaveLength(0)
+	})
+})

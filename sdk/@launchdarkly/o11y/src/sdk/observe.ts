@@ -847,6 +847,8 @@ export class ObserveSDK implements Observe {
 	}
 
 	private setupListeners() {
+		const recordErrors = this._options.enableErrorRecording !== false
+		const recordMetrics = this._options.enableMetricsRecording !== false
 		if (!this._options.disableConsoleRecording) {
 			ConsoleListener(
 				(c: ConsoleMessage) => {
@@ -864,6 +866,7 @@ export class ObserveSDK implements Observe {
 					logger: 'console',
 					recordLaunchDarklySdkLogs:
 						this._options.recordLaunchDarklySdkLogs,
+					recordUncaughtErrors: recordErrors,
 					stringifyOptions: {
 						depthOfLimit: 10,
 						numOfKeysLimit: 100,
@@ -872,8 +875,6 @@ export class ObserveSDK implements Observe {
 				},
 			)
 		}
-		const recordErrors = this._options.enableErrorRecording !== false
-		const recordMetrics = this._options.enableMetricsRecording !== false
 		if (
 			recordMetrics &&
 			this._options.enablePerformanceRecording !== false
