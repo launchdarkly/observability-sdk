@@ -141,8 +141,8 @@ describe('configured browser manual-start spans', () => {
 		const xhrOpen = XMLHttpRequest.prototype.open
 		configure()
 		const remote = {
-			traceId: '1234567890abcdef1234567890abcdef',
-			spanId: '1234567890abcdef',
+			traceId: '11111111111111111111111111111111',
+			spanId: '2222222222222222',
 			traceFlags: TraceFlags.SAMPLED,
 			isRemote: true,
 		}
