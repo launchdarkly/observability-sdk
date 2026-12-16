@@ -199,22 +199,11 @@ class LDObserveClass
 		cb: (span: OtelSpan) => any,
 		options?: SpanOptions,
 	): any {
-		// The buffered span is only created when the buffer replays, so capture
-		// the context active at invocation (parent context plus the
-		// context-keys snapshot) and start the span under it at replay;
-		// otherwise the span would be parented to — and attributed with — the
-		// context active at replay time. Passing the context down (instead of
-		// restoring it around the callback) also keeps the replayed span itself
-		// active inside `cb`, so child work and recordError attach to it.
-		const response = this._bufferCall('runWithHeaders', [
-			name,
-			headers,
-			cb,
-			options,
-			this._spanContext(),
-		])
+		// Startup callbacks run once on a no-op span; initialization never
+		// replays the application callback (fixes the double execution that
+		// buffering it introduced). Loaded calls delegate directly.
 		return this._isLoaded
-			? response
+			? this._bufferCall('runWithHeaders', [name, headers, cb, options])
 			: cb(noOpSpan.setAttribute('method', 'runWithHeaders'))
 	}
 
@@ -255,19 +244,11 @@ class LDObserveClass
 		options?: SpanOptions,
 		ctx?: Context,
 	): T {
-		// The buffered span is only created when the buffer replays, so capture
-		// the context active at invocation (plus the context-keys snapshot);
-		// otherwise the span would be parented to — and attributed with — the
-		// context active at replay time.
-		const response = this._bufferCall('startActiveSpan', [
-			spanName,
-			fn,
-			options,
-			this._spanContext(ctx ?? context.active()),
-		])
-
+		// Startup callbacks run once on a no-op span; initialization never
+		// replays the application callback (fixes the double execution that
+		// buffering it introduced). Loaded calls delegate directly.
 		return this._isLoaded
-			? response
+			? this._bufferCall('startActiveSpan', [spanName, fn, options, ctx])
 			: fn(noOpSpan.setAttribute('method', 'startActiveSpan'))
 	}
 
