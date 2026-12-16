@@ -14,6 +14,7 @@ import { BufferedClass, type BufferedLoadOptions } from './buffer'
 import { getNoopSpan } from '../client/otel/utils'
 import { ConsoleMethods } from '../client/types/client'
 import { internalLogOnce } from './util'
+import type { ObserveSDK } from './observe'
 
 /**
  * Resolves the span callback from whichever argument position it was passed in,
@@ -42,6 +43,7 @@ function resolveSpanCallback(
 const ATTRIBUTE_METHODS = new Set(['setAttributes', 'removeAttributes'])
 
 class _LDObserve extends BufferedClass<Observe> implements Observe {
+	private _attachedObserve?: ObserveSDK
 	/**
 	 * Applies buffered `setAttributes`/`removeAttributes` calls to `sdk`
 	 * without attaching it. Call it before `sdk.start()` so attributes set
@@ -65,6 +67,11 @@ class _LDObserve extends BufferedClass<Observe> implements Observe {
 	}
 
 	load(sdk: Observe, options?: BufferedLoadOptions) {
+		if (this._attachedObserve !== sdk) {
+			this._attachedObserve?.discardStartupSpans()
+			this._attachedObserve =
+				'discardStartupSpans' in sdk ? (sdk as ObserveSDK) : undefined
+		}
 		this.applyBufferedAttributes(sdk)
 		super.load(sdk, options)
 	}
@@ -83,6 +90,7 @@ class _LDObserve extends BufferedClass<Observe> implements Observe {
 	// Never buffered, and never throws: before an SDK is attached it just
 	// cancels a start that has not run yet.
 	async stop() {
+		this._attachedObserve?.discardStartupSpans()
 		await this._stop(() => this._sdk.stop())
 	}
 
@@ -114,9 +122,11 @@ class _LDObserve extends BufferedClass<Observe> implements Observe {
 		context?: Context | ((span?: Span) => any),
 		fn?: (span?: Span) => any,
 	) {
-		if (!this._isReady) {
-			this._logNoopSpanWarning()
-			return resolveSpanCallback(options, context, fn)?.(getNoopSpan())
+		if (
+			!this._isReady ||
+			this._attachedObserve?.isWaitingForManualSpanStart
+		) {
+			return this._startEarlySpan(false, name, options, context, fn)
 		}
 		return this._bufferCall('startSpan', [name, options, context, fn])
 	}
@@ -127,20 +137,40 @@ class _LDObserve extends BufferedClass<Observe> implements Observe {
 		context?: Context | ((span: Span) => any),
 		fn?: (span: Span) => any,
 	) {
-		if (!this._isReady) {
-			this._logNoopSpanWarning()
-			return resolveSpanCallback(options, context, fn)?.(getNoopSpan())
+		if (
+			!this._isReady ||
+			this._attachedObserve?.isWaitingForManualSpanStart
+		) {
+			return this._startEarlySpan(true, name, options, context, fn)
 		}
 		return this._bufferCall('startManualSpan', [name, options, context, fn])
 	}
 
-	private _logNoopSpanWarning() {
+	private _startEarlySpan(
+		manual: boolean,
+		name: string,
+		options: SpanOptions | ((span: Span) => any),
+		context?: Context | ((span: Span) => any),
+		fn?: (span: Span) => any,
+	) {
+		const callback = resolveSpanCallback(options, context, fn)
+		if (!callback) return
+		if (this._attachedObserve?.canRecordStartupSpans) {
+			return this._attachedObserve.startStartupSpan(
+				manual,
+				name,
+				typeof options === 'function' ? undefined : options,
+				typeof context === 'function' ? undefined : context,
+				callback,
+			)
+		}
 		internalLogOnce(
 			'startSpan/startManualSpan called before start()',
 			'span-before-start',
 			'warn',
 			'The span callback runs on a no-op span and the span is not recorded.',
 		)
+		return callback(getNoopSpan())
 	}
 
 	register(

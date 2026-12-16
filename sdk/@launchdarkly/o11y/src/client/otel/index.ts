@@ -115,8 +115,8 @@ let xhrRequestCaptureCleanup: (() => void) | undefined
 let fetchRequestBodyCaptureCleanup: (() => void) | undefined
 
 const RECORD_ATTRIBUTE = 'highlight.record'
-const SESSION_ID_ATTRIBUTE = 'highlight.session_id'
-const PREVIOUS_SESSION_ID_ATTRIBUTE = 'session.previous_id'
+export const SESSION_ID_ATTRIBUTE = 'highlight.session_id'
+export const PREVIOUS_SESSION_ID_ATTRIBUTE = 'session.previous_id'
 
 // Shared map to coordinate async response body reads between the
 // FetchInstrumentation's applyCustomAttributesOnSpan callback and
@@ -202,6 +202,27 @@ export const ATTR_SAMPLING_RATIO = 'launchdarkly.sampling.ratio'
 export const ATTR_LOG_SEVERITY = 'log.severity'
 export const ATTR_LOG_MESSAGE = 'log.message'
 
+export function createBrowserTraceResource(
+	config: Pick<
+		BrowserTracingConfig,
+		'projectId' | 'serviceName' | 'serviceVersion' | 'environment'
+	>,
+) {
+	return new Resource({
+		[SemanticAttributes.ATTR_SERVICE_NAME]:
+			config.serviceName ?? 'highlight-browser',
+		[SemanticAttributes.ATTR_SERVICE_VERSION]: config.serviceVersion,
+		'deployment.environment.name': config.environment ?? 'production',
+		'highlight.project_id': config.projectId,
+		[SemanticAttributes.ATTR_USER_AGENT_ORIGINAL]: navigator.userAgent,
+		'browser.language': navigator.language,
+		// Must differ from highlight.run's legacy '@highlight-run/observability':
+		// the backend gates LD event forwarding on that name plus its version.
+		'telemetry.distro.name': '@launchdarkly/o11y',
+		'telemetry.distro.version': version,
+	})
+}
+
 export const setupBrowserTracing = (
 	config: BrowserTracingConfig,
 	sampler: ExportSampler,
@@ -245,7 +266,6 @@ export const setupBrowserTracing = (
 		.filter((u): u is string => !!u)
 		.map((u) => u.toLowerCase())
 	const isDebug = import.meta.env.DEBUG === 'true'
-	const environment = config.environment ?? 'production'
 
 	const exporterOptions: TraceExporterConfig = {
 		url: config.otlpEndpoint + '/v1/traces',
@@ -280,20 +300,7 @@ export const setupBrowserTracing = (
 		],
 	)
 
-	const resource = new Resource({
-		[SemanticAttributes.ATTR_SERVICE_NAME]:
-			config.serviceName ?? 'highlight-browser',
-		[SemanticAttributes.ATTR_SERVICE_VERSION]: config.serviceVersion,
-		'deployment.environment.name': environment,
-		'highlight.project_id': config.projectId,
-		[SemanticAttributes.ATTR_USER_AGENT_ORIGINAL]: navigator.userAgent,
-		'browser.language': navigator.language,
-		// Must differ from highlight.run's legacy '@highlight-run/observability':
-		// the backend gates LD event forwarding on that name plus its version.
-		'telemetry.distro.name': '@launchdarkly/o11y',
-		'telemetry.distro.version': version,
-	})
-
+	const resource = createBrowserTraceResource(config)
 	providers.tracerProvider = new WebTracerProvider({
 		resource,
 		mergeResourceWithDefaults: true,
@@ -679,7 +686,15 @@ export const setupBrowserTracing = (
 		() => providers,
 	)
 
-	return providers
+	const tracerProvider = providers.tracerProvider
+	return {
+		acceptStartupSpan(span: ReadableSpan) {
+			// A span that ends after startup belongs only to this pipeline.
+			if (providers.tracerProvider === tracerProvider) {
+				spanProcessor.onEnd(span)
+			}
+		},
+	}
 }
 
 type FlushableExporter = { setUnloading: (unloading: boolean) => void }

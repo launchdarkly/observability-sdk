@@ -96,6 +96,7 @@ import {
 	pickQueryParams,
 } from '../client/utils/queryParams'
 import { PathListener } from '../client/listeners/path-listener'
+import { StartupSpans } from './startupSpans'
 
 // Attribute namespaces the SDK sets itself; `setAttributes` ignores them.
 const RESERVED_ATTRIBUTE_PREFIXES = [
@@ -150,6 +151,9 @@ export class ObserveSDK implements Observe {
 	>()
 	private readonly sampler: ExportSampler = new CustomSampler()
 	private _started = false
+	private _captureStartupSpans: boolean
+	private _startupSpans?: StartupSpans
+	private _manualSpanTracer?: ReturnType<typeof getTracer>
 	private _ldContextKeys: Attributes | undefined
 	// Set with `setAttributes`. Held in memory only, for this page load.
 	private readonly _globalAttributes = new Map<string, AttributeValue>()
@@ -175,6 +179,9 @@ export class ObserveSDK implements Observe {
 		},
 	) {
 		this._options = options
+		this._captureStartupSpans =
+			options.manualStart === true &&
+			options.recordSpansBeforeStart === true
 		this.organizationID = options.projectId
 		if (options.debug) {
 			setSdkDebugLogging(true)
@@ -309,12 +316,22 @@ export class ObserveSDK implements Observe {
 		if (!contextKeys) {
 			return
 		}
-		this._ldContextKeys = Object.fromEntries(
+		const next = Object.fromEntries(
 			Object.entries(contextKeys).map(([k, v]) => [
 				`${CONTEXT_SCOPE_CONTEXT_KEYS_ATTR}.${k}`,
 				v,
 			]),
 		)
+		const previous = this._ldContextKeys ?? {}
+		if (
+			this._startupSpans &&
+			(Object.keys(previous).length !== Object.keys(next).length ||
+				Object.keys(next).some((key) => previous[key] !== next[key]))
+		) {
+			this._startupSpans.discard()
+			this._startupSpans = undefined
+		}
+		this._ldContextKeys = next
 	}
 
 	getLDContextKeyAttributes(): Attributes | undefined {
@@ -400,8 +417,42 @@ export class ObserveSDK implements Observe {
 			return
 		}
 		this._started = true
+		const previousTracer = getTracer()
+		try {
+			const pipeline = this._setupTracing()
+			const tracer = pipeline ? getTracer() : undefined
+			const samplingReady = await this.configureSampling()
+			if (!this._started || (tracer && tracer !== getTracer())) {
+				this.discardStartupSpans()
+				return
+			}
+			this.setupListeners()
+			this._manualSpanTracer = tracer
+			this._captureStartupSpans = false
+			if (samplingReady && pipeline) {
+				this._startupSpans?.promote(pipeline.acceptStartupSpan)
+			} else {
+				this.discardStartupSpans()
+			}
+		} catch (error) {
+			this.discardStartupSpans()
+			this._started = false
+			this._stopLandingListener?.()
+			this._stopLandingListener = undefined
+			if (!previousTracer && getTracer()) await shutdown()
+			throw error
+		}
+	}
+
+	discardStartupSpans() {
+		this._captureStartupSpans = false
+		this._startupSpans?.discard()
+		this._startupSpans = undefined
+	}
+
+	private _setupTracing() {
 		this._listenForLandings()
-		setupBrowserTracing(
+		const pipeline = setupBrowserTracing(
 			{
 				...{
 					backendUrl:
@@ -446,11 +497,12 @@ export class ObserveSDK implements Observe {
 			},
 		)
 		this.#graphqlSDK = getSdk(client, getGraphQLRequestWrapper())
-		await this.configureSampling()
-		this.setupListeners()
+		return pipeline
 	}
 
 	public async stop() {
+		this.discardStartupSpans()
+		this._manualSpanTracer = undefined
 		if (!this._started) {
 			return
 		}
@@ -466,12 +518,14 @@ export class ObserveSDK implements Observe {
 				organization_verbose_id: `${this.organizationID}`,
 			})
 			this.sampler.setConfig(res.sampling)
+			return true
 		} catch (e) {
 			internalLog(
 				'sampling',
 				'warn',
 				`LaunchDarkly Observability: Failed to configure sampling: ${e}`,
 			)
+			return false
 		}
 	}
 
@@ -693,6 +747,55 @@ export class ObserveSDK implements Observe {
 			...metric.attributes,
 			'highlight.session_id': getPersistentSessionSecureID(),
 		})
+	}
+
+	get isWaitingForManualSpanStart() {
+		return (
+			this._options.manualStart === true &&
+			(!this._manualSpanTracer || this._manualSpanTracer !== getTracer())
+		)
+	}
+
+	get canRecordStartupSpans() {
+		return this._captureStartupSpans
+	}
+
+	startStartupSpan(
+		manual: boolean,
+		name: string,
+		options: SpanOptions | undefined,
+		parent: Context | undefined,
+		callback: (span: Span) => any,
+	) {
+		this._startupSpans ??= new StartupSpans(
+			{
+				projectId: this._options.projectId,
+				serviceName: this._options.serviceName ?? 'browser',
+				serviceVersion: this._options.version,
+				environment: this._options.environment,
+			},
+			this._options.sessionSecureId,
+		)
+		return this._startupSpans.startActiveSpan(
+			name,
+			options,
+			parent,
+			[this._globalAttributesSnapshot, this._ldContextKeys],
+			(span) => {
+				if (manual) return callback(span)
+				let result
+				try {
+					result = callback(span)
+				} catch (error) {
+					span.end()
+					throw error
+				}
+				if (result instanceof Promise)
+					return result.finally(() => span.end())
+				span.end()
+				return result
+			},
+		)
 	}
 
 	startSpan(
