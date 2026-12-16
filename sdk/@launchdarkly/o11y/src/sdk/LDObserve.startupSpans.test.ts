@@ -9,6 +9,7 @@ import {
 import { ExportResultCode } from '@opentelemetry/core'
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http'
 import {
+	RandomIdGenerator,
 	type ReadableSpan,
 	WebTracerProvider,
 } from '@opentelemetry/sdk-trace-web'
@@ -140,9 +141,10 @@ describe('configured browser manual-start spans', () => {
 		const sampling = holdSampling()
 		const xhrOpen = XMLHttpRequest.prototype.open
 		configure()
+		const ids = new RandomIdGenerator()
 		const remote = {
-			traceId: '11111111111111111111111111111111',
-			spanId: '2222222222222222',
+			traceId: ids.generateTraceId(),
+			spanId: ids.generateSpanId(),
 			traceFlags: TraceFlags.SAMPLED,
 			isRemote: true,
 		}
