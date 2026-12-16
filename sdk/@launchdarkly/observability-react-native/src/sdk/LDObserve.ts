@@ -338,6 +338,9 @@ class LDObserveClass
 			// Release the registration state so a later _register() can start a
 			// new client instead of being blocked by the torn-down one.
 			this._earlyClient = undefined
+			// Enter the stopped state: calls made while shut down are dropped,
+			// not buffered up for some future client to replay.
+			this._stopped = true
 			// Remember the shutdown so _register() can wait for it to finish
 			// before starting a new client over the same global providers.
 			return this._recordShutdown(earlyClient.stop())
@@ -355,6 +358,9 @@ class LDObserveClass
 		this._initGeneration += 1
 		this._earlyClient = undefined
 		this._isLoaded = false
+		// Enter the stopped state: calls made after this are dropped, not
+		// buffered up for some future client to replay.
+		this._stopped = true
 		return this._recordShutdown(response)
 	}
 
@@ -418,6 +424,9 @@ class LDObserveClass
 
 	_init(client: ObservabilityClient): void {
 		this._earlyClient = client
+		// A new registration leaves the stopped state: pre-init calls buffer
+		// again so they replay into this client once it loads.
+		this._stopped = false
 		// Tag this registration with a new generation: the whenInitialized()
 		// callback below only acts if its generation is still current. A stale
 		// completion — from a client that was stopped or superseded since —

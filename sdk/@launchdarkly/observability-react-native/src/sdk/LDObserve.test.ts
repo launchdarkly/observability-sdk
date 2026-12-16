@@ -412,4 +412,84 @@ describe('LDObserve Buffering', () => {
 			expect(captured!.ctx?.getValue(contextKeysSnapshot)).toBeDefined()
 		})
 	})
+
+	describe('post-stop calls are dropped, not buffered', () => {
+		function withManualInit(client: ObservabilityClient) {
+			let settle!: (ready: boolean) => void
+			vi.spyOn(client, 'whenInitialized').mockImplementation(
+				() =>
+					new Promise<boolean>((resolve) => {
+						settle = resolve
+					}),
+			)
+			return () => settle
+		}
+
+		it('calls made after stop() on a loaded client are dropped', async () => {
+			const clientA = new ObservabilityClient('sdkKey', {})
+			const settleA = withManualInit(clientA)
+			vi.spyOn(clientA, 'stop').mockResolvedValue(undefined)
+			_LDObserve._init(clientA)
+			settleA()(true)
+			await vi.waitFor(() => expect(_LDObserve.isInitialized()).toBe(true), {
+				timeout: 2000,
+			})
+
+			await _LDObserve.stop()
+			expect(_LDObserve._getBufferStatus().stopped).toBe(true)
+
+			// Telemetry after an explicit shutdown must not be queued up to
+			// replay into a future client.
+			_LDObserve.recordError(new Error('after stop'))
+			_LDObserve.recordLog('after stop', 'info')
+			_LDObserve.track('after-stop', {})
+			_LDObserve.startSpan('after-stop')
+			expect(_LDObserve._getBufferStatus().bufferSize).toBe(0)
+		})
+
+		it('calls made after aborting an in-flight init with stop() are dropped', async () => {
+			const clientA = new ObservabilityClient('sdkKey', {})
+			withManualInit(clientA)
+			_LDObserve._init(clientA)
+			await _LDObserve.stop()
+
+			_LDObserve.recordError(new Error('after stop'))
+			_LDObserve.recordLog('after stop', 'info')
+			expect(_LDObserve._getBufferStatus().bufferSize).toBe(0)
+		})
+
+		it('a later registration leaves the stopped state and buffers again', async () => {
+			const clientA = new ObservabilityClient('sdkKey', {})
+			const settleA = withManualInit(clientA)
+			vi.spyOn(clientA, 'stop').mockResolvedValue(undefined)
+			_LDObserve._init(clientA)
+			settleA()(true)
+			await vi.waitFor(() => expect(_LDObserve.isInitialized()).toBe(true), {
+				timeout: 2000,
+			})
+			await _LDObserve.stop()
+
+			// A brand-new registration (e.g. the app reloaded and re-registered)
+			// resumes normal pre-init buffering for ITS lifetime.
+			const clientB = new ObservabilityClient('sdkKey', {})
+			const recordErrorSpy = vi.spyOn(clientB, 'consumeCustomError')
+			_LDObserve._init(clientB)
+			expect(_LDObserve._getBufferStatus().stopped).toBe(false)
+
+			_LDObserve.recordError(new Error('buffered for B'))
+			expect(_LDObserve._getBufferStatus().bufferSize).toBe(1)
+
+			await vi.waitFor(
+				() => expect(_LDObserve.isInitialized()).toBe(true),
+				{ timeout: 2000 },
+			)
+			expect(_LDObserve._getBufferStatus().bufferSize).toBe(0)
+			// Only the post-registration call replays into B — the post-stop
+			// calls were dropped, never buffered.
+			expect(recordErrorSpy).toHaveBeenCalledTimes(1)
+			expect(
+				(recordErrorSpy.mock.calls[0] as any[])[0],
+			).toBeInstanceOf(Error)
+		})
+	})
 })
