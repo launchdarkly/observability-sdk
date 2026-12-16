@@ -1,3 +1,4 @@
+import type { LDContext } from '@launchdarkly/js-sdk-common'
 import type {
 	Attributes,
 	AttributeValue,
@@ -37,6 +38,7 @@ import {
 } from '../native/NativeObservability'
 import { toWireObservabilityOptions } from '../native/wire'
 import { startInternalActiveSpan } from '../internal/internalSpans'
+import { contextKeysSnapshot } from './contextAttribution'
 import { LD_TRACK_SPAN_NAME } from '../constants/featureFlags'
 
 // Resource attribute carrying the deterministic symbols id (htlhash of the
@@ -107,6 +109,7 @@ export class ObservabilityClient {
 	constructor(
 		private readonly sdkKey: string,
 		options: ReactNativeOptions = {},
+		getContext?: () => LDContext | undefined,
 	) {
 		this.options = resolveOptions(sdkKey, options)
 		this.sessionManager = new SessionManager(this.options)
@@ -115,7 +118,10 @@ export class ObservabilityClient {
 		this.session = nativeObservability.isAvailable()
 			? new NativeSession()
 			: this.sessionManager
-		this.instrumentationManager = new InstrumentationManager(this.options)
+		this.instrumentationManager = new InstrumentationManager(
+			this.options,
+			getContext,
+		)
 		if (nativeObservability.isAvailable()) {
 			nativeObservability.configureObservability(
 				sdkKey,
@@ -285,34 +291,40 @@ export class ObservabilityClient {
 		error: Error,
 		attributes?: Attributes,
 		options?: { span: OtelSpan },
+		snapshot?: Attributes,
 	): void {
 		if (this.options.disableErrorTracking) return
-		this.instrumentationManager.recordError(error, attributes, options)
+		this.instrumentationManager.recordError(
+			error,
+			attributes,
+			options,
+			snapshot,
+		)
 	}
 
-	public recordMetric(metric: Metric): void {
+	public recordMetric(metric: Metric, snapshot?: Attributes): void {
 		if (this.options.disableMetrics) return
-		this.instrumentationManager.recordMetric(metric)
+		this.instrumentationManager.recordMetric(metric, snapshot)
 	}
 
-	public recordCount(metric: Metric): void {
+	public recordCount(metric: Metric, snapshot?: Attributes): void {
 		if (this.options.disableMetrics) return
-		this.instrumentationManager.recordCount(metric)
+		this.instrumentationManager.recordCount(metric, snapshot)
 	}
 
-	public recordIncr(metric: Metric): void {
+	public recordIncr(metric: Metric, snapshot?: Attributes): void {
 		if (this.options.disableMetrics) return
-		this.instrumentationManager.recordIncr(metric)
+		this.instrumentationManager.recordIncr(metric, snapshot)
 	}
 
-	public recordHistogram(metric: Metric): void {
+	public recordHistogram(metric: Metric, snapshot?: Attributes): void {
 		if (this.options.disableMetrics) return
-		this.instrumentationManager.recordHistogram(metric)
+		this.instrumentationManager.recordHistogram(metric, snapshot)
 	}
 
-	public recordUpDownCounter(metric: Metric): void {
+	public recordUpDownCounter(metric: Metric, snapshot?: Attributes): void {
 		if (this.options.disableMetrics) return
-		this.instrumentationManager.recordUpDownCounter(metric)
+		this.instrumentationManager.recordUpDownCounter(metric, snapshot)
 	}
 
 	public async flush(): Promise<void> {
@@ -323,9 +335,12 @@ export class ObservabilityClient {
 		message: any,
 		level: string | number,
 		attributes?: Attributes,
+		snapshot?: Attributes,
 	): void {
 		if (this.options.disableLogs) return
-		this.instrumentationManager.recordLog(message, level, attributes)
+		this.instrumentationManager.recordLog(message, level, attributes, {
+			snapshot,
+		})
 	}
 
 	public setAttributes(
@@ -338,31 +353,40 @@ export class ObservabilityClient {
 		this.instrumentationManager.removeAttributes(keys)
 	}
 
-	public setContextKeys(contextKeys: Attributes): void {
-		this.instrumentationManager.setContextKeyAttributes(contextKeys)
+	public getContextKeyAttributes(): Attributes {
+		return this.instrumentationManager.getContextKeyAttributes()
 	}
 
 	public track(
 		key: string,
 		properties?: TrackProperties,
 		metricValue?: number,
+		snapshot?: Attributes,
 	): void {
 		if (!this.nativeStart && this.options.disableTraces) return
-		this.instrumentationManager.track(key, properties, metricValue)
+		this.instrumentationManager.track(
+			key,
+			properties,
+			metricValue,
+			snapshot,
+		)
 	}
 
 	/**
 	 * Records the `LD.identify` log for a completed identify. With the native SDK, its identify hook
 	 * records it instead, unless `contextFriendlyName` is a function that only JS can evaluate.
 	 */
-	public recordIdentifyLog(attributes: Attributes): void {
+	public recordIdentifyLog(
+		attributes: Attributes,
+		snapshot?: Attributes,
+	): void {
 		if (!this.options.isEnabled) return
 		if (this.nativeStart && !nativeObservability.jsOwnsIdentifyLog) return
 		this.instrumentationManager.recordLog(
 			'LD.identify',
 			'info',
 			attributes,
-			{ internal: true },
+			{ internal: true, snapshot },
 		)
 	}
 
@@ -375,9 +399,15 @@ export class ObservabilityClient {
 		properties: TrackProperties | undefined,
 		metricValue: number | undefined,
 		spanAttributes: Attributes,
+		snapshot?: Attributes,
 	): void {
 		if (this.nativeStart) {
-			this.instrumentationManager.track(key, properties, metricValue)
+			this.instrumentationManager.track(
+				key,
+				properties,
+				metricValue,
+				snapshot,
+			)
 			return
 		}
 		if (this.options.disableTrackEvents) return
@@ -389,6 +419,10 @@ export class ObservabilityClient {
 				span.setStatus({ code: 1 })
 				span.end()
 			},
+			undefined,
+			snapshot === undefined
+				? undefined
+				: context.active().setValue(contextKeysSnapshot, snapshot),
 		)
 	}
 
@@ -428,6 +462,7 @@ export class ObservabilityClient {
 		headers: Record<string, string>,
 		cb: (span: OtelSpan) => any,
 		options?: SpanOptions,
+		ctx?: Context,
 	): any {
 		if (this.options.disableTraces) {
 			return cb(noOpSpan)
@@ -438,6 +473,7 @@ export class ObservabilityClient {
 			headers,
 			cb,
 			options,
+			ctx,
 		)
 	}
 
@@ -445,6 +481,7 @@ export class ObservabilityClient {
 		spanName: string,
 		headers: Record<string, string>,
 		options?: SpanOptions,
+		ctx?: Context,
 	): OtelSpan {
 		if (this.options.disableTraces) {
 			return noOpSpan
@@ -454,6 +491,7 @@ export class ObservabilityClient {
 			spanName,
 			headers,
 			options,
+			ctx,
 		)
 	}
 

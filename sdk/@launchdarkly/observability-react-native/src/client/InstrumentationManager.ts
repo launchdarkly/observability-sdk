@@ -1,3 +1,11 @@
+import type { LDContext } from '@launchdarkly/js-sdk-common'
+import {
+	CONTEXT_KEYS_ATTRIBUTE_PREFIX,
+	EMPTY_CONTEXT_KEYS,
+	contextKeysSnapshot,
+	getContextKeysSnapshot,
+	readContextKeys,
+} from './contextAttribution'
 import {
 	Attributes,
 	AttributeValue,
@@ -95,9 +103,6 @@ const TRACK_SPAN_NAME = 'track'
 // Spans are re-created natively, which batches them again; keep the JS hop short.
 const NATIVE_SPAN_EXPORT_DELAY_MILLIS = 500
 
-// Prefix for LaunchDarkly context keys, matching the web SDK.
-const CONTEXT_KEYS_ATTRIBUTE_PREFIX = 'context.contextKeys.'
-
 // Attribute namespaces the SDK sets itself; `setAttributes` ignores them.
 const RESERVED_ATTRIBUTE_PREFIXES = [
 	'highlight.',
@@ -110,6 +115,22 @@ const EMPTY_ATTRIBUTES: Attributes = Object.freeze({})
 
 const isReservedAttribute = (key: string) =>
 	RESERVED_ATTRIBUTE_PREFIXES.some((prefix) => key.startsWith(prefix))
+
+// `context.contextKeys.<kind>` attributes as the `{ kind: key }` map native `track` takes.
+const toContextKeys = (attributes: Attributes): Record<string, string> =>
+	Object.fromEntries(
+		Object.entries(attributes)
+			.filter(
+				([key, value]) =>
+					key.startsWith(CONTEXT_KEYS_ATTRIBUTE_PREFIX) &&
+					value !== undefined &&
+					value !== null,
+			)
+			.map(([key, value]) => [
+				key.slice(CONTEXT_KEYS_ATTRIBUTE_PREFIX.length),
+				String(value),
+			]),
+	)
 
 export class InstrumentationManager {
 	private traceProvider?: WebTracerProvider
@@ -142,11 +163,11 @@ export class InstrumentationManager {
 	// Frozen snapshot of `_globalAttributes`, rebuilt on change so the telemetry
 	// hot path doesn't allocate.
 	private _globalAttributesSnapshot: Attributes = EMPTY_ATTRIBUTES
-	// Keys of the current LaunchDarkly context, replaced on each identify.
-	private _contextKeyAttributes: Attributes = EMPTY_ATTRIBUTES
-	private _contextKeys: Record<string, string> = {}
 
-	constructor(private options: InstrumentationManagerOptions) {
+	constructor(
+		private options: InstrumentationManagerOptions,
+		private readonly getContext?: () => LDContext | undefined,
+	) {
 		this.serviceName =
 			this.options.serviceName ??
 			'launchdarkly-observability-react-native'
@@ -232,42 +253,16 @@ export class InstrumentationManager {
 		return this._globalAttributesSnapshot
 	}
 
-	// Replaces the context key attributes with `context.contextKeys.<kind>`
-	// for each kind in `contextKeys` (e.g. `{ user: 'u1', device: 'd1' }`).
-	public setContextKeyAttributes(
-		contextKeys: Record<string, AttributeValue | undefined>,
-	): void {
-		const entries = Object.entries(contextKeys ?? {}).filter(
-			([, key]) => key !== undefined && key !== null,
-		)
-		this._contextKeys = Object.fromEntries(
-			entries.map(([kind, key]) => [kind, String(key)]),
-		)
-		this._contextKeyAttributes = entries.length
-			? Object.freeze(
-					Object.fromEntries(
-						entries.map(([kind, key]) => [
-							`${CONTEXT_KEYS_ATTRIBUTE_PREFIX}${kind}`,
-							key,
-						]),
-					),
-				)
-			: EMPTY_ATTRIBUTES
-	}
-
-	// LaunchDarkly context key attributes (`context.contextKeys.*`) for every
-	// span, log and metric.
 	public getContextKeyAttributes(): Attributes {
-		return this._contextKeyAttributes
+		return readContextKeys(this.getContext)
 	}
 
-	// Attributes stamped on all telemetry by the processors and metric calls.
-	private getSharedAttributes(): Attributes {
-		const contextKeys = this.getContextKeyAttributes()
-		if (contextKeys === EMPTY_ATTRIBUTES) {
-			return this._globalAttributesSnapshot
-		}
-		return { ...this._globalAttributesSnapshot, ...contextKeys }
+	private getSharedAttributes(
+		snapshot = this.getContextKeyAttributes(),
+	): Attributes {
+		return snapshot === EMPTY_CONTEXT_KEYS
+			? this._globalAttributesSnapshot
+			: { ...this._globalAttributesSnapshot, ...snapshot }
 	}
 
 	private updateGlobalAttributesSnapshot() {
@@ -276,8 +271,11 @@ export class InstrumentationManager {
 		)
 	}
 
-	private withSharedAttributes(attributes?: Attributes): Attributes {
-		return { ...this.getSharedAttributes(), ...attributes }
+	private withSharedAttributes(
+		attributes?: Attributes,
+		snapshot?: Attributes,
+	): Attributes {
+		return { ...this.getSharedAttributes(snapshot), ...attributes }
 	}
 
 	private initializeTracing() {
@@ -300,7 +298,9 @@ export class InstrumentationManager {
 		propagation.setGlobalPropagator(compositePropagator)
 
 		const processors: SpanProcessor[] = [
-			new GlobalAttributesSpanProcessor(() => this.getSharedAttributes()),
+			new GlobalAttributesSpanProcessor((ctx) =>
+				this.getSharedAttributes(getContextKeysSnapshot(ctx)),
+			),
 			this.native
 				? new BatchSpanProcessor(new NativeSpanExporter(this.native), {
 						maxQueueSize: this.options.maxBufferSize,
@@ -386,8 +386,8 @@ export class InstrumentationManager {
 		this.loggerProvider = new LoggerProvider({
 			resource: this.resource,
 			processors: [
-				new GlobalAttributesLogRecordProcessor(() =>
-					this.getSharedAttributes(),
+				new GlobalAttributesLogRecordProcessor((ctx) =>
+					this.getSharedAttributes(getContextKeysSnapshot(ctx)),
 				),
 				new BatchLogRecordProcessor(logExporter, {
 					maxQueueSize: this.options.maxBufferSize,
@@ -433,13 +433,39 @@ export class InstrumentationManager {
 		error: Error,
 		attributes?: Attributes,
 		options?: { span: OtelSpan },
+		capturedKeys?: Attributes,
 	): void {
 		try {
+			const snapshot = capturedKeys ?? this.getContextKeyAttributes()
 			this.sessionManager?.touch()
-			const activeSpan = options?.span || trace.getActiveSpan()
-			const span = activeSpan ?? this.getTracer().startSpan('error')
+			const activeSpan =
+				options?.span ??
+				(capturedKeys === undefined ? trace.getActiveSpan() : undefined)
+			const span =
+				activeSpan ??
+				this.getTracer().startSpan(
+					'error',
+					undefined,
+					context.active().setValue(contextKeysSnapshot, snapshot),
+				)
 
-			span.recordException(error)
+			// The span itself retains its start-time identity. An exception
+			// recorded on it can belong to a different capture-time context.
+			const code = (error as Error & { code?: string | number }).code
+			const exceptionType = code ? code.toString() : error.name
+			if (
+				Object.keys(snapshot).length &&
+				(exceptionType || error.message)
+			) {
+				span.addEvent('exception', {
+					...snapshot,
+					[ATTR_EXCEPTION_MESSAGE]: error.message || undefined,
+					[ATTR_EXCEPTION_TYPE]: exceptionType || undefined,
+					[ATTR_EXCEPTION_STACKTRACE]: error.stack || undefined,
+				})
+			} else {
+				span.recordException(error)
+			}
 			span.setAttribute(ATTR_EXCEPTION_MESSAGE, error.message)
 			span.setAttribute(ATTR_EXCEPTION_TYPE, error.name ?? 'No name')
 			if (error.stack) {
@@ -467,6 +493,7 @@ export class InstrumentationManager {
 	private recordNativeMetric(
 		kind: 'gauge' | 'count' | 'incr' | 'histogram' | 'upDownCounter',
 		metric: Metric,
+		snapshot?: Attributes,
 	): boolean {
 		if (!this.native) return false
 		if (!this.options.disableMetrics) {
@@ -476,7 +503,7 @@ export class InstrumentationManager {
 					name: metric.name,
 					value: metric.value,
 					attributes: compactAttributes(
-						this.withSharedAttributes(metric.attributes),
+						this.withSharedAttributes(metric.attributes, snapshot),
 					),
 				})
 			} catch (e) {
@@ -486,8 +513,8 @@ export class InstrumentationManager {
 		return true
 	}
 
-	public recordMetric(metric: Metric): void {
-		if (this.recordNativeMetric('gauge', metric)) return
+	public recordMetric(metric: Metric, snapshot?: Attributes): void {
+		if (this.recordNativeMetric('gauge', metric, snapshot)) return
 		try {
 			let gauge = this._gauges.get(metric.name)
 			if (!gauge) {
@@ -500,15 +527,15 @@ export class InstrumentationManager {
 			}
 			gauge.record(
 				metric.value,
-				this.withSharedAttributes(metric.attributes),
+				this.withSharedAttributes(metric.attributes, snapshot),
 			)
 		} catch (e) {
 			console.error('Failed to record metric:', e)
 		}
 	}
 
-	public recordCount(metric: Metric): void {
-		if (this.recordNativeMetric('count', metric)) return
+	public recordCount(metric: Metric, snapshot?: Attributes): void {
+		if (this.recordNativeMetric('count', metric, snapshot)) return
 		try {
 			let counter = this._counters.get(metric.name)
 			if (!counter) {
@@ -521,21 +548,22 @@ export class InstrumentationManager {
 			}
 			counter.add(
 				metric.value,
-				this.withSharedAttributes(metric.attributes),
+				this.withSharedAttributes(metric.attributes, snapshot),
 			)
 		} catch (e) {
 			console.error('Failed to record count:', e)
 		}
 	}
 
-	public recordIncr(metric: Metric): void {
-		if (this.recordNativeMetric('incr', { ...metric, value: 1 })) return
+	public recordIncr(metric: Metric, snapshot?: Attributes): void {
+		if (this.recordNativeMetric('incr', { ...metric, value: 1 }, snapshot))
+			return
 		const incrMetric = { ...metric, value: 1 }
-		this.recordCount(incrMetric)
+		this.recordCount(incrMetric, snapshot)
 	}
 
-	public recordHistogram(metric: Metric): void {
-		if (this.recordNativeMetric('histogram', metric)) return
+	public recordHistogram(metric: Metric, snapshot?: Attributes): void {
+		if (this.recordNativeMetric('histogram', metric, snapshot)) return
 		try {
 			let histogram = this._histograms.get(metric.name)
 			if (!histogram) {
@@ -548,15 +576,15 @@ export class InstrumentationManager {
 			}
 			histogram.record(
 				metric.value,
-				this.withSharedAttributes(metric.attributes),
+				this.withSharedAttributes(metric.attributes, snapshot),
 			)
 		} catch (e) {
 			console.error('Failed to record histogram:', e)
 		}
 	}
 
-	public recordUpDownCounter(metric: Metric): void {
-		if (this.recordNativeMetric('upDownCounter', metric)) return
+	public recordUpDownCounter(metric: Metric, snapshot?: Attributes): void {
+		if (this.recordNativeMetric('upDownCounter', metric, snapshot)) return
 		try {
 			let upDownCounter = this._upDownCounters.get(metric.name)
 			if (!upDownCounter) {
@@ -569,7 +597,7 @@ export class InstrumentationManager {
 			}
 			upDownCounter.add(
 				metric.value,
-				this.withSharedAttributes(metric.attributes),
+				this.withSharedAttributes(metric.attributes, snapshot),
 			)
 		} catch (e) {
 			console.error('Failed to record up/down counter:', e)
@@ -586,7 +614,10 @@ export class InstrumentationManager {
 		message: any,
 		level: string | number,
 		attributes?: Attributes,
-		{ internal = false }: { internal?: boolean } = {},
+		{
+			internal = false,
+			snapshot = this.getContextKeyAttributes(),
+		}: { internal?: boolean; snapshot?: Attributes } = {},
 	): void {
 		try {
 			const severityNumber = toSeverityNumber(level)
@@ -609,7 +640,7 @@ export class InstrumentationManager {
 					traceId: spanContext?.traceId ?? '',
 					spanId: spanContext?.spanId ?? '',
 					attributes: compactAttributes(
-						this.withSharedAttributes(logAttributes),
+						this.withSharedAttributes(logAttributes, snapshot),
 					),
 				})
 				return
@@ -623,6 +654,9 @@ export class InstrumentationManager {
 				severityNumber,
 				body,
 				attributes: logAttributes,
+				context: context
+					.active()
+					.setValue(contextKeysSnapshot, snapshot),
 				timestamp: Date.now(),
 			})
 		} catch (e) {
@@ -639,6 +673,7 @@ export class InstrumentationManager {
 		key: string,
 		properties?: TrackProperties,
 		metricValue?: number,
+		snapshot?: Attributes,
 	): void {
 		try {
 			this.sessionManager?.touch()
@@ -647,7 +682,12 @@ export class InstrumentationManager {
 				// Native `track` builds the span (and its metric) from these, like Flutter does.
 				// The native side has no current span of its own, so the active JS span is passed
 				// as the parent.
-				const spanContext = trace.getActiveSpan()?.spanContext()
+				// A snapshot means the call was buffered, so the active span isn't its parent.
+				const spanContext =
+					snapshot === undefined
+						? trace.getActiveSpan()?.spanContext()
+						: undefined
+				const keys = snapshot ?? this.getContextKeyAttributes()
 				this.native.track({
 					...(spanContext && isSpanContextValid(spanContext)
 						? {
@@ -659,10 +699,11 @@ export class InstrumentationManager {
 					data: compactAttributes(
 						this.withSharedAttributes(
 							flattenTrackProperties(properties),
+							keys,
 						),
 					),
 					...(metricValue !== undefined ? { metricValue } : {}),
-					contextKeys: { ...this._contextKeys },
+					contextKeys: toContextKeys(keys),
 				})
 				return
 			}
@@ -676,10 +717,18 @@ export class InstrumentationManager {
 			}
 
 			this.getTracer()
-				.startSpan(TRACK_SPAN_NAME, {
-					kind: SpanKind.CLIENT,
-					attributes,
-				})
+				.startSpan(
+					TRACK_SPAN_NAME,
+					{
+						kind: SpanKind.CLIENT,
+						attributes,
+					},
+					snapshot === undefined
+						? undefined
+						: context
+								.active()
+								.setValue(contextKeysSnapshot, snapshot),
+				)
 				.end()
 		} catch (e) {
 			console.error('Failed to record track event:', e)
@@ -796,9 +845,10 @@ export class InstrumentationManager {
 		headers: Record<string, string>,
 		cb: (span: OtelSpan) => any,
 		options?: SpanOptions,
+		ctx?: Context,
 	): any {
 		const tracer = this.getTracer()
-		return tracer.startActiveSpan(name, options || {}, (span) => {
+		const instrument = (span: OtelSpan) => {
 			try {
 				Object.entries(headers).forEach(([key, value]) => {
 					span.setAttribute(`http.header.${key}`, value)
@@ -808,16 +858,23 @@ export class InstrumentationManager {
 			} finally {
 				span.end()
 			}
-		})
+		}
+		// An explicit context (captured by the buffered facade before init)
+		// parents the span and carries the context-keys snapshot; without one,
+		// the span uses whatever context is active now.
+		return ctx
+			? tracer.startActiveSpan(name, options || {}, ctx, instrument)
+			: tracer.startActiveSpan(name, options || {}, instrument)
 	}
 
 	public startWithHeaders(
 		spanName: string,
 		headers: Record<string, string>,
 		options?: SpanOptions,
+		ctx?: Context,
 	): OtelSpan {
 		const tracer = this.getTracer()
-		const span = tracer.startSpan(spanName, options)
+		const span = tracer.startSpan(spanName, options, ctx)
 
 		Object.entries(headers).forEach(([key, value]) => {
 			span.setAttribute(`http.header.${key}`, value)

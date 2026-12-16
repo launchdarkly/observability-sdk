@@ -1,3 +1,9 @@
+import type { LDContext } from '@launchdarkly/js-sdk-common'
+import type { ReactNativeOptions } from '../api/Options'
+import {
+	contextKeysSnapshot,
+	EMPTY_CONTEXT_KEYS,
+} from '../client/contextAttribution'
 import {
 	Attributes,
 	AttributeValue,
@@ -37,9 +43,15 @@ class LDObserveClass
 	// Captured at _init time, before async initialization completes, so the
 	// (provisional) session id can be read synchronously.
 	private _earlyClient?: ObservabilityClient
-	// Set when stop() runs before load(), so the readiness poller in _init()
-	// stops waiting for a client that has been torn down mid-initialization.
-	private _initCancelled = false
+	// Bumped by every _init() and stop(). A whenInitialized() completion from an
+	// earlier generation is stale: it must not clear a newer registration or
+	// load() a client that has since been stopped or superseded.
+	private _initGeneration = 0
+	// Shutdown of the most recently stopped client (cleared once it settles).
+	// _register() parks on it so a new client never starts (and never touches
+	// the global OpenTelemetry providers) while the previous one is still
+	// tearing down.
+	private _shutdown?: Promise<unknown>
 	private _standaloneStarting = false
 
 	private _resolveTracer(): LDTracer {
@@ -69,7 +81,8 @@ class LDObserveClass
 	_resetForTesting(): void {
 		this._lazyTracer = undefined
 		this._earlyClient = undefined
-		this._initCancelled = false
+		this._initGeneration = 0
+		this._shutdown = undefined
 		this._standaloneStarting = false
 		super._resetForTesting()
 	}
@@ -79,31 +92,55 @@ class LDObserveClass
 		attributes?: Attributes,
 		options?: { span: OtelSpan },
 	): void {
+		const snapshot = this._bufferedContextKeys()
+		// While buffering, don't fall back to the span that happens to be
+		// active at capture time: before init finishes it can only come from a
+		// foreign tracer or a torn-down previous client, and the buffered
+		// exception would be recorded there — outside LaunchDarkly telemetry,
+		// or silently dropped if that span already ended. Replay creates a
+		// dedicated 'error' span on our own tracer (carrying `snapshot`)
+		// instead. Callers can still opt in explicitly via `options.span`.
 		return this._bufferCall('consumeCustomError', [
 			error,
 			attributes,
 			options,
+			snapshot,
 		])
 	}
 
 	recordMetric(metric: Metric): void {
-		return this._bufferCall('recordMetric', [metric])
+		return this._bufferCall('recordMetric', [
+			metric,
+			this._bufferedContextKeys(),
+		])
 	}
 
 	recordCount(metric: Metric): void {
-		return this._bufferCall('recordCount', [metric])
+		return this._bufferCall('recordCount', [
+			metric,
+			this._bufferedContextKeys(),
+		])
 	}
 
 	recordIncr(metric: Metric): void {
-		return this._bufferCall('recordIncr', [metric])
+		return this._bufferCall('recordIncr', [
+			metric,
+			this._bufferedContextKeys(),
+		])
 	}
 
 	recordHistogram(metric: Metric): void {
-		return this._bufferCall('recordHistogram', [metric])
+		return this._bufferCall('recordHistogram', [
+			metric,
+			this._bufferedContextKeys(),
+		])
 	}
 
 	recordUpDownCounter(metric: Metric): void {
-		return this._bufferCall('recordUpDownCounter', [metric])
+		return this._bufferCall('recordUpDownCounter', [
+			metric,
+			this._bufferedContextKeys(),
+		])
 	}
 
 	flush(): Promise<void> {
@@ -129,6 +166,7 @@ class LDObserveClass
 				message,
 				levelOrOptions,
 				attributes,
+				this._bufferedContextKeys(),
 			])
 		}
 		const options = levelOrOptions ?? {}
@@ -141,6 +179,7 @@ class LDObserveClass
 					? { [ATTR_EXCEPTION_STACKTRACE]: options.stackTrace }
 					: {}),
 			},
+			this._bufferedContextKeys(),
 		])
 	}
 
@@ -159,6 +198,7 @@ class LDObserveClass
 			error,
 			flattenTrackProperties(options.properties),
 			undefined,
+			this._bufferedContextKeys(),
 		])
 	}
 
@@ -182,12 +222,7 @@ class LDObserveClass
 	}
 
 	shutdown(): Promise<void> {
-		if (!this._isLoaded && this._earlyClient) {
-			this._initCancelled = true
-			return this._earlyClient.shutdown()
-		}
-		const response = this._bufferCall('shutdown', [])
-		return this._isLoaded ? response : Promise.resolve()
+		return this._teardown('shutdown')
 	}
 
 	get nativeVersion(): string {
@@ -205,6 +240,8 @@ class LDObserveClass
 		}
 		this._standaloneStarting = true
 		try {
+			// Like _register(): never start over a client that is still tearing down.
+			await this._shutdown
 			const client = await createStandaloneClient(
 				mobileKey,
 				options.observability ?? {},
@@ -219,7 +256,10 @@ class LDObserveClass
 
 	// Internal: the `LD.identify` log from the plugin's identify hook.
 	_recordIdentifyLog(attributes: Attributes): void {
-		return this._bufferCall('recordIdentifyLog', [attributes])
+		return this._bufferCall('recordIdentifyLog', [
+			attributes,
+			this._bufferedContextKeys(),
+		])
 	}
 
 	// Internal: the LaunchDarkly client's `track`, from the plugin's track hook.
@@ -234,6 +274,7 @@ class LDObserveClass
 			properties,
 			metricValue,
 			spanAttributes,
+			this._bufferedContextKeys(),
 		])
 	}
 
@@ -247,17 +288,17 @@ class LDObserveClass
 		return this._bufferCall('removeAttributes', [keys])
 	}
 
-	// Internal: sets the LaunchDarkly context keys stamped on all telemetry.
-	_setContextKeys(contextKeys: Attributes): void {
-		return this._bufferCall('setContextKeys', [contextKeys])
-	}
-
 	track(
 		key: string,
 		properties?: TrackProperties,
 		metricValue?: number,
 	): void {
-		return this._bufferCall('track', [key, properties, metricValue])
+		return this._bufferCall('track', [
+			key,
+			properties,
+			metricValue,
+			this._bufferedContextKeys(),
+		])
 	}
 
 	parseHeaders(headers: Record<string, string>): RequestContext {
@@ -276,11 +317,19 @@ class LDObserveClass
 		cb: (span: OtelSpan) => any,
 		options?: SpanOptions,
 	): any {
+		// The buffered span is only created when the buffer replays, so capture
+		// the context active at invocation (parent context plus the
+		// context-keys snapshot) and start the span under it at replay;
+		// otherwise the span would be parented to — and attributed with — the
+		// context active at replay time. Passing the context down (instead of
+		// restoring it around the callback) also keeps the replayed span itself
+		// active inside `cb`, so child work and recordError attach to it.
 		const response = this._bufferCall('runWithHeaders', [
 			name,
 			headers,
 			cb,
 			options,
+			this._spanContext(),
 		])
 		return this._isLoaded
 			? response
@@ -296,6 +345,7 @@ class LDObserveClass
 			spanName,
 			headers,
 			options,
+			this._spanContext(),
 		])
 		return this._isLoaded
 			? response
@@ -307,7 +357,11 @@ class LDObserveClass
 		options?: SpanOptions,
 		ctx?: Context,
 	): OtelSpan {
-		const response = this._bufferCall('startSpan', [spanName, options, ctx])
+		const response = this._bufferCall('startSpan', [
+			spanName,
+			options,
+			this._spanContext(ctx),
+		])
 		return this._isLoaded
 			? response
 			: noOpSpan.setAttribute('method', 'startSpan')
@@ -319,11 +373,15 @@ class LDObserveClass
 		options?: SpanOptions,
 		ctx?: Context,
 	): T {
+		// The buffered span is only created when the buffer replays, so capture
+		// the context active at invocation (plus the context-keys snapshot);
+		// otherwise the span would be parented to — and attributed with — the
+		// context active at replay time.
 		const response = this._bufferCall('startActiveSpan', [
 			spanName,
 			fn,
 			options,
-			ctx,
+			this._spanContext(ctx ?? context.active()),
 		])
 
 		return this._isLoaded
@@ -402,18 +460,58 @@ class LDObserveClass
 	}
 
 	stop(): Promise<void> {
+		return this._teardown('stop')
+	}
+
+	// `stop` ends the JS pipeline; `shutdown` also stops native session replay.
+	private _teardown(method: 'stop' | 'shutdown'): Promise<void> {
 		// When init() is still in flight (early client captured but not yet
 		// loaded), buffering `stop` would resolve immediately and never reach the
 		// client — so the in-flight async init() could still finish (e.g. emit
-		// app_reload) after we asked to stop. Stop the early client directly to set
-		// its `stopped` guard now, and cancel the readiness poller so it does not
-		// spin forever waiting for a client that will never initialize.
+		// app_reload) after we asked to stop. Stop the early client directly to
+		// set its `stopped` guard now, and invalidate its pending
+		// whenInitialized() callback (stale generation) so it cannot act after a
+		// newer registration lands.
 		if (!this._isLoaded && this._earlyClient) {
-			this._initCancelled = true
-			return this._earlyClient.stop()
+			this._initGeneration += 1
+			const earlyClient = this._earlyClient
+			// Release the registration state so a later _register() can start a
+			// new client instead of being blocked by the torn-down one.
+			this._earlyClient = undefined
+			// Remember the shutdown so _register() can wait for it to finish
+			// before starting a new client over the same global providers.
+			return this._recordShutdown(earlyClient[method]())
 		}
-		const response = this._bufferCall('stop', [])
-		return this._isLoaded ? response : Promise.resolve()
+		if (!this._isLoaded) {
+			// No client to stop (nothing registered yet, or the previous one
+			// already stopped or failed init). Don't buffer a `stop` that would
+			// tear down the next registered client when the buffer replays.
+			return Promise.resolve()
+		}
+		const response = this._bufferCall(method, [])
+		// Invalidate any pending init callback and release the registration
+		// state so a later _register() can start a new client after this one
+		// has been torn down.
+		this._initGeneration += 1
+		this._earlyClient = undefined
+		this._isLoaded = false
+		return this._recordShutdown(response)
+	}
+
+	// Remember an in-flight shutdown so _register() can park on it, and forget
+	// it once it settles — after that there is nothing to wait for, and a
+	// later _register() must start the next client synchronously again so the
+	// early-client view (session id, context-keys snapshot) is not left empty.
+	private _recordShutdown(stopping: unknown): Promise<void> {
+		const settled = Promise.resolve(stopping).then(
+			() => undefined,
+			() => undefined,
+		) as Promise<void>
+		this._shutdown = settled
+		void settled.then(() => {
+			if (this._shutdown === settled) this._shutdown = undefined
+		})
+		return settled
 	}
 
 	isInitialized(): boolean {
@@ -421,20 +519,62 @@ class LDObserveClass
 		return this._isLoaded ? response : false
 	}
 
+	// An empty map explicitly preserves captures made before context activation.
+	private _bufferedContextKeys(): Attributes | undefined {
+		if (this._isLoaded) return undefined
+		return (
+			this._earlyClient?.getContextKeyAttributes() ?? EMPTY_CONTEXT_KEYS
+		)
+	}
+
+	private _spanContext(ctx?: Context): Context | undefined {
+		const snapshot = this._bufferedContextKeys()
+		return snapshot === undefined
+			? ctx
+			: (ctx ?? context.active()).setValue(contextKeysSnapshot, snapshot)
+	}
+
+	_register(
+		sdkKey: string,
+		options: ReactNativeOptions | undefined,
+		getContext: () => LDContext | undefined,
+	): void {
+		// The facade and global OpenTelemetry providers have one owner.
+		if (this._earlyClient || this._isLoaded) return
+		if (this._shutdown) {
+			// A previous client is still shutting down (or its shutdown is still
+			// resolving). Starting a new client now would race that teardown for
+			// the global tracer, logger and meter providers — the old client's
+			// stop() could register after (and shut down) the new pipeline.
+			// Wait for the shutdown to finish first.
+			void this._shutdown.then(() => {
+				if (this._earlyClient || this._isLoaded) return
+				this._init(new ObservabilityClient(sdkKey, options, getContext))
+			})
+			return
+		}
+		this._init(new ObservabilityClient(sdkKey, options, getContext))
+	}
+
 	_init(client: ObservabilityClient): void {
 		this._earlyClient = client
-		this._initCancelled = false
+		// Tag this registration with a new generation: the whenInitialized()
+		// callback below only acts if its generation is still current. A stale
+		// completion — from a client that was stopped or superseded since —
+		// must not clear the newer registration or load() a torn-down client.
+		const generation = ++this._initGeneration
 		// Await the client's terminal init outcome instead of polling
 		// getIsInitialized() on a timer: this resolves once init is ready,
 		// stop-aborted, or (a retryable) failure leaves it pending forever — so
 		// there is no timer that spins indefinitely when init never becomes ready.
 		void client.whenInitialized().then((ready) => {
-			// A stop() before load() cancels initialization; don't load a client
-			// that has been torn down.
-			if (this._initCancelled) return
+			if (generation !== this._initGeneration) return
+			// A failed init never becomes ready: there is no usable client, so
+			// release the registration state; otherwise _register() would keep
+			// early-returning and a later client could never start.
+			// A later _register() or initStandalone() can then retry with a new client.
 			if (!ready) {
-				// Let a later initStandalone() retry with a new client.
-				if (this._earlyClient === client) this._earlyClient = undefined
+				this._earlyClient = undefined
 				return
 			}
 			this.load(client)

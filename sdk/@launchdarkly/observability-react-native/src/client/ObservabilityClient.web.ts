@@ -30,6 +30,7 @@ import {
 	screenViewAttributes,
 } from './interactionAttributes'
 import { toLevelName, toSeverityNumber } from '../native/wire'
+import { EMPTY_CONTEXT_KEYS } from './contextAttribution'
 
 type PublicOf<T> = { [K in keyof T]: T[K] }
 
@@ -176,8 +177,9 @@ export class ObservabilityClient implements PublicOf<NativeObservabilityClient> 
 		WebLDObserve.removeAttributes(keys)
 	}
 
-	setContextKeys(contextKeys: Attributes): void {
-		WebLDObserve.setLDContextKeyAttributes(contextKeys)
+	/** The browser SDK's own identify hook attributes context keys, so no snapshot is taken here. */
+	getContextKeyAttributes(): Attributes {
+		return EMPTY_CONTEXT_KEYS
 	}
 
 	track(

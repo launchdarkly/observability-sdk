@@ -1,3 +1,4 @@
+import type { LDContext } from '@launchdarkly/js-sdk-common'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { context, propagation, trace } from '@opentelemetry/api'
 import { _setNativeBridgeForTesting } from '../native/bridge'
@@ -21,8 +22,11 @@ const options: ReactNativeOptions = {
 let bridge: FakeBridge
 let client: ObservabilityClient | undefined
 
-async function startClient(clientOptions: ReactNativeOptions = options) {
-	client = new ObservabilityClient('mob-key', clientOptions)
+async function startClient(
+	clientOptions: ReactNativeOptions = options,
+	getContext?: () => LDContext | undefined,
+) {
+	client = new ObservabilityClient('mob-key', clientOptions, getContext)
 	_LDObserve._init(client)
 	await client.whenInitialized()
 	return client
@@ -191,16 +195,37 @@ describe('ObservabilityClient with the native SDK', () => {
 	})
 
 	it('sends track events to the single native emitter with context keys', async () => {
-		await startClient()
-		_LDObserve._setContextKeys({ user: 'u1' })
+		await startClient(options, () => ({ kind: 'user', key: 'u1' }))
 		_LDObserve.track('purchase', { item: { sku: 'a1' } }, 9.5)
 
 		expect(lastCall(bridge.track)[0]).toEqual({
 			key: 'purchase',
-			data: expect.objectContaining({ 'item.sku': 'a1' }),
+			data: expect.objectContaining({
+				'item.sku': 'a1',
+				'context.contextKeys.user': 'u1',
+			}),
 			metricValue: 9.5,
 			contextKeys: { user: 'u1' },
 		})
+	})
+
+	it('sends a buffered native track with its capture-time keys and no parent', async () => {
+		let active: LDContext = { kind: 'user', key: 'u1' }
+		client = new ObservabilityClient('mob-key', options, () => active)
+		_LDObserve._init(client)
+		_LDObserve.withSpan('NotTheParent', () => {
+			_LDObserve.track('early')
+		})
+		active = { kind: 'user', key: 'u2' }
+		await vi.waitFor(() => expect(bridge.track).toHaveBeenCalled())
+
+		const track = lastCall(bridge.track)[0]
+		expect(track).toMatchObject({
+			key: 'early',
+			contextKeys: { user: 'u1' },
+		})
+		expect(track.data['context.contextKeys.user']).toBe('u1')
+		expect(track).not.toHaveProperty('parentSpanId')
 	})
 
 	it('sends the active span as the parent of a native track', async () => {
