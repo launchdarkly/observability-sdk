@@ -70,12 +70,8 @@ export function toWebObserveOptions(
 			: {}),
 		debug: resolved.debug,
 		...consoleRecording(options, resolved.logsApiLevel),
-		...(resolved.disableMetrics
-			? {
-					enablePerformanceRecording: false,
-					enableLongtaskRecording: false,
-				}
-			: {}),
+		...(resolved.disableErrorTracking ? { enableErrorRecording: false } : {}),
+		...(resolved.disableMetrics ? { enableMetricsRecording: false } : {}),
 		...(friendlyName !== undefined
 			? {
 					// The browser SDK types contexts with js-client-sdk-common; the shapes match.
