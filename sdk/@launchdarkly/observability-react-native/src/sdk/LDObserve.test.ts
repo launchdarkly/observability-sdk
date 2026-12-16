@@ -705,6 +705,31 @@ describe('LDObserve Buffering', () => {
 			expect(consumeSpy).toHaveBeenCalledTimes(1)
 		})
 
+		it('stop() after a failed init enters the stopped state', async () => {
+			const clientA = new ObservabilityClient('sdkKey', {})
+			const settleA = withManualInit(clientA)
+			_LDObserve._init(clientA)
+			// Init fails: the registration state is released (no usable client),
+			// but a registration did exist.
+			settleA()(false)
+			await new Promise((resolve) => setTimeout(resolve, 0))
+			expect((_LDObserve as any)._earlyClient).toBeUndefined()
+
+			// Still buffering (no stop yet)...
+			_LDObserve.recordError(new Error('after failed init'))
+			expect(_LDObserve._getBufferStatus().bufferSize).toBe(1)
+
+			// ...but the explicit shutdown must enter the stopped state and drop
+			// the calls buffered for the failed registration: no later client
+			// may replay them.
+			await _LDObserve.stop()
+			expect(_LDObserve._getBufferStatus().stopped).toBe(true)
+			expect(_LDObserve._getBufferStatus().bufferSize).toBe(0)
+
+			_LDObserve.recordError(new Error('after stop'))
+			expect(_LDObserve._getBufferStatus().bufferSize).toBe(0)
+		})
+
 		it('a later registration leaves the stopped state and buffers again', async () => {
 			const clientA = new ObservabilityClient('sdkKey', {})
 			const settleA = withManualInit(clientA)

@@ -50,6 +50,12 @@ class LDObserveClass
 		options: ReactNativeOptions | undefined
 		getContext: () => LDContext | undefined
 	}
+	// Whether a client was ever registered (even if its init failed and the
+	// registration state was released). Distinguishes a stop() that shuts down
+	// a real — if failed — registration (post-stop calls must be dropped)
+	// from a vacuous stop() before the first registration (buffering for that
+	// future registration must continue).
+	private _hadRegistration = false
 
 	private _resolveTracer(): LDTracer {
 		if (this._isLoaded) {
@@ -81,6 +87,7 @@ class LDObserveClass
 		this._initGeneration = 0
 		this._shutdown = undefined
 		this._parkedRegistration = undefined
+		this._hadRegistration = false
 		super._resetForTesting()
 	}
 
@@ -374,8 +381,15 @@ class LDObserveClass
 				this._initGeneration += 1
 				this._callBuffer = []
 				this._stopped = true
+			} else if (this._hadRegistration) {
+				// A previous registration existed but its init failed (or it was
+				// already released): this stop is a real shutdown, so enter the
+				// stopped state and drop calls buffered for the failed
+				// registration instead of replaying them into a later client.
+				this._callBuffer = []
+				this._stopped = true
 			}
-			// With no parked registration there is nothing to cancel: leave the
+			// With nothing registered yet there is nothing to cancel: leave the
 			// (pre-init) buffering state alone. In particular a stop() before
 			// the first registration must not open a gap that would drop
 			// cold-start telemetry buffered for that future registration.
@@ -475,6 +489,7 @@ class LDObserveClass
 	}
 
 	_init(client: ObservabilityClient): void {
+		this._hadRegistration = true
 		this._earlyClient = client
 		// A new registration leaves the stopped state: pre-init calls buffer
 		// again so they replay into this client once it loads.
