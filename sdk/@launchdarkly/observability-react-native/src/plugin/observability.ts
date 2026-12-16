@@ -2,7 +2,6 @@ import { LDClientMin, LDPlugin } from './plugin'
 import { ReactNativeOptions } from '../api/Options'
 import { TrackProperties } from '../api/TrackProperties'
 import { flattenTrackProperties } from '../utils/trackAttributes'
-import { ObservabilityClient } from '../client/ObservabilityClient'
 import { startInternalActiveSpan } from '../internal/internalSpans'
 import { ExposureDeduper } from '@launchdarkly/observability-shared'
 import { _LDObserve } from '../sdk/LDObserve'
@@ -76,14 +75,10 @@ class TracingHook implements Hook {
 		data: IdentifySeriesData,
 		result: IdentifySeriesResult,
 	): IdentifySeriesData {
-		// Stamp the context keys on all telemetry from now on, matching the
-		// web SDK (which also sets them regardless of the identify status).
-		_LDObserve._setContextKeys(getContextKeys(hookContext.context))
-
 		if (result.status === 'completed') {
 			// The evaluation context changed, so previously recorded exposures
 			// are no longer relevant for deduplication. Only reset on a
-			// completed identify; a failed one leaves the context unchanged.
+			// completed identify, preserving exposure deduplication semantics.
 			this.exposureDeduper.reset()
 
 			_LDObserve.recordLog(`LD.identify`, 'info', {
@@ -255,12 +250,9 @@ export class Observability implements LDPlugin {
 		}
 	}
 
-	register(
-		_client: LDClientMin,
-		metadata: LDPluginEnvironmentMetadata,
-	): void {
+	register(client: LDClientMin, metadata: LDPluginEnvironmentMetadata): void {
 		const sdkKey = metadata.sdkKey || metadata.mobileKey || ''
-		_LDObserve._init(new ObservabilityClient(sdkKey, this._options || {}))
+		_LDObserve._register(sdkKey, this._options, () => client.getContext?.())
 	}
 
 	getHooks?(metadata: LDPluginEnvironmentMetadata): Hook[] {

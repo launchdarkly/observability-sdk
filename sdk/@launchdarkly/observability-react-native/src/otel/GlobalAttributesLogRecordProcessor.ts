@@ -7,10 +7,12 @@ import { LogRecordProcessor, SdkLogRecord } from '@opentelemetry/sdk-logs'
  * attributes win. Must be registered before the exporting processor.
  */
 export class GlobalAttributesLogRecordProcessor implements LogRecordProcessor {
-	constructor(private readonly getAttributes: () => Attributes) {}
+	constructor(
+		private readonly getAttributes: (context?: Context) => Attributes,
+	) {}
 
-	onEmit(logRecord: SdkLogRecord, _context?: Context): void {
-		const attributes = this.getAttributes()
+	onEmit(logRecord: SdkLogRecord, context?: Context): void {
+		const attributes = this.getAttributes(context)
 		for (const key in attributes) {
 			const value = attributes[key]
 			if (
