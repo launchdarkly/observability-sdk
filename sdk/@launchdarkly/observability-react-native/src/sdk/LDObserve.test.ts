@@ -331,6 +331,25 @@ describe('LDObserve Buffering', () => {
 			)
 		})
 
+		it('_register starts the client synchronously once the previous shutdown has settled', async () => {
+			const clientA = new ObservabilityClient('sdkKey', {})
+			const settleA = withManualInit(clientA)
+			_LDObserve._init(clientA)
+
+			await _LDObserve.stop()
+			// Let the shutdown's cleanup microtasks run so the parked registration
+			// state is forgotten.
+			await new Promise((resolve) => setTimeout(resolve, 0))
+
+			// A later registration must capture the early client synchronously
+			// again — no deferred gap in which the session id and context-keys
+			// snapshot would read as absent.
+			_LDObserve._register('sdkKey', {}, () => undefined)
+			const early: any = (_LDObserve as any)._earlyClient
+			expect(early).toBeTruthy()
+			expect(early).not.toBe(clientA)
+		})
+
 		it('buffered runWithHeaders keeps the replayed span active for its callback', async () => {
 			let spanInCb: any
 			let activeInCb: any

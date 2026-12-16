@@ -36,10 +36,11 @@ class LDObserveClass
 	// earlier generation is stale: it must not clear a newer registration or
 	// load() a client that has since been stopped or superseded.
 	private _initGeneration = 0
-	// Shutdown of the most recently stopped client. _register() parks on it so
-	// a new client never starts (and never touches the global OpenTelemetry
-	// providers) while the previous one is still tearing down.
-	private _shutdown?: Promise<void>
+	// Shutdown of the most recently stopped client (cleared once it settles).
+	// _register() parks on it so a new client never starts (and never touches
+	// the global OpenTelemetry providers) while the previous one is still
+	// tearing down.
+	private _shutdown?: Promise<unknown>
 
 	private _resolveTracer(): LDTracer {
 		if (this._isLoaded) {
@@ -339,8 +340,7 @@ class LDObserveClass
 			this._earlyClient = undefined
 			// Remember the shutdown so _register() can wait for it to finish
 			// before starting a new client over the same global providers.
-			this._shutdown = Promise.resolve(earlyClient.stop()).catch(() => {})
-			return this._shutdown
+			return this._recordShutdown(earlyClient.stop())
 		}
 		if (!this._isLoaded) {
 			// No client to stop (nothing registered yet, or the previous one
@@ -355,8 +355,23 @@ class LDObserveClass
 		this._initGeneration += 1
 		this._earlyClient = undefined
 		this._isLoaded = false
-		this._shutdown = Promise.resolve(response).catch(() => {})
-		return this._shutdown
+		return this._recordShutdown(response)
+	}
+
+	// Remember an in-flight shutdown so _register() can park on it, and forget
+	// it once it settles — after that there is nothing to wait for, and a
+	// later _register() must start the next client synchronously again so the
+	// early-client view (session id, context-keys snapshot) is not left empty.
+	private _recordShutdown(stopping: unknown): Promise<void> {
+		const settled = Promise.resolve(stopping).then(
+			() => undefined,
+			() => undefined,
+		) as Promise<void>
+		this._shutdown = settled
+		void settled.then(() => {
+			if (this._shutdown === settled) this._shutdown = undefined
+		})
+		return settled
 	}
 
 	isInitialized(): boolean {
