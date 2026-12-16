@@ -3,13 +3,14 @@ import { ExportResultCode } from '@opentelemetry/core'
 import type { ReadableSpan, SpanExporter } from '@opentelemetry/sdk-trace-web'
 import { BrowserSpanQueue } from './span-queue'
 
-const span = (name: string, size = 0) =>
+let nextId = 0
+const span = (name: string, size = 0, spanId = `${name}-${nextId++}`) =>
 	({
 		name,
 		attributes: { payload: '界'.repeat(size) },
 		events: [],
 		links: [],
-		spanContext: () => ({ traceFlags: 1 }),
+		spanContext: () => ({ traceFlags: 1, traceId: 't', spanId }),
 	}) as unknown as ReadableSpan
 
 describe('BrowserSpanQueue', () => {
@@ -78,5 +79,41 @@ describe('BrowserSpanQueue', () => {
 		queue.setHidden(false)
 		await vi.advanceTimersByTimeAsync(0)
 		expect(send.mock.calls[2][0][0].name).toBe('restored')
+	})
+
+	it('requeues never-dispatched exit records ahead of newer ones with their original age', async () => {
+		const exportExit = vi.fn((spans: ReadableSpan[], done) => {
+			done(success)
+			return spans.filter(({ name }) => name.startsWith('kept'))
+		})
+		queue = new BrowserSpanQueue({
+			export: send,
+			exportExit,
+			shutdown: async () => {},
+		} as SpanExporter)
+		queue.add(span('sent'))
+		queue.add(span('kept-1'))
+		queue.add(span('kept-2'))
+		await vi.advanceTimersByTimeAsync(1000)
+		queue.setHidden(true)
+		queue.flushHidden()
+		queue.add(span('newer'))
+		queue.flushHidden()
+		expect(
+			exportExit.mock.calls.map(([items]) =>
+				items.map(({ name }) => name),
+			),
+		).toEqual([
+			['sent', 'kept-1', 'kept-2'],
+			['kept-1', 'kept-2', 'newer'],
+		])
+		queue.setHidden(false)
+		await vi.advanceTimersByTimeAsync(3999)
+		expect(send).not.toHaveBeenCalled()
+		await vi.advanceTimersByTimeAsync(1)
+		expect(send.mock.calls[0][0].map(({ name }) => name)).toEqual([
+			'kept-1',
+			'kept-2',
+		])
 	})
 })

@@ -1,0 +1,367 @@
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+	type MockInstance,
+} from 'vitest'
+import { ExportResultCode } from '@opentelemetry/core'
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http'
+import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http'
+import {
+	AggregationTemporality,
+	DataPointType,
+	type MetricData,
+	type ResourceMetrics,
+} from '@opentelemetry/sdk-metrics'
+import type { ReadableSpan } from '@opentelemetry/sdk-trace-web'
+import {
+	BrowserExitTransport,
+	OTLPMetricExporterBrowser,
+	OTLPTraceExporterBrowserWithXhrRetry,
+} from './exporter'
+import { CustomBatchSpanProcessor, registerFlushOnUnload } from './index'
+import type { ExportSampler } from './sampling/ExportSampler'
+
+const TRACES_URL = 'https://pub.test.invalid/v1/traces'
+const METRICS_URL = 'https://pub.test.invalid/v1/metrics'
+const resource = { attributes: { 'service.name': 'test' } }
+const scope = { name: 'test', version: '0.0.0' }
+
+const span = (name: string, id: number, payload = 0) =>
+	({
+		name,
+		kind: 0,
+		spanContext: () => ({
+			traceId: '0af7651916cd43dd' + '8448eb211c80319c',
+			spanId: id.toString(16).padStart(16, '0'),
+			traceFlags: 1,
+		}),
+		startTime: [1, 0],
+		endTime: [1, 0],
+		status: { code: 0 },
+		attributes: payload ? { payload: '界'.repeat(payload) } : {},
+		links: [],
+		events: [],
+		duration: [0, 0],
+		ended: true,
+		resource,
+		instrumentationLibrary: scope,
+		droppedAttributesCount: 0,
+		droppedEventsCount: 0,
+		droppedLinksCount: 0,
+	}) as unknown as ReadableSpan
+
+const setVisibility = (state: 'visible' | 'hidden') => {
+	Object.defineProperty(document, 'visibilityState', {
+		configurable: true,
+		get: () => state,
+	})
+	document.dispatchEvent(new Event('visibilitychange'))
+}
+
+const readJson = (blob: Blob) =>
+	new Promise<any>((resolve) => {
+		const reader = new FileReader()
+		reader.onload = () => resolve(JSON.parse(String(reader.result)))
+		reader.readAsText(blob)
+	})
+
+describe('exit retention across a hide that the document survives', () => {
+	let fetchSpy: MockInstance
+	let xhrSpans: MockInstance
+	let cleanup = () => {}
+
+	beforeEach(() => {
+		vi.useFakeTimers({
+			toFake: ['setTimeout', 'clearTimeout', 'performance'],
+		})
+		fetchSpy = vi
+			.spyOn(globalThis, 'fetch')
+			.mockImplementation(async () => new Response('OK'))
+		xhrSpans = vi
+			.spyOn(OTLPTraceExporter.prototype, 'export')
+			.mockImplementation((_, done) =>
+				done({ code: ExportResultCode.SUCCESS }),
+			)
+		setVisibility('visible')
+	})
+
+	afterEach(() => {
+		cleanup()
+		vi.useRealTimers()
+		vi.restoreAllMocks()
+	})
+
+	const keepaliveSpanNames = async () =>
+		Promise.all(
+			fetchSpy.mock.calls.map(async ([, init]) =>
+				(await readJson(init.body)).resourceSpans.flatMap((r: any) =>
+					r.scopeSpans.flatMap((s: any) =>
+						s.spans.map((x: any) => x.name),
+					),
+				),
+			),
+		)
+
+	it('keeps never-dispatched spans, once, in order, with their sample decision', async () => {
+		const shouldSample = vi.fn(() => ({
+			sample: true,
+			attributes: { 'sampling.ratio': 2 },
+		}))
+		const sampler: ExportSampler = {
+			isSamplingEnabled: () => true,
+			shouldSample,
+			setConfig: () => {},
+		}
+		const transport = new BrowserExitTransport()
+		const exporter = new OTLPTraceExporterBrowserWithXhrRetry(
+			{ url: TRACES_URL },
+			sampler,
+			transport,
+		)
+		const metricExporter = new OTLPMetricExporterBrowser(
+			{ url: METRICS_URL },
+			transport,
+		)
+		const processor = new CustomBatchSpanProcessor(exporter)
+		cleanup = registerFlushOnUnload(
+			exporter,
+			metricExporter,
+			processor,
+			() => ({
+				tracerProvider: { forceFlush: () => processor.forceFlush() },
+			}),
+			() => transport.reset(),
+		)
+
+		// About 30 KiB each: the 46 KiB trace allowance holds only one.
+		processor.onEnd(span('small-1', 1))
+		processor.onEnd(span('large-1', 2, 10_000))
+		processor.onEnd(span('large-2', 3, 10_000))
+		processor.onEnd(span('small-2', 4))
+
+		setVisibility('hidden')
+		processor.onEnd(span('while-hidden', 5))
+		window.dispatchEvent(new Event('pagehide'))
+		await vi.advanceTimersByTimeAsync(0)
+
+		expect(await keepaliveSpanNames()).toEqual([
+			['small-1', 'large-1', 'small-2'],
+			['while-hidden'],
+		])
+		expect(xhrSpans).not.toHaveBeenCalled()
+
+		window.dispatchEvent(new Event('pageshow'))
+		setVisibility('visible')
+		await vi.advanceTimersByTimeAsync(5000)
+
+		expect(xhrSpans).toHaveBeenCalledTimes(1)
+		const [retained] = xhrSpans.mock.calls[0] as [ReadableSpan[]]
+		expect(retained.map(({ name }) => name)).toEqual(['large-2'])
+		// The clone made by the original sample decision, not a resample.
+		expect(retained[0].attributes['sampling.ratio']).toBe(2)
+		expect(shouldSample).toHaveBeenCalledTimes(5)
+		expect(fetchSpy).toHaveBeenCalledTimes(2)
+	})
+
+	it('does not keep spans whose keepalive request started, even if it rejected', () => {
+		const exporter = new OTLPTraceExporterBrowserWithXhrRetry(
+			{ url: TRACES_URL },
+			{
+				isSamplingEnabled: () => false,
+				shouldSample: () => ({ sample: true }),
+				setConfig: () => {},
+			},
+		)
+		fetchSpy.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+		expect(exporter.exportExit([span('ambiguous', 1)], () => {})).toEqual(
+			[],
+		)
+		fetchSpy.mockImplementationOnce(() => {
+			throw new TypeError('fetch unavailable')
+		})
+		const unsent = exporter.exportExit([span('not-started', 2)], () => {})
+		expect(unsent.map(({ name }) => name)).toEqual(['not-started'])
+	})
+
+	it('drops kept spans at shutdown while hidden instead of reordering it', async () => {
+		const exporter = new OTLPTraceExporterBrowserWithXhrRetry(
+			{ url: TRACES_URL },
+			{
+				isSamplingEnabled: () => false,
+				shouldSample: () => ({ sample: true }),
+				setConfig: () => {},
+			},
+		)
+		const shutdown = vi.spyOn(exporter, 'shutdown')
+		const processor = new CustomBatchSpanProcessor(exporter)
+		processor.onEnd(span('large-1', 1, 10_000))
+		processor.onEnd(span('large-2', 2, 10_000))
+		exporter.setUnloading(true)
+		processor.setSkipPendingOnFlush(true)
+		await processor.shutdown()
+		expect(await keepaliveSpanNames()).toEqual([['large-1']])
+		expect(shutdown).toHaveBeenCalledTimes(1)
+		processor.setSkipPendingOnFlush(false)
+		await vi.advanceTimersByTimeAsync(10_000)
+		expect(xhrSpans).not.toHaveBeenCalled()
+	})
+})
+
+describe('metric exit retention', () => {
+	let fetchSpy: MockInstance
+	let xhrMetrics: MockInstance
+
+	const metric = (
+		name: string,
+		temporality: AggregationTemporality,
+		description = '',
+	) =>
+		({
+			descriptor: { name, description, unit: '', valueType: 1 },
+			dataPointType: DataPointType.SUM,
+			aggregationTemporality: temporality,
+			isMonotonic: true,
+			dataPoints: [
+				{
+					attributes: {},
+					startTime: [1, 0],
+					endTime: [2, 0],
+					value: 1,
+				},
+			],
+		}) as unknown as MetricData
+	const collection = (...metrics: MetricData[]) =>
+		({
+			resource,
+			scopeMetrics: [{ scope, metrics }],
+		}) as unknown as ResourceMetrics
+	const names = (items: ResourceMetrics) =>
+		items.scopeMetrics.flatMap((s) =>
+			s.metrics.map((m) => m.descriptor.name),
+		)
+
+	beforeEach(() => {
+		fetchSpy = vi
+			.spyOn(globalThis, 'fetch')
+			.mockImplementation(async () => new Response('OK'))
+		xhrMetrics = vi
+			.spyOn(OTLPMetricExporter.prototype, 'export')
+			.mockImplementation((_, done) =>
+				done({ code: ExportResultCode.SUCCESS }),
+			)
+	})
+
+	afterEach(() => {
+		vi.restoreAllMocks()
+	})
+
+	it('exports skipped delta collections separately after the page is visible again', async () => {
+		const exporter = new OTLPMetricExporterBrowser({ url: METRICS_URL })
+		const big = 'x'.repeat(60 * 1024)
+		exporter.setUnloading(true)
+		exporter.export(
+			collection(
+				metric('large-delta', AggregationTemporality.DELTA, big),
+				metric('small-delta', AggregationTemporality.DELTA),
+				metric(
+					'large-cumulative',
+					AggregationTemporality.CUMULATIVE,
+					big,
+				),
+			),
+			() => {},
+		)
+		expect(fetchSpy).toHaveBeenCalledTimes(1)
+		const sent = await readJson(fetchSpy.mock.calls[0][1].body)
+		expect(
+			sent.resourceMetrics[0].scopeMetrics[0].metrics.map(
+				(m: any) => m.name,
+			),
+		).toEqual(['small-delta'])
+
+		exporter.setUnloading(false)
+		// Sent on restore: an idle page may never produce another collection.
+		expect(
+			xhrMetrics.mock.calls.map(([items]) => names(items as any)),
+		).toEqual([['large-delta']])
+		exporter.setUnloading(false)
+		exporter.export(
+			collection(metric('next', AggregationTemporality.DELTA)),
+			() => {},
+		)
+		expect(
+			xhrMetrics.mock.calls.map(([items]) => names(items as any)),
+		).toEqual([['large-delta'], ['next']])
+	})
+
+	it('offers retained collections to a later exit before the new one', async () => {
+		const exporter = new OTLPMetricExporterBrowser({ url: METRICS_URL })
+		const transport = (exporter as any)
+			.exitTransport as BrowserExitTransport
+		exporter.setUnloading(true)
+		// Trace traffic already used the allowance for this hidden period.
+		const envelope = (name: string) =>
+			`{"resourceSpans":[{"scopeSpans":[{"spans":[{"name":"${name}"}]}]}]}`
+		transport.send(
+			TRACES_URL,
+			new TextEncoder().encode(
+				envelope('x'.repeat(46 * 1024 - envelope('').length)),
+			),
+			'spans',
+			() => {},
+		)
+		exporter.export(
+			collection(
+				metric('first', AggregationTemporality.DELTA, 'd'.repeat(3000)),
+			),
+			() => {},
+		)
+		expect(fetchSpy).toHaveBeenCalledTimes(1)
+		// A later hidden period, after the earlier keepalive settled.
+		await new Promise((resolve) => setTimeout(resolve, 0))
+		transport.reset()
+		exporter.export(
+			collection(metric('second', AggregationTemporality.DELTA)),
+			() => {},
+		)
+		const bodies = await Promise.all(
+			fetchSpy.mock.calls
+				.slice(1)
+				.map(async ([, init]) =>
+					(
+						await readJson(init.body)
+					).resourceMetrics[0].scopeMetrics[0].metrics.map(
+						(m: any) => m.name,
+					),
+				),
+		)
+		expect(bodies).toEqual([['first'], ['second']])
+		expect(xhrMetrics).not.toHaveBeenCalled()
+	})
+
+	it('bounds the collections it keeps', () => {
+		const exporter = new OTLPMetricExporterBrowser({ url: METRICS_URL })
+		exporter.setUnloading(true)
+		for (let i = 0; i < 6; i++) {
+			exporter.export(
+				collection(
+					metric(
+						`delta-${i}`,
+						AggregationTemporality.DELTA,
+						'x'.repeat(60 * 1024),
+					),
+				),
+				() => {},
+			)
+		}
+		expect(fetchSpy).not.toHaveBeenCalled()
+		exporter.setUnloading(false)
+		expect(
+			xhrMetrics.mock.calls.map(([items]) => names(items as any)),
+		).toEqual([['delta-2'], ['delta-3'], ['delta-4'], ['delta-5']])
+	})
+})

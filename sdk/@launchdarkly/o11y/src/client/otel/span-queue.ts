@@ -1,5 +1,9 @@
 import { TraceFlags, context } from '@opentelemetry/api'
-import { ExportResultCode, suppressTracing } from '@opentelemetry/core'
+import {
+	type ExportResult,
+	ExportResultCode,
+	suppressTracing,
+} from '@opentelemetry/core'
 import type {
 	BufferConfig,
 	ReadableSpan,
@@ -40,8 +44,23 @@ function estimateSpan(span: ReadableSpan): number {
 	return bytes
 }
 
+// An exporter that can tell which spans an exit handoff never dispatched.
+export type ExitSpanExporter = SpanExporter & {
+	exportExit(
+		spans: ReadableSpan[],
+		done: (result: ExportResult) => void,
+	): ReadableSpan[]
+}
+
+const spanKey = (span: ReadableSpan) => {
+	const { traceId, spanId } = span.spanContext()
+	return `${traceId}:${spanId}`
+}
+
+type Entry = { span: ReadableSpan; bytes: number; at: number }
+
 export class BrowserSpanQueue {
-	private queue: { span: ReadableSpan; bytes: number; at: number }[] = []
+	private queue: Entry[] = []
 	private bytes = 0
 	private timer?: ReturnType<typeof setTimeout>
 	private deadline = Infinity
@@ -137,21 +156,59 @@ export class BrowserSpanQueue {
 		})
 	}
 
-	private send(spans: ReadableSpan[]) {
-		return new Promise<void>((resolve, reject) => {
+	private send(spans: ReadableSpan[], exit = false) {
+		let unsent: ReadableSpan[] = []
+		const done = new Promise<void>((resolve, reject) => {
+			const settle = (result: ExportResult) => {
+				if (result.code === ExportResultCode.SUCCESS) {
+					resolve()
+				} else {
+					reject(
+						result.error ?? new Error('Browser span export failed'),
+					)
+				}
+			}
 			context.with(suppressTracing(context.active()), () => {
-				this.exporter.export(spans, (result) => {
-					if (result.code === ExportResultCode.SUCCESS) {
-						resolve()
-					} else {
-						reject(
-							result.error ??
-								new Error('Browser span export failed'),
-						)
-					}
-				})
+				const exporter = this.exporter as Partial<ExitSpanExporter>
+				if (exit && exporter.exportExit) {
+					unsent = exporter.exportExit(spans, settle)
+				} else {
+					this.exporter.export(spans, settle)
+				}
 			})
 		})
+		return { done, unsent }
+	}
+
+	// Put spans that an exit handoff never dispatched back at the head, in
+	// their original order and with their original age, so a document that
+	// becomes visible again exports them over the ordinary transport. They
+	// were just removed, so this cannot grow the queue past its limits.
+	private restore(entries: Entry[], unsent: ReadableSpan[]) {
+		if (!unsent.length) {
+			return
+		}
+		const age = new Map(entries.map(({ span, at }) => [spanKey(span), at]))
+		const restored: Entry[] = []
+		let bytes = 0
+		for (const span of unsent) {
+			const size = estimateSpan(span)
+			if (
+				this.queue.length + restored.length >= this.maxQueue ||
+				this.bytes + bytes + size > MAX_QUEUED_BYTES
+			) {
+				sdkLog('debug', 'Browser span queue capacity exceeded')
+				break
+			}
+			restored.push({
+				span,
+				bytes: size,
+				at: age.get(spanKey(span)) ?? performance.now(),
+			})
+			bytes += size
+		}
+		this.queue.unshift(...restored)
+		this.bytes += bytes
 	}
 
 	private drainActive() {
@@ -159,7 +216,7 @@ export class BrowserSpanQueue {
 			return this.active
 		}
 		this.clearTimer()
-		this.active = this.send(this.take(this.maxBatch)).finally(() => {
+		this.active = this.send(this.take(this.maxBatch)).done.finally(() => {
 			this.active = undefined
 			this.schedule()
 		})
@@ -169,10 +226,15 @@ export class BrowserSpanQueue {
 	flushHidden() {
 		// Only queued work is eligible. An active request may already have
 		// reached the collector even if we have not received its response.
+		// Records the exit body cannot hold stay queued, so an ordinary hide
+		// followed by visible or pageshow still exports them.
 		if (this.queue.length) {
-			void this.send(this.take(this.queue.length)).catch((error) =>
+			const entries = this.queue.slice()
+			const { done, unsent } = this.send(this.take(entries.length), true)
+			void done.catch((error) =>
 				sdkLog('debug', 'Browser exit span export failed', error),
 			)
+			this.restore(entries, unsent)
 		}
 	}
 
