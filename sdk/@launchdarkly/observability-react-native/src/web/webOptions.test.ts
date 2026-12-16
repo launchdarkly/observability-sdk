@@ -30,10 +30,12 @@ describe('toWebObserveOptions', () => {
 
 	it('turns every automatic browser metric off when metrics are off', () => {
 		expect(
-			toWebObserveOptions({ metricsEnabled: false }).enableMetricsRecording,
+			toWebObserveOptions({ metricsEnabled: false })
+				.enableMetricsRecording,
 		).toBe(false)
 		expect(
-			toWebObserveOptions({ disableMetrics: true }).enableMetricsRecording,
+			toWebObserveOptions({ disableMetrics: true })
+				.enableMetricsRecording,
 		).toBe(false)
 	})
 

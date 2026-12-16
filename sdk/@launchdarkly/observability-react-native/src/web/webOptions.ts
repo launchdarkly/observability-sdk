@@ -70,7 +70,9 @@ export function toWebObserveOptions(
 			: {}),
 		debug: resolved.debug,
 		...consoleRecording(options, resolved.logsApiLevel),
-		...(resolved.disableErrorTracking ? { enableErrorRecording: false } : {}),
+		...(resolved.disableErrorTracking
+			? { enableErrorRecording: false }
+			: {}),
 		...(resolved.disableMetrics ? { enableMetricsRecording: false } : {}),
 		...(friendlyName !== undefined
 			? {
