@@ -27,9 +27,12 @@ vi.mock('../client/listeners/longtask-listener', () => ({
 vi.mock('../client/listeners/network-listener/performance-listener', () => ({
 	NetworkPerformanceListener: vi.fn(),
 }))
-vi.mock('../client/listeners/performance-listener/performance-listener', () => ({
-	PerformanceListener: vi.fn(),
-}))
+vi.mock(
+	'../client/listeners/performance-listener/performance-listener',
+	() => ({
+		PerformanceListener: vi.fn(),
+	}),
+)
 vi.mock('../client/listeners/reporting-observer-listener', () => ({
 	ReportingObserverListener: vi.fn(),
 }))
@@ -98,6 +101,9 @@ describe('ObserveSDK automatic recording switches', () => {
 			expect.objectContaining({ value: 8 }),
 		)
 		expect(ConsoleListener).toHaveBeenCalledTimes(1)
+		expect(vi.mocked(ConsoleListener).mock.calls[0][1]).toMatchObject({
+			recordUncaughtErrors: true,
+		})
 	})
 
 	it('records no automatic metrics when enableMetricsRecording is false', () => {
@@ -119,6 +125,9 @@ describe('ObserveSDK automatic recording switches', () => {
 		setUp({ enableErrorRecording: false })
 
 		expect(ErrorListener).not.toHaveBeenCalled()
+		expect(vi.mocked(ConsoleListener).mock.calls[0][1]).toMatchObject({
+			recordUncaughtErrors: false,
+		})
 		expect(WebVitalsListener).toHaveBeenCalledTimes(1)
 	})
 
