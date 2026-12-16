@@ -84,6 +84,13 @@ await startSessionReplay();
 // later: await stopSessionReplay();
 ```
 
+Call `configureSessionReplay()` before the native SDK starts, that is, before the LaunchDarkly
+client registers the `Observability` plugin or `LDObserve.initStandalone()` runs. Session replay
+can't be added to a native SDK that is already running, so if it started without replay options the
+promise rejects. If replay was already configured, a later call resolves but its options are ignored.
+To record only later (for example after consent), configure session replay up front with
+`isEnabled: false`, as in [Delaying recording](#delaying-recording).
+
 ## Delaying recording
 
 `isEnabled` controls whether recording starts as soon as session replay initializes. Set it to
