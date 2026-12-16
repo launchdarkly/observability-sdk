@@ -11,7 +11,6 @@ import {
 	Context,
 	Span as OtelSpan,
 	SpanOptions,
-	trace,
 } from '@opentelemetry/api'
 import { wrapTracer } from '../api/LDTracer'
 import type { LDTracer } from '../api/LDTracer'
@@ -74,12 +73,17 @@ class LDObserveClass
 		options?: { span: OtelSpan },
 	): void {
 		const snapshot = this._bufferedContextKeys()
-		const activeSpan =
-			snapshot === undefined ? undefined : trace.getActiveSpan()
+		// While buffering, don't fall back to the span that happens to be
+		// active at capture time: before init finishes it can only come from a
+		// foreign tracer or a torn-down previous client, and the buffered
+		// exception would be recorded there — outside LaunchDarkly telemetry,
+		// or silently dropped if that span already ended. Replay creates a
+		// dedicated 'error' span on our own tracer (carrying `snapshot`)
+		// instead. Callers can still opt in explicitly via `options.span`.
 		return this._bufferCall('consumeCustomError', [
 			error,
 			attributes,
-			options ?? (activeSpan && { span: activeSpan }),
+			options,
 			snapshot,
 		])
 	}
@@ -171,10 +175,15 @@ class LDObserveClass
 		cb: (span: OtelSpan) => any,
 		options?: SpanOptions,
 	): any {
+		// The buffered span is only created when the buffer replays, so capture
+		// the context active at invocation (plus the context-keys snapshot) and
+		// restore it around the callback; otherwise the span would be parented
+		// to — and attributed with — the context active at replay time.
+		const ctx = this._spanContext()
 		const response = this._bufferCall('runWithHeaders', [
 			name,
 			headers,
-			cb,
+			ctx ? (span: OtelSpan) => context.with(ctx, () => cb(span)) : cb,
 			options,
 		])
 		return this._isLoaded
@@ -219,11 +228,15 @@ class LDObserveClass
 		options?: SpanOptions,
 		ctx?: Context,
 	): T {
+		// The buffered span is only created when the buffer replays, so capture
+		// the context active at invocation (plus the context-keys snapshot);
+		// otherwise the span would be parented to — and attributed with — the
+		// context active at replay time.
 		const response = this._bufferCall('startActiveSpan', [
 			spanName,
 			fn,
 			options,
-			ctx,
+			this._spanContext(ctx ?? context.active()),
 		])
 
 		return this._isLoaded
@@ -310,10 +323,24 @@ class LDObserveClass
 		// spin forever waiting for a client that will never initialize.
 		if (!this._isLoaded && this._earlyClient) {
 			this._initCancelled = true
-			return this._earlyClient.stop()
+			const earlyClient = this._earlyClient
+			// Release the registration state so a later _register() can start a
+			// new client instead of being blocked by the torn-down one.
+			this._earlyClient = undefined
+			return earlyClient.stop()
+		}
+		if (!this._isLoaded) {
+			// No client to stop (nothing registered yet, or the previous one
+			// already stopped or failed init). Don't buffer a `stop` that would
+			// tear down the next registered client when the buffer replays.
+			return Promise.resolve()
 		}
 		const response = this._bufferCall('stop', [])
-		return this._isLoaded ? response : Promise.resolve()
+		// Release the registration state so a later _register() can start a new
+		// client after this one has been torn down.
+		this._earlyClient = undefined
+		this._isLoaded = false
+		return response ?? Promise.resolve()
 	}
 
 	isInitialized(): boolean {
@@ -355,8 +382,13 @@ class LDObserveClass
 		// there is no timer that spins indefinitely when init never becomes ready.
 		void client.whenInitialized().then((ready) => {
 			// A stop() before load() cancels initialization; don't load a client
-			// that has been torn down.
+			// that has been torn down. A failed init never becomes ready either.
+			// In both cases there is no usable client, so release the
+			// registration state; otherwise _register() would keep early-
+			// returning and a later client could never start.
 			if (this._initCancelled || !ready) {
+				this._earlyClient = undefined
+				this._initCancelled = false
 				return
 			}
 			this.load(client)
