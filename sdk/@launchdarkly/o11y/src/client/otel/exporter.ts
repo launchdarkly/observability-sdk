@@ -38,80 +38,185 @@ export type MetricExporterConfig = ConstructorParameters<
 // navigation. Callers toggle this mode via `setUnloading(true)` before
 // invoking forceFlush().
 
-const trySendBeacon = (
-	url: string,
-	body: Uint8Array,
-	contentType: string,
-): boolean => {
-	if (typeof navigator === 'undefined' || !navigator.sendBeacon) {
-		return false
+const EXIT_BUDGET_BYTES = 48 * 1024
+const METRIC_RESERVE_BYTES = 2 * 1024
+
+export class BrowserExitTransport {
+	private spent = 0
+	private traceSpent = 0
+	private outstanding = 0
+
+	reset() {
+		this.spent = 0
+		this.traceSpent = 0
 	}
-	try {
-		const blob = new Blob([body as BlobPart], { type: contentType })
-		return navigator.sendBeacon(url, blob)
-	} catch {
-		return false
+
+	send(
+		url: string,
+		body: Uint8Array | undefined,
+		kind: 'spans' | 'metrics',
+		callback: (result: ExportResult) => void,
+	) {
+		const available =
+			EXIT_BUDGET_BYTES - Math.max(this.spent, this.outstanding)
+		// Trace gets the first synchronous handoff. Hold room for the
+		// asynchronous metric collection even when the trace queue is full.
+		const remaining =
+			kind === 'spans'
+				? Math.min(
+						available,
+						EXIT_BUDGET_BYTES -
+							METRIC_RESERVE_BYTES -
+							this.traceSpent,
+					)
+				: available
+		if (!url || !body) {
+			callback({
+				code: ExportResultCode.FAILED,
+				error: new Error('Missing OTLP exit body or URL'),
+			})
+			return
+		}
+		const packed =
+			body.byteLength <= remaining
+				? body
+				: fitExitBody(body, kind, remaining)
+		if (!packed) {
+			callback({
+				code: ExportResultCode.FAILED,
+				error: new Error(
+					'No OTLP records fit the remaining exit budget',
+				),
+			})
+			return
+		}
+
+		const size = packed.byteLength
+		this.spent += size
+		if (kind === 'spans') {
+			this.traceSpent += size
+		}
+		this.outstanding += size
+		const complete = (result: ExportResult) => {
+			this.outstanding -= size
+			callback(result)
+		}
+		try {
+			void fetch(url, {
+				method: 'POST',
+				body: new Blob([packed as BlobPart], {
+					type: 'application/json',
+				}),
+				keepalive: true,
+				headers: { 'Content-Type': 'application/json' },
+				credentials: 'omit',
+			}).then(
+				(response) =>
+					complete(
+						response.ok
+							? { code: ExportResultCode.SUCCESS }
+							: {
+									code: ExportResultCode.FAILED,
+									error: new Error(
+										`OTLP exit HTTP ${response.status}`,
+									),
+								},
+					),
+				(error: Error) =>
+					complete({ code: ExportResultCode.FAILED, error }),
+			)
+		} catch (error) {
+			complete({ code: ExportResultCode.FAILED, error: error as Error })
+		}
 	}
 }
 
-const keepaliveFetchExport = (
-	url: string,
+// Pack complete records into one valid envelope. Each JSON fragment is UTF-8
+// measured once, including its share of the resource and scope wrappers.
+function fitExitBody(
 	body: Uint8Array,
-	contentType: string,
-	resultCallback: (result: ExportResult) => void,
-) => {
-	const beaconFallback = (error: Error) => {
-		// Both keepalive fetch and sendBeacon share a ~64KiB body limit in
-		// most browsers, so sendBeacon rarely saves us from size overflow.
-		// It can still succeed where keepalive fetch fails on CORS preflight
-		// or when fetch is unavailable entirely, so try it as a last resort.
-		if (trySendBeacon(url, body, contentType)) {
-			return resultCallback({ code: ExportResultCode.SUCCESS })
-		}
-		resultCallback({ code: ExportResultCode.FAILED, error })
+	kind: 'spans' | 'metrics',
+	limit: number,
+) {
+	const resourceKey = kind === 'spans' ? 'resourceSpans' : 'resourceMetrics'
+	const scopeKey = kind === 'spans' ? 'scopeSpans' : 'scopeMetrics'
+	const prefix = `{"${resourceKey}":[`
+	if (limit <= prefix.length + 2) {
+		return
 	}
-
-	try {
-		const blob = new Blob([body as BlobPart], { type: contentType })
-		fetch(url, {
-			method: 'POST',
-			body: blob,
-			keepalive: true,
-			headers: { 'Content-Type': contentType },
-			credentials: 'omit',
-		}).then(
-			(response) => {
-				if (response.ok) {
-					return resultCallback({ code: ExportResultCode.SUCCESS })
+	type Scope = Record<string, unknown> &
+		Partial<Record<typeof kind, unknown[]>>
+	type Resource = Record<string, unknown> &
+		Partial<Record<typeof scopeKey, Scope[]>>
+	const resources: Resource[] = JSON.parse(new TextDecoder().decode(body))[
+		resourceKey
+	]
+	const encoder = new TextEncoder()
+	const packedResources: string[] = []
+	let remaining = limit - prefix.length - 2
+	let skipped = 0
+	const startArray = (fields: Record<string, unknown>, key: string) => {
+		const json = JSON.stringify(fields)
+		return json.slice(0, -1) + (json === '{}' ? '' : ',') + `"${key}":[`
+	}
+	for (const { [scopeKey]: scopes, ...resource } of resources) {
+		const resourceStart = startArray(resource, scopeKey)
+		let resourceCost =
+			encoder.encode(resourceStart).byteLength +
+			2 +
+			Number(!!packedResources.length)
+		const packedScopes: string[] = []
+		for (const { [kind]: records, ...scope } of scopes ?? []) {
+			const scopeStart = startArray(scope, kind)
+			let scopeCost =
+				encoder.encode(scopeStart).byteLength +
+				2 +
+				Number(!!packedScopes.length)
+			const packedRecords: string[] = []
+			for (const record of records ?? []) {
+				const json = JSON.stringify(record)
+				const cost =
+					encoder.encode(json).byteLength +
+					Number(!!packedRecords.length)
+				if (cost + scopeCost + resourceCost > remaining) {
+					skipped++
+					continue
 				}
-				// Transport succeeded but server rejected; don't retry via
-				// sendBeacon since the server would reject it the same way.
-				resultCallback({
-					code: ExportResultCode.FAILED,
-					error: new Error(
-						`keepalive fetch export failed with status ${response.status}`,
-					),
-				})
-			},
-			// Promise rejection path: keepalive body-size overflow, network
-			// error, CORS preflight failure, etc. This is where keepalive's
-			// ~64KiB overflow lands — per WHATWG Fetch §4.6 it's an async
-			// network error, not a synchronous throw.
-			(error: Error) => beaconFallback(error),
+				remaining -= cost + scopeCost + resourceCost
+				scopeCost = resourceCost = 0
+				packedRecords.push(json)
+			}
+			if (packedRecords.length) {
+				packedScopes.push(scopeStart + packedRecords.join(',') + ']}')
+			}
+		}
+		if (packedScopes.length) {
+			packedResources.push(resourceStart + packedScopes.join(',') + ']}')
+		}
+	}
+	if (skipped) {
+		sdkLog(
+			'debug',
+			`OTLP exit skipped ${skipped} ${kind} that exceeded the remaining byte budget`,
 		)
-	} catch (error) {
-		// Synchronous path: fetch/Blob unavailable, malformed URL, etc.
-		beaconFallback(error as Error)
+	}
+	if (packedResources.length) {
+		const packed = encoder.encode(prefix + packedResources.join(',') + ']}')
+		if (packed.byteLength <= limit) {
+			return packed
+		}
 	}
 }
 
 export class OTLPTraceExporterBrowserWithXhrRetry extends OTLPTraceExporter {
 	private readonly url: string
 	private unloading = false
+	private exitGeneration = 0
 
 	constructor(
 		config: TraceExporterConfig,
 		private readonly sampler: ExportSampler,
+		private readonly exitTransport = new BrowserExitTransport(),
 	) {
 		super({
 			...config,
@@ -121,6 +226,9 @@ export class OTLPTraceExporterBrowserWithXhrRetry extends OTLPTraceExporter {
 	}
 
 	setUnloading(unloading: boolean) {
+		if (unloading && !this.unloading) {
+			this.exitGeneration++
+		}
 		this.unloading = unloading
 	}
 
@@ -135,25 +243,16 @@ export class OTLPTraceExporterBrowserWithXhrRetry extends OTLPTraceExporter {
 		}
 
 		if (this.unloading) {
-			const serialized =
-				JsonTraceSerializer.serializeRequest(sampledItems)
-			if (!serialized || !this.url) {
-				return resultCallback({
-					code: ExportResultCode.FAILED,
-					error: new Error(
-						'keepalive export failed: serializer returned empty or url missing',
-					),
-				})
-			}
-			keepaliveFetchExport(
+			this.exitTransport.send(
 				this.url,
-				serialized,
-				'application/json',
+				JsonTraceSerializer.serializeRequest(sampledItems),
+				'spans',
 				resultCallback,
 			)
 			return
 		}
 
+		const generation = this.exitGeneration
 		let retries = 0
 		const retry = (result: ExportResult) => {
 			if (result.code === ExportResultCode.SUCCESS) {
@@ -162,7 +261,10 @@ export class OTLPTraceExporterBrowserWithXhrRetry extends OTLPTraceExporter {
 				})
 			}
 			retries++
-			if (retries > MAX_PUBLIC_GRAPH_RETRY_ATTEMPTS) {
+			if (
+				generation !== this.exitGeneration ||
+				retries > MAX_PUBLIC_GRAPH_RETRY_ATTEMPTS
+			) {
 				return resultCallback({
 					code: ExportResultCode.FAILED,
 					error: result.error,
@@ -174,6 +276,13 @@ export class OTLPTraceExporterBrowserWithXhrRetry extends OTLPTraceExporter {
 						BASE_DELAY_MS + BACKOFF_DELAY_MS * Math.pow(2, retries),
 					),
 				).then(() => {
+					if (generation !== this.exitGeneration) {
+						resultCallback({
+							code: ExportResultCode.FAILED,
+							error: result.error,
+						})
+						return
+					}
 					super.export(sampledItems, retry)
 				})
 			}
@@ -186,8 +295,12 @@ export class OTLPTraceExporterBrowserWithXhrRetry extends OTLPTraceExporter {
 export class OTLPMetricExporterBrowser extends OTLPMetricExporter {
 	private readonly url: string
 	private unloading = false
+	private exitGeneration = 0
 
-	constructor(config?: MetricExporterConfig) {
+	constructor(
+		config?: MetricExporterConfig,
+		private readonly exitTransport = new BrowserExitTransport(),
+	) {
 		super({
 			...config,
 			headers: {},
@@ -196,6 +309,9 @@ export class OTLPMetricExporterBrowser extends OTLPMetricExporter {
 	}
 
 	setUnloading(unloading: boolean) {
+		if (unloading && !this.unloading) {
+			this.exitGeneration++
+		}
 		this.unloading = unloading
 	}
 
@@ -204,24 +320,16 @@ export class OTLPMetricExporterBrowser extends OTLPMetricExporter {
 		resultCallback: (result: ExportResult) => void,
 	) {
 		if (this.unloading) {
-			const serialized = JsonMetricsSerializer.serializeRequest(items)
-			if (!serialized || !this.url) {
-				return resultCallback({
-					code: ExportResultCode.FAILED,
-					error: new Error(
-						'keepalive export failed: serializer returned empty or url missing',
-					),
-				})
-			}
-			keepaliveFetchExport(
+			this.exitTransport.send(
 				this.url,
-				serialized,
-				'application/json',
+				JsonMetricsSerializer.serializeRequest(items),
+				'metrics',
 				resultCallback,
 			)
 			return
 		}
 
+		const generation = this.exitGeneration
 		let retries = 0
 		const retry = (result: ExportResult) => {
 			if (result.code === ExportResultCode.SUCCESS) {
@@ -232,7 +340,10 @@ export class OTLPMetricExporterBrowser extends OTLPMetricExporter {
 			retries++
 			// Export failures are the SDK's problem, not the application's:
 			// surface them only in debug mode, and never as recorded logs.
-			if (retries > MAX_PUBLIC_GRAPH_RETRY_ATTEMPTS) {
+			if (
+				generation !== this.exitGeneration ||
+				retries > MAX_PUBLIC_GRAPH_RETRY_ATTEMPTS
+			) {
 				sdkLog(
 					'error',
 					`[@launchdarkly/observability] failed to export OTeL metrics: ${result.error?.message}`,
@@ -249,6 +360,13 @@ export class OTLPMetricExporterBrowser extends OTLPMetricExporter {
 						BASE_DELAY_MS + BACKOFF_DELAY_MS * Math.pow(2, retries),
 					),
 				).then(() => {
+					if (generation !== this.exitGeneration) {
+						resultCallback({
+							code: ExportResultCode.FAILED,
+							error: result.error,
+						})
+						return
+					}
 					sdkLog(
 						'warn',
 						`[@launchdarkly/observability] retry ${retries}, failed to export OTeL metrics: ${result.error?.message}`,

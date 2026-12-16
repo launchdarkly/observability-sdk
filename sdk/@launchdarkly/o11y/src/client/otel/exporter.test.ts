@@ -8,8 +8,10 @@ import {
 	type MockInstance,
 } from 'vitest'
 import { ExportResultCode } from '@opentelemetry/core'
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http'
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http'
 import {
+	BrowserExitTransport,
 	OTLPMetricExporterBrowser,
 	OTLPTraceExporterBrowserWithXhrRetry,
 } from './exporter'
@@ -94,41 +96,135 @@ describe('OTLPTraceExporterBrowserWithXhrRetry', () => {
 		;(navigator as any).sendBeacon = originalSendBeacon
 	})
 
-	it('falls back to sendBeacon when the keepalive fetch rejects (e.g. keepalive body size overflow)', async () => {
-		// Per WHATWG Fetch §4.6, keepalive body size overflow is an async
-		// promise rejection — not a synchronous throw — so sendBeacon must
-		// be tried from the rejection handler, not from the sync catch.
+	it('does not replay a rejected keepalive fetch through sendBeacon', async () => {
 		fetchSpy.mockRejectedValueOnce(new TypeError('Failed to fetch'))
 		const beaconSpy = vi.fn().mockReturnValue(true)
 		const originalSendBeacon = navigator.sendBeacon
-		;(navigator as any).sendBeacon = beaconSpy
-
-		exporter.setUnloading(true)
-		const result = await new Promise<{ code: ExportResultCode }>(
-			(resolve) => exporter.export([fakeSpan()], resolve),
-		)
-
-		expect(result.code).toBe(ExportResultCode.SUCCESS)
-		expect(beaconSpy).toHaveBeenCalledTimes(1)
-		expect(beaconSpy.mock.calls[0][0]).toBe(TRACES_URL)
-		expect(beaconSpy.mock.calls[0][1]).toBeInstanceOf(Blob)
-		;(navigator as any).sendBeacon = originalSendBeacon
+		navigator.sendBeacon = beaconSpy
+		try {
+			exporter.setUnloading(true)
+			const result = await new Promise<{ code: ExportResultCode }>(
+				(resolve) => exporter.export([fakeSpan()], resolve),
+			)
+			expect(result.code).toBe(ExportResultCode.FAILED)
+			expect(beaconSpy).not.toHaveBeenCalled()
+		} finally {
+			navigator.sendBeacon = originalSendBeacon
+		}
 	})
 
-	it('reports failure when sendBeacon returns false after the fetch rejects', async () => {
-		fetchSpy.mockRejectedValueOnce(new TypeError('Failed to fetch'))
-		const beaconSpy = vi.fn().mockReturnValue(false)
-		const originalSendBeacon = navigator.sendBeacon
-		;(navigator as any).sendBeacon = beaconSpy
+	it('packs whole multibyte spans and accounts for metric exports against the same budget', async () => {
+		const transport = new BrowserExitTransport()
+		const encode = (value: unknown) =>
+			new TextEncoder().encode(JSON.stringify(value))
+		const span = (name: string, length: number) => ({
+			name,
+			value: '界'.repeat(length),
+		})
+		const traceBody = encode({
+			resourceSpans: [
+				{
+					resource: { attributes: [] },
+					scopeSpans: [
+						{
+							scope: { name: 'fixture' },
+							spans: [
+								span('oversize', 20000),
+								span('fits', 13000),
+								span('tail', 5000),
+							],
+						},
+						{
+							scope: { name: 'other scope' },
+							spans: [span('small', 200)],
+						},
+					],
+				},
+			],
+		})
+		const metricBody = encode({
+			resourceMetrics: [
+				{
+					scopeMetrics: [
+						{
+							metrics: [
+								{
+									name: 'too large',
+									description: 'x'.repeat(10000),
+								},
+								{ name: 'fits' },
+							],
+						},
+					],
+				},
+			],
+		})
+		const send = (
+			url: string,
+			body: Uint8Array,
+			kind: 'spans' | 'metrics',
+		) => new Promise((resolve) => transport.send(url, body, kind, resolve))
+		await send(TRACES_URL, traceBody, 'spans')
+		await send(METRICS_URL, metricBody, 'metrics')
 
-		exporter.setUnloading(true)
-		const result = await new Promise<{ code: ExportResultCode }>(
-			(resolve) => exporter.export([fakeSpan()], resolve),
+		const [traces, metrics] = fetchSpy.mock.calls.map(
+			([, init]) => init.body as Blob,
 		)
+		expect(traces.size + metrics.size).toBeLessThanOrEqual(48 * 1024)
+		const exported = (await readJson(traces)).resourceSpans[0].scopeSpans
+		expect(
+			exported.map((scope: { spans: { name: string }[] }) =>
+				scope.spans.map(({ name }) => name),
+			),
+		).toEqual([['fits'], ['small']])
+		expect(
+			(await readJson(metrics)).resourceMetrics[0].scopeMetrics[0]
+				.metrics,
+		).toEqual([{ name: 'fits' }])
+	})
 
-		expect(result.code).toBe(ExportResultCode.FAILED)
-		expect(beaconSpy).toHaveBeenCalledTimes(1)
-		;(navigator as any).sendBeacon = originalSendBeacon
+	it('samples the logical batch before packing complete spans for exit', async () => {
+		const makeSpan = (name: string, id: string, parentSpanId?: string) => {
+			const span = fakeSpan()
+			return {
+				...span,
+				name,
+				parentSpanId,
+				spanContext: () => ({
+					...span.spanContext(),
+					spanId: id.padStart(16, '0'),
+				}),
+			}
+		}
+		const parent = makeSpan('parent', '1')
+		const child = makeSpan('child', '2', parent.spanContext().spanId)
+		const large = {
+			...makeSpan('large', '3'),
+			attributes: { payload: '界'.repeat(20000) },
+		}
+		const small = makeSpan('small', '4')
+		const shouldSample = vi.fn((span) => ({
+			sample: span.name !== 'parent',
+		}))
+		const sampledExporter = new OTLPTraceExporterBrowserWithXhrRetry(
+			{ url: TRACES_URL },
+			{
+				...passthroughSampler,
+				isSamplingEnabled: () => true,
+				shouldSample,
+			},
+		)
+		sampledExporter.setUnloading(true)
+		await new Promise((resolve) =>
+			sampledExporter.export([parent, child, large, small], resolve),
+		)
+		expect(shouldSample).toHaveBeenCalledTimes(4)
+		const body = fetchSpy.mock.calls[0][1].body as Blob
+		const spans = (await readJson(body)).resourceSpans[0].scopeSpans[0]
+			.spans
+		expect(spans.map(({ name }: { name: string }) => name)).toEqual([
+			'small',
+		])
 	})
 
 	it('does not fall back to sendBeacon when the server responds with an error status', async () => {
@@ -145,6 +241,32 @@ describe('OTLPTraceExporterBrowserWithXhrRetry', () => {
 		expect(result.code).toBe(ExportResultCode.FAILED)
 		expect(beaconSpy).not.toHaveBeenCalled()
 		;(navigator as any).sendBeacon = originalSendBeacon
+	})
+
+	it('does not replay an ambiguous active batch after a hide and restore', async () => {
+		vi.useFakeTimers()
+		try {
+			const normal = vi
+				.spyOn(OTLPTraceExporter.prototype, 'export')
+				.mockImplementation((_, done) =>
+					done({
+						code: ExportResultCode.FAILED,
+						error: new Error('response lost'),
+					}),
+				)
+			const done = vi.fn()
+			exporter.export([fakeSpan()], done)
+			exporter.setUnloading(true)
+			exporter.setUnloading(false)
+			await vi.advanceTimersByTimeAsync(30000)
+			expect(normal).toHaveBeenCalledTimes(1)
+			expect(fetchSpy).not.toHaveBeenCalled()
+			expect(done).toHaveBeenCalledWith(
+				expect.objectContaining({ code: ExportResultCode.FAILED }),
+			)
+		} finally {
+			vi.useRealTimers()
+		}
 	})
 
 	it('returns early with no fetch call when sampling drops all items', () => {
@@ -285,6 +407,21 @@ describe('OTLPMetricExporterBrowser export failures', () => {
 		expect(recorded).toHaveLength(0)
 	})
 })
+
+function readJson(blob: Blob) {
+	return new Promise<any>((resolve, reject) => {
+		const reader = new FileReader()
+		reader.onload = () => {
+			try {
+				resolve(JSON.parse(String(reader.result)))
+			} catch (error) {
+				reject(error)
+			}
+		}
+		reader.onerror = () => reject(reader.error)
+		reader.readAsText(blob)
+	})
+}
 
 // Minimal ReadableSpan-shaped object. The default JSON serializer touches a
 // handful of fields on each span; fill in what's needed so serialization

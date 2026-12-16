@@ -15,7 +15,6 @@ import { FetchInstrumentation } from '@opentelemetry/instrumentation-fetch'
 import { XMLHttpRequestInstrumentation } from '@opentelemetry/instrumentation-xml-http-request'
 import { Resource } from '@opentelemetry/resources'
 import {
-	BatchSpanProcessor,
 	type BufferConfig,
 	ConsoleSpanExporter,
 	PropagateTraceHeaderCorsUrls,
@@ -23,6 +22,7 @@ import {
 	SimpleSpanProcessor,
 	Span as SDKSpan,
 	type SpanExporter,
+	type SpanProcessor,
 	StackContextManager,
 	WebTracerProvider,
 } from '@opentelemetry/sdk-trace-web'
@@ -53,10 +53,12 @@ import {
 } from '../types/client'
 import { AggregationTemporalityPreference } from '@opentelemetry/exporter-metrics-otlp-http'
 import {
+	BrowserExitTransport,
 	OTLPMetricExporterBrowser,
 	OTLPTraceExporterBrowserWithXhrRetry,
 	TraceExporterConfig,
 } from './exporter'
+import { BrowserSpanQueue } from './span-queue'
 import { UserInteractionInstrumentation } from './user-interaction'
 import { installXhrRequestCapture } from './xhr-request-capture'
 import {
@@ -260,9 +262,11 @@ export const setupBrowserTracing = (
 			keepAlive: true,
 		},
 	}
+	const exitTransport = new BrowserExitTransport()
 	const exporter = new OTLPTraceExporterBrowserWithXhrRetry(
 		exporterOptions,
 		sampler,
+		exitTransport,
 	)
 
 	// https://opentelemetry.io/docs/specs/otel/logs/sdk/
@@ -271,8 +275,7 @@ export const setupBrowserTracing = (
 		{
 			maxExportBatchSize: 1024, // Default value from SDK is 512
 			maxQueueSize: 2048, // Default value from SDK is 2048
-			exportTimeoutMillis: exporterOptions.timeoutMillis, // Default value from SDK is 30_000
-			scheduledDelayMillis: 5_000, // OTEL default; shorter window reduces data lost to page unload
+			scheduledDelayMillis: 5_000, // Coalesce sparse telemetry at the existing cadence
 		},
 		() => [
 			config.getLDContextKeyAttributes?.(),
@@ -309,6 +312,7 @@ export const setupBrowserTracing = (
 	const meterExporter = createMetricExporter(
 		exporterOptions,
 		config.otlpEndpoint + '/v1/metrics',
+		exitTransport,
 	)
 	const reader = new PeriodicExportingMetricReader({
 		exporter: meterExporter,
@@ -677,6 +681,7 @@ export const setupBrowserTracing = (
 		meterExporter,
 		spanProcessor,
 		() => providers,
+		() => exitTransport.reset(),
 	)
 
 	return providers
@@ -688,16 +693,6 @@ type FlushableSpanProcessor = {
 	setSkipPendingOnFlush: (skip: boolean) => void
 }
 
-// Flush pending spans/metrics when the page is about to be unloaded.
-// Uses visibilitychange and pagehide (not beforeunload) per web.dev guidance:
-// beforeunload is unreliable on mobile and blocks the bfcache, while
-// visibilitychange: hidden covers client-side navigations (including SPA
-// fetch-triggered redirects) and iOS Safari tab switches.
-// The exporter's unloading flag routes the flush through
-// `fetch({ keepalive: true })`, which survives the navigation; XHR does not.
-// Setting skipPendingOnFlush on the span processor prevents forceFlush from
-// awaiting in-flight response-body reads — those won't finish before the page
-// freezes, and spans without body attributes are still worth keeping.
 // Counters and histograms are exported as deltas: each export carries only the
 // increments recorded since the previous one. A page load is a short-lived
 // stream, so cumulative totals would leave the backend nothing but a baseline
@@ -706,12 +701,16 @@ type FlushableSpanProcessor = {
 export const createMetricExporter = (
 	exporterOptions: TraceExporterConfig,
 	url: string,
+	exitTransport?: BrowserExitTransport,
 ) =>
-	new OTLPMetricExporterBrowser({
-		...exporterOptions,
-		url,
-		temporalityPreference: AggregationTemporalityPreference.DELTA,
-	})
+	new OTLPMetricExporterBrowser(
+		{
+			...exporterOptions,
+			url,
+			temporalityPreference: AggregationTemporalityPreference.DELTA,
+		},
+		exitTransport,
+	)
 
 export const registerFlushOnUnload = (
 	traceExporter: FlushableExporter,
@@ -721,42 +720,61 @@ export const registerFlushOnUnload = (
 		tracerProvider?: FlushableProvider
 		meterProvider?: FlushableProvider
 	},
+	resetExitBudget = () => {},
 ): (() => void) => {
 	if (typeof document === 'undefined' || typeof window === 'undefined') {
 		return () => {}
 	}
 
+	let hidden = false
+	let metricFlush: Promise<void> | undefined
 	const flush = () => {
-		traceExporter.setUnloading(true)
-		metricExporter.setUnloading(true)
-		spanProcessor.setSkipPendingOnFlush(true)
+		if (!hidden) {
+			hidden = true
+			traceExporter.setUnloading(true)
+			metricExporter.setUnloading(true)
+			spanProcessor.setSkipPendingOnFlush(true)
+		}
 		const current = getProviders()
-		// Fire and forget: the browser will not wait for these promises, but
-		// keepalive fetches remain in flight after the page unloads.
+		// Trace handoff is synchronous. Metrics collect asynchronously and
+		// take the remaining capacity. Coalesce concurrent delta collections
+		// while allowing pagehide to pick up data recorded since an earlier hide.
 		void current.tracerProvider?.forceFlush().catch(() => {})
-		void current.meterProvider?.forceFlush().catch(() => {})
+		metricFlush ??= current.meterProvider
+			?.forceFlush()
+			.catch(() => {})
+			.finally(() => {
+				metricFlush = undefined
+			})
+	}
+
+	const restore = () => {
+		if (!hidden) {
+			return
+		}
+		hidden = false
+		resetExitBudget()
+		traceExporter.setUnloading(false)
+		metricExporter.setUnloading(false)
+		spanProcessor.setSkipPendingOnFlush(false)
 	}
 
 	const onVisibilityChange = () => {
 		if (document.visibilityState === 'hidden') {
 			flush()
 		} else if (document.visibilityState === 'visible') {
-			// Restored from bfcache (or tab refocused) — resume normal XHR
-			// exports so retries work against backpressure.
-			traceExporter.setUnloading(false)
-			metricExporter.setUnloading(false)
-			spanProcessor.setSkipPendingOnFlush(false)
+			restore()
 		}
 	}
 
-	const onPageHide = () => flush()
-
 	document.addEventListener('visibilitychange', onVisibilityChange)
-	window.addEventListener('pagehide', onPageHide)
+	window.addEventListener('pagehide', flush)
+	window.addEventListener('pageshow', onVisibilityChange)
 
 	return () => {
 		document.removeEventListener('visibilitychange', onVisibilityChange)
-		window.removeEventListener('pagehide', onPageHide)
+		window.removeEventListener('pagehide', flush)
+		window.removeEventListener('pageshow', onVisibilityChange)
 	}
 }
 
@@ -776,7 +794,8 @@ export const setSessionSpanAttributes = (span: api.Span): void => {
 	}
 }
 
-export class CustomBatchSpanProcessor extends BatchSpanProcessor {
+export class CustomBatchSpanProcessor implements SpanProcessor {
+	private readonly queue: BrowserSpanQueue
 	private _pendingSpans = new Set<Promise<void>>()
 	// When set, forceFlush/shutdown return immediately without waiting for
 	// in-flight response-body reads. Used on page unload where waiting risks
@@ -785,6 +804,7 @@ export class CustomBatchSpanProcessor extends BatchSpanProcessor {
 
 	setSkipPendingOnFlush(skip: boolean) {
 		this._skipPendingOnFlush = skip
+		this.queue.setHidden(skip)
 	}
 
 	constructor(
@@ -797,10 +817,10 @@ export class CustomBatchSpanProcessor extends BatchSpanProcessor {
 			| undefined
 		)[],
 	) {
-		super(exporter, config)
+		this.queue = new BrowserSpanQueue(exporter, config)
 	}
 
-	onStart(span: SDKSpan, parentContext: Context): void {
+	onStart(span: SDKSpan, _parentContext: Context): void {
 		setSessionSpanAttributes(span)
 		// Applied at start so they reach every span, including the
 		// auto-instrumented ones (document load, fetch/XHR, clicks, page
@@ -813,7 +833,6 @@ export class CustomBatchSpanProcessor extends BatchSpanProcessor {
 				}
 			}
 		}
-		super.onStart(span, parentContext)
 	}
 
 	onEnd(span: ReadableSpan): void {
@@ -834,14 +853,23 @@ export class CustomBatchSpanProcessor extends BatchSpanProcessor {
 		// (started in applyCustomAttributesOnSpan), wait for it to
 		// resolve and assign the attributes before exporting.
 		const key = spanKey(span)
-		const pending = pendingResponseAttributes.get(key)
-		if (pending) {
-			const completion = pending
-				.catch((e) => {
+		const response = pendingResponseAttributes.get(key)
+		const resource = span.resource.asyncAttributesPending
+			? span.resource.waitForAsyncAttributes?.()
+			: undefined
+		if (response || resource) {
+			const completion = Promise.allSettled([response, resource])
+				.then((results) => {
+					const failure = results.find(
+						(result) => result.status === 'rejected',
+					)
+					if (!failure) {
+						return
+					}
 					sdkLog(
 						'warn',
-						'[CustomBatchSpanProcessor] Failed to capture response body attributes',
-						e,
+						'[CustomBatchSpanProcessor] Failed to enrich span',
+						failure.reason,
 					)
 				})
 				.finally(() => {
@@ -850,28 +878,32 @@ export class CustomBatchSpanProcessor extends BatchSpanProcessor {
 					// Re-check RECORD_ATTRIBUTE in case the sanitizer
 					// returned null and marked the span as not-to-record.
 					if (span.attributes[RECORD_ATTRIBUTE] !== false) {
-						super.onEnd(span)
+						this.queue.add(span)
 					}
 				})
 			this._pendingSpans.add(completion)
 			return
 		}
 
-		super.onEnd(span)
+		this.queue.add(span)
 	}
 
-	override async shutdown(): Promise<void> {
+	async shutdown(): Promise<void> {
 		if (!this._skipPendingOnFlush) {
 			await Promise.allSettled(this._pendingSpans)
 		}
-		return super.shutdown()
+		return this.queue.shutdown()
 	}
 
-	override async forceFlush(): Promise<void> {
+	async forceFlush(): Promise<void> {
 		if (!this._skipPendingOnFlush) {
 			await Promise.allSettled(this._pendingSpans)
 		}
-		return super.forceFlush()
+		if (this._skipPendingOnFlush) {
+			this.queue.flushHidden()
+			return
+		}
+		return this.queue.forceFlush()
 	}
 }
 

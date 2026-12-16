@@ -80,6 +80,21 @@ describe('registerFlushOnUnload', () => {
 		expect(meterProvider.forceFlush).toHaveBeenCalledTimes(1)
 	})
 
+	it('coalesces overlapping metric flushes and reopens on pageshow', async () => {
+		setVisibility('hidden')
+		document.dispatchEvent(new Event('visibilitychange'))
+		window.dispatchEvent(new Event('pagehide'))
+		expect(tracerProvider.forceFlush).toHaveBeenCalledTimes(2)
+		expect(meterProvider.forceFlush).toHaveBeenCalledTimes(1)
+		await new Promise((resolve) => setTimeout(resolve, 0))
+
+		setVisibility('visible')
+		window.dispatchEvent(new Event('pageshow'))
+		expect(traceExporter.setUnloading).toHaveBeenLastCalledWith(false)
+		window.dispatchEvent(new Event('pagehide'))
+		expect(meterProvider.forceFlush).toHaveBeenCalledTimes(2)
+	})
+
 	it('does not flush on visibilitychange → visible', () => {
 		setVisibility('visible')
 		document.dispatchEvent(new Event('visibilitychange'))
