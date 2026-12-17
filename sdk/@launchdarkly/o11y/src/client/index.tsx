@@ -158,6 +158,7 @@ export type HighlightClassOptions = {
 	consoleMethodsToRecord?: ConsoleMethods[]
 	recordLaunchDarklySdkLogs?: boolean
 	privacySetting?: PrivacySettingOption
+	isRecordableText?: (text: string) => boolean
 	maskAllInputs?: boolean
 	maskInputOptions?: MaskInputOptions
 	maskPiiText?: boolean
@@ -892,6 +893,7 @@ SessionSecureID: ${this.sessionData.sessionSecureID}`,
 					this.privacySetting,
 					this.options.maskPiiText,
 				),
+				isRecordableText: this.options.isRecordableText,
 				maskAllInputs,
 				maskInputOptions: maskInputOptions,
 				maskTextClass: this.options.maskTextClass,

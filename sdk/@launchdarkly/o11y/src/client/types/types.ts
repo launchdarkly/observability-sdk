@@ -253,6 +253,14 @@ export type HighlightOptions = CommonOptions & {
 	privacySetting?: PrivacySettingOption
 
 	/**
+	 * Called with trimmed text and text-attribute values that the privacy setting
+	 * would otherwise obfuscate. Return `true` to record the value as-is.
+	 * In strict mode, text attributes such as `aria-label`, `title`,
+	 * `placeholder`, and `alt` are also obfuscated.
+	 */
+	isRecordableText?: (text: string) => boolean
+
+	/**
 	 * Specifies whether to record canvas elements or not.
 	 * @default false
 	 */
