@@ -1,5 +1,5 @@
 import { _webBackendUrl } from '@launchdarkly/observability-react-native';
-import WebRecord from '@launchdarkly/session-replay';
+import WebRecord, { LDRecord } from '@launchdarkly/session-replay';
 import {
   configureSessionReplay,
   createSessionReplayPlugin,
@@ -63,14 +63,53 @@ describe('web session replay backend', () => {
       backendUrl: 'https://pub.old.example.com',
     });
   });
+});
 
-  it('routes configureSessionReplay to the Observability backend', async () => {
+describe('configureSessionReplay', () => {
+  // `configureSessionReplay` keeps module state, so each test loads a fresh copy.
+  function freshReplay(): typeof import('../replay.web') {
+    let replay!: typeof import('../replay.web');
+    jest.isolateModules(() => {
+      replay = require('../replay.web');
+    });
+    return replay;
+  }
+
+  it('reads the Observability backend when replay starts, not when configured', async () => {
+    const replay = freshReplay();
+    await replay.configureSessionReplay('mob-key');
+    expect(recorder).not.toHaveBeenCalled();
+
+    // The Observability plugin is created after configureSessionReplay.
     webBackendUrl.mockReturnValue('https://pub.staging.example.com');
-    await configureSessionReplay('mob-key');
+    await replay.initializeSessionReplay();
 
+    expect(recorder).toHaveBeenCalledTimes(1);
     expect(recorder).toHaveBeenCalledWith({
       backendUrl: 'https://pub.staging.example.com',
       manualStart: true,
     });
+    expect(LDRecord.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('boots the recorder once across starts', async () => {
+    const replay = freshReplay();
+    await replay.configureSessionReplay('mob-key', { isEnabled: false });
+    await replay.initializeSessionReplay();
+    expect(recorder).not.toHaveBeenCalled();
+    expect(LDRecord.start).not.toHaveBeenCalled();
+
+    await replay.startSessionReplay();
+    await replay.stopSessionReplay();
+    await replay.startSessionReplay();
+
+    expect(recorder).toHaveBeenCalledTimes(1);
+    expect(LDRecord.start).toHaveBeenCalledTimes(2);
+  });
+
+  it('still rejects an empty mobile key', async () => {
+    await expect(configureSessionReplay(' ')).rejects.toThrow(
+      'non-empty mobile key'
+    );
   });
 });

@@ -22,7 +22,10 @@ import {
 const MOBILE_KEY_REQUIRED_MESSAGE =
   'Session replay requires a non-empty mobile key. Provide metadata.sdkKey or metadata.mobileKey when initializing the LaunchDarkly client.';
 
-let configured: { isEnabled: boolean } | undefined;
+let configured:
+  | { isEnabled: boolean; key: string; options: SessionReplayOptions }
+  | undefined;
+let recorderBooted = false;
 
 // Uploads go to the observability backend, like on iOS and Android. The deprecated replay
 // `backendUrl` applies only when no observability is configured.
@@ -54,24 +57,33 @@ export function configureSessionReplay(
     return Promise.reject(new Error(MOBILE_KEY_REQUIRED_MESSAGE));
   }
   if (configured) return Promise.resolve();
-  configured = { isEnabled: options.isEnabled !== false };
+  configured = { isEnabled: options.isEnabled !== false, key, options };
+  return Promise.resolve();
+}
+
+// Booted on the first start, not in configureSessionReplay: the `Observability` plugin, whose
+// backend replay uploads to, is often created after configureSessionReplay is called.
+function bootConfiguredRecorder(): void {
+  if (!configured || recorderBooted) return;
+  recorderBooted = true;
   new WebRecord({
-    ...recordOptions(options),
+    ...recordOptions(configured.options),
     manualStart: true,
   }).getHooks?.({
     sdk: { name: '@launchdarkly/session-replay-react-native', version: '' },
-    sdkKey: key,
+    sdkKey: configured.key,
   } as any);
-  return Promise.resolve();
 }
 
 export async function initializeSessionReplay(): Promise<void> {
   if (configured?.isEnabled) {
+    bootConfiguredRecorder();
     await LDRecord.start();
   }
 }
 
 export async function startSessionReplay(): Promise<void> {
+  bootConfiguredRecorder();
   await LDRecord.start();
 }
 
