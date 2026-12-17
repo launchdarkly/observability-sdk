@@ -33,7 +33,7 @@ class LDObservabilityReactNativeModule(reactContext: ReactApplicationContext) :
     }
     NativeObservability.start(
       application = application,
-      activity = reactApplicationContext.getCurrentActivity(),
+      currentActivity = { reactApplicationContext.getCurrentActivity() },
       mobileKey = key,
       observability = observability.toHashMap(),
       replay = replay?.toHashMap(),

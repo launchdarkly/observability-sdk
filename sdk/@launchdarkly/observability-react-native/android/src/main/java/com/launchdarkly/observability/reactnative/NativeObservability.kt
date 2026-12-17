@@ -51,7 +51,7 @@ internal object NativeObservability {
 
     fun start(
         application: Application,
-        activity: Activity?,
+        currentActivity: () -> Activity?,
         mobileKey: String,
         observability: Map<String, Any?>,
         replay: Map<String, Any?>?,
@@ -82,11 +82,16 @@ internal object NativeObservability {
                 )
                 started = true
                 replayInstalled = replay != null
-                // React Native usually starts after the host Activity was created, so session
-                // replay missed its onActivityCreated(). Without this the replay is black.
+                // React Native usually starts after the host Activity started, so session replay
+                // missed its lifecycle callbacks (touch capture and the first screen view).
+                // Read the activity here, on the main thread right after init: an activity that
+                // resumes later reaches replay's callbacks, and one that resumed while this start
+                // was queued is already current. Read earlier, on the module thread, it could be
+                // null yet resume before init and be missed both ways.
                 // The SDK is already running, so a failure here must not fail the start: JS would
                 // fall back to its own exporters and deliver everything twice.
-                if (replayInstalled && activity != null) {
+                val activity = if (replayInstalled) currentActivity() else null
+                if (activity != null) {
                     runCatching { LDReplay.registerActivity(activity) }
                         .onFailure { Log.w(TAG, "registering the current activity with session replay failed", it) }
                 }
