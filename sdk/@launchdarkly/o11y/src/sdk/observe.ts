@@ -510,7 +510,11 @@ export class ObserveSDK implements Observe {
 				...(this._ldContextKeys ?? {}),
 				...metadata,
 			})
-			if (this._options.reportConsoleErrors && level === 'error') {
+			if (
+				this._options.reportConsoleErrors &&
+				this._options.enableErrorRecording !== false &&
+				level === 'error'
+			) {
 				const err = new Error(msg)
 				span?.recordException(err)
 				span?.setStatus({
@@ -884,6 +888,8 @@ export class ObserveSDK implements Observe {
 	}
 
 	private setupListeners() {
+		const recordErrors = this._options.enableErrorRecording !== false
+		const recordMetrics = this._options.enableMetricsRecording !== false
 		if (!this._options.disableConsoleRecording) {
 			ConsoleListener(
 				(c: ConsoleMessage) => {
@@ -901,6 +907,7 @@ export class ObserveSDK implements Observe {
 					logger: 'console',
 					recordLaunchDarklySdkLogs:
 						this._options.recordLaunchDarklySdkLogs,
+					recordUncaughtErrors: recordErrors,
 					stringifyOptions: {
 						depthOfLimit: 10,
 						numOfKeysLimit: 100,
@@ -909,7 +916,10 @@ export class ObserveSDK implements Observe {
 				},
 			)
 		}
-		if (this._options.enablePerformanceRecording !== false) {
+		if (
+			recordMetrics &&
+			this._options.enablePerformanceRecording !== false
+		) {
 			PerformanceListener((payload: PerformancePayload) => {
 				Object.entries(payload)
 					.filter(([name]) => name !== 'relativeTimestamp')
@@ -944,34 +954,81 @@ export class ObserveSDK implements Observe {
 				this._options.sanitizeUrl,
 			)
 		}
-		ErrorListener(
-			(e: ErrorMessage) => {
-				if (
-					ERRORS_TO_IGNORE.includes(e.event) ||
-					ERROR_PATTERNS_TO_IGNORE.some((pattern) =>
-						e.event.includes(pattern),
-					)
-				) {
-					return
-				}
-				const err = new Error(e.event)
-				err.stack = stringify(e.stackTrace.map((s) => s.toString()))
-				let payload: { [key: string]: string } = {}
-				try {
-					if (e.payload) {
-						payload = JSON.parse(e.payload)
+		if (recordErrors) {
+			ErrorListener(
+				(e: ErrorMessage) => {
+					if (
+						ERRORS_TO_IGNORE.includes(e.event) ||
+						ERROR_PATTERNS_TO_IGNORE.some((pattern) =>
+							e.event.includes(pattern),
+						)
+					) {
+						return
 					}
-				} catch (e) {}
-				this._recordErrorMessage(
-					{ ...e, error: e.error ?? err },
-					payload,
-				)
-			},
-			{
-				enablePromisePatch: !!this._options.enablePromisePatch,
-				sanitizeUrl: this._options.sanitizeUrl,
-			},
-		)
+					const err = new Error(e.event)
+					err.stack = stringify(e.stackTrace.map((s) => s.toString()))
+					let payload: { [key: string]: string } = {}
+					try {
+						if (e.payload) {
+							payload = JSON.parse(e.payload)
+						}
+					} catch (e) {}
+					this._recordErrorMessage(
+						{ ...e, error: e.error ?? err },
+						payload,
+					)
+				},
+				{
+					enablePromisePatch: !!this._options.enablePromisePatch,
+					sanitizeUrl: this._options.sanitizeUrl,
+				},
+			)
+		}
+		if (recordMetrics) {
+			this.setupMetricListeners()
+		}
+		if (this._options.enableReportingObserver !== false) {
+			ReportingObserverListener(
+				(report) => {
+					const attributes: Attributes = {
+						...report.attributes,
+						[SemanticAttributes.ATTR_URL_PATH]: recordedUrl(
+							window.location.pathname,
+							this._options.sanitizeUrl,
+						),
+					}
+					if (report.kind === 'log') {
+						this._recordLog(
+							report.message,
+							report.level ?? 'warn',
+							attributes,
+						)
+					} else if (recordErrors) {
+						const err = new Error(report.message)
+						this.recordError(
+							err,
+							undefined,
+							Object.fromEntries(
+								Object.entries(attributes).map(([k, v]) => [
+									k,
+									v === undefined ? '' : String(v),
+								]),
+							),
+							'reporting-observer',
+							'custom',
+						)
+					}
+				},
+				{
+					cspViolationsAsErrors:
+						this._options.reportCspViolationsAsErrors === true,
+					sanitizeUrl: this._options.sanitizeUrl,
+				},
+			)
+		}
+	}
+
+	private setupMetricListeners() {
 		WebVitalsListener((data) => {
 			const { name, value } = data
 			const { hostname, pathname, href } = window.location
@@ -1123,45 +1180,6 @@ export class ObserveSDK implements Observe {
 					attributes,
 				})
 			})
-		}
-		if (this._options.enableReportingObserver !== false) {
-			ReportingObserverListener(
-				(report) => {
-					const attributes: Attributes = {
-						...report.attributes,
-						[SemanticAttributes.ATTR_URL_PATH]: recordedUrl(
-							window.location.pathname,
-							this._options.sanitizeUrl,
-						),
-					}
-					if (report.kind === 'log') {
-						this._recordLog(
-							report.message,
-							report.level ?? 'warn',
-							attributes,
-						)
-					} else {
-						const err = new Error(report.message)
-						this.recordError(
-							err,
-							undefined,
-							Object.fromEntries(
-								Object.entries(attributes).map(([k, v]) => [
-									k,
-									v === undefined ? '' : String(v),
-								]),
-							),
-							'reporting-observer',
-							'custom',
-						)
-					}
-				},
-				{
-					cspViolationsAsErrors:
-						this._options.reportCspViolationsAsErrors === true,
-					sanitizeUrl: this._options.sanitizeUrl,
-				},
-			)
 		}
 	}
 

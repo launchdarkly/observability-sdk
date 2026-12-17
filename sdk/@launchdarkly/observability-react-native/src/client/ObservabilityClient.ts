@@ -1,3 +1,4 @@
+import type { LDContext } from '@launchdarkly/js-sdk-common'
 import type {
 	Attributes,
 	AttributeValue,
@@ -81,10 +82,14 @@ export class ObservabilityClient {
 	constructor(
 		private readonly sdkKey: string,
 		options: ReactNativeOptions = {},
+		getContext?: () => LDContext | undefined,
 	) {
 		this.options = this.mergeOptions(sdkKey, options)
 		this.sessionManager = new SessionManager(this.options)
-		this.instrumentationManager = new InstrumentationManager(this.options)
+		this.instrumentationManager = new InstrumentationManager(
+			this.options,
+			getContext,
+		)
 		// Init is async (it resolves any persisted session from storage before
 		// building the OTel resource). Callers await readiness via
 		// whenInitialized(); LDObserve buffers calls until then.
@@ -263,34 +268,40 @@ export class ObservabilityClient {
 		error: Error,
 		attributes?: Attributes,
 		options?: { span: OtelSpan },
+		snapshot?: Attributes,
 	): void {
 		if (this.options.disableErrorTracking) return
-		this.instrumentationManager.recordError(error, attributes, options)
+		this.instrumentationManager.recordError(
+			error,
+			attributes,
+			options,
+			snapshot,
+		)
 	}
 
-	public recordMetric(metric: Metric): void {
+	public recordMetric(metric: Metric, snapshot?: Attributes): void {
 		if (this.options.disableMetrics) return
-		this.instrumentationManager.recordMetric(metric)
+		this.instrumentationManager.recordMetric(metric, snapshot)
 	}
 
-	public recordCount(metric: Metric): void {
+	public recordCount(metric: Metric, snapshot?: Attributes): void {
 		if (this.options.disableMetrics) return
-		this.instrumentationManager.recordCount(metric)
+		this.instrumentationManager.recordCount(metric, snapshot)
 	}
 
-	public recordIncr(metric: Metric): void {
+	public recordIncr(metric: Metric, snapshot?: Attributes): void {
 		if (this.options.disableMetrics) return
-		this.instrumentationManager.recordIncr(metric)
+		this.instrumentationManager.recordIncr(metric, snapshot)
 	}
 
-	public recordHistogram(metric: Metric): void {
+	public recordHistogram(metric: Metric, snapshot?: Attributes): void {
 		if (this.options.disableMetrics) return
-		this.instrumentationManager.recordHistogram(metric)
+		this.instrumentationManager.recordHistogram(metric, snapshot)
 	}
 
-	public recordUpDownCounter(metric: Metric): void {
+	public recordUpDownCounter(metric: Metric, snapshot?: Attributes): void {
 		if (this.options.disableMetrics) return
-		this.instrumentationManager.recordUpDownCounter(metric)
+		this.instrumentationManager.recordUpDownCounter(metric, snapshot)
 	}
 
 	public async flush(): Promise<void> {
@@ -301,9 +312,15 @@ export class ObservabilityClient {
 		message: any,
 		level: string,
 		attributes?: Attributes,
+		snapshot?: Attributes,
 	): void {
 		if (this.options.disableLogs) return
-		this.instrumentationManager.recordLog(message, level, attributes)
+		this.instrumentationManager.recordLog(
+			message,
+			level,
+			attributes,
+			snapshot,
+		)
 	}
 
 	public setAttributes(
@@ -316,17 +333,23 @@ export class ObservabilityClient {
 		this.instrumentationManager.removeAttributes(keys)
 	}
 
-	public setContextKeys(contextKeys: Attributes): void {
-		this.instrumentationManager.setContextKeyAttributes(contextKeys)
+	public getContextKeyAttributes(): Attributes {
+		return this.instrumentationManager.getContextKeyAttributes()
 	}
 
 	public track(
 		key: string,
 		properties?: TrackProperties,
 		metricValue?: number,
+		snapshot?: Attributes,
 	): void {
 		if (this.options.disableTraces) return
-		this.instrumentationManager.track(key, properties, metricValue)
+		this.instrumentationManager.track(
+			key,
+			properties,
+			metricValue,
+			snapshot,
+		)
 	}
 
 	public parseHeaders(headers: Record<string, string>): RequestContext {
@@ -342,6 +365,7 @@ export class ObservabilityClient {
 		headers: Record<string, string>,
 		cb: (span: OtelSpan) => any,
 		options?: SpanOptions,
+		ctx?: Context,
 	): any {
 		if (this.options.disableTraces) {
 			return cb({} as OtelSpan)
@@ -352,6 +376,7 @@ export class ObservabilityClient {
 			headers,
 			cb,
 			options,
+			ctx,
 		)
 	}
 
@@ -359,6 +384,7 @@ export class ObservabilityClient {
 		spanName: string,
 		headers: Record<string, string>,
 		options?: SpanOptions,
+		ctx?: Context,
 	): OtelSpan {
 		if (this.options.disableTraces) {
 			return {} as OtelSpan
@@ -368,6 +394,7 @@ export class ObservabilityClient {
 			spanName,
 			headers,
 			options,
+			ctx,
 		)
 	}
 

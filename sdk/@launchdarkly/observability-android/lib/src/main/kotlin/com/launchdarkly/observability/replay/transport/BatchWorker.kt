@@ -17,7 +17,9 @@ internal class BatchWorker(
     private val eventQueue: EventQueue,
     private val logger: ObserveLogger,
     dispatcherProvider: DispatcherProvider = DispatcherProviderHolder.current,
+    intervalMillis: Long = INTERVAL_MS,
 ) {
+    private val intervalMillis = intervalMillis.takeIf { it > 0 } ?: INTERVAL_MS
     private val scope = CoroutineScope(dispatcherProvider.default + SupervisorJob())
     private val ioDispatcher = dispatcherProvider.io
     private val lock = Any()
@@ -38,7 +40,7 @@ internal class BatchWorker(
             logger.info("$LOG_TAG start")
             if (flushableWorker == null) {
                 flushableWorker = FlushableWorker(
-                    intervalMillis = INTERVAL_MS,
+                    intervalMillis = intervalMillis,
                     scope = scope,
                     work = ::sendQueueItems,
                 )
