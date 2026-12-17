@@ -125,7 +125,8 @@ new Observability({
 ```
 
 JavaScript hands spans to the native SDK in batches, so a span still waiting in a JavaScript batch
-when the app dies is lost. Session replay is not stored. On web the option is ignored.
+when the app dies is lost. Session replay is not stored. The option is ignored on web and when the
+SDK falls back to exporting from JavaScript (no native module, for example in Expo Go).
 
 ### Logs, exceptions, screen views and clicks
 
@@ -159,7 +160,8 @@ await LDObserve.initStandalone('YOUR_MOBILE_KEY', {
 });
 ```
 
-On web, standalone session replay needs `@launchdarkly/session-replay` installed.
+On web, standalone session replay runs in the browser SDK, `@launchdarkly/session-replay`, which is
+installed with this package.
 
 ### Attributes on all telemetry
 
@@ -231,7 +233,7 @@ documentation, or you need to hand a `Tracer` to a third-party library,
 — a standard OpenTelemetry [`Tracer`](https://open-telemetry.github.io/opentelemetry-js/interfaces/_opentelemetry_api.Tracer.html)
 plus the async-safe `withSpan` helper. It is wired to the same exporter and
 sampler as the rest of the SDK. It is always safe to call — before the SDK
-finishes initializing (or when `disableTraces` is set) it returns a no-op tracer.
+finishes initializing (or when `traces: { includeSpans: false }` is set) it returns a no-op tracer.
 
 ```typescript
 import { LDObserve } from '@launchdarkly/observability-react-native';
@@ -259,6 +261,31 @@ await tracer.withSpan('LoadProducts', async (scope) => {
 > after an `await`. Use `tracer.withSpan` / `scope.child` (or
 > `LDObserve.withSpan`) for nested async work. See the
 > [Tracing Guide](guides/tracing.md) for details.
+
+## Upgrading from 0.22.x and earlier
+
+Earlier versions exported everything from JavaScript. This version starts the native iOS and
+Android SDKs, so:
+
+- **Rebuild the app.** The package now contains a native module. Run `pod install` and rebuild the
+  iOS and Android apps; a JavaScript reload doesn't load it. It needs React Native 0.75 or later
+  (previously 0.70) and Xcode 26 or later, see [iOS](#ios). Without the native module, for example
+  in Expo Go, the SDK exports from JavaScript as before.
+- **Option names.** Your existing options keep working. Deprecated names are listed under
+  [Options](#options) with their replacements.
+- **`serviceVersion` default.** On iOS and Android it now defaults to the app's version
+  (`CFBundleShortVersionString` on iOS, `versionName` on Android) instead of `'1.0.0'`. Web and the
+  JavaScript fallback still default to `'1.0.0'`. Set `serviceVersion` if your dashboards filter on
+  the old value.
+- **Sessions.** On iOS and Android the native SDK owns the session and starts a new one after the
+  app has been in the background for `sessionBackgroundTimeout`. `sessionTimeout` is used as that
+  value when `sessionBackgroundTimeout` is unset.
+- **`stop()` vs `shutdown()`.** `LDObserve.stop()` stops only the JavaScript side; on iOS and
+  Android the native SDK keeps recording app lifecycle, taps and session replay. To stop
+  everything, call `LDObserve.shutdown()`. It can't be restarted in the same app process.
+- **Session replay.** Update `@launchdarkly/session-replay-react-native` at the same time; it now
+  runs in this package's native module. See its
+  [upgrade notes](../react-native-ld-session-replay/README.md#upgrading-from-025x-and-earlier).
 
 ## Guides
 

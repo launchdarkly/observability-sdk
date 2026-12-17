@@ -195,14 +195,14 @@ Expo SDK `51+` is supported. Session replay runs in the **native module** shippe
 
 ### Passing version information
 
-The SDK does not read any version from the Expo runtime automatically — it only
-uses the `serviceVersion` string you pass, which defaults to `'1.0.0'` when unset.
-To attribute telemetry to a specific build, read the version from Expo and pass it
-into the plugins yourself.
+On iOS and Android, `serviceVersion` defaults to the app's version
+(`CFBundleShortVersionString` on iOS, `versionName` on Android), the same version users see in the
+app store listing. Development and EAS builds need no setup. On web, and when observability falls
+back to exporting from JavaScript (for example in Expo Go), it defaults to `'1.0.0'`.
 
-Read the store-visible app version with
-[`expo-application`](https://docs.expo.dev/versions/latest/sdk/application/) and
-set it as `serviceVersion` on the observability plugin:
+To report the same version everywhere, read it with
+[`expo-application`](https://docs.expo.dev/versions/latest/sdk/application/) and set it as
+`serviceVersion` on the observability plugin:
 
 ```tsx
 import * as Application from 'expo-application';
@@ -220,15 +220,15 @@ const observability = new Observability({
 const sessionReplay = createSessionReplayPlugin({ isEnabled: true });
 ```
 
-`Application.nativeApplicationVersion` maps to `CFBundleShortVersionString` on iOS
-and `versionName` on Android — the same version users see in the app store listing.
+`Application.nativeApplicationVersion` maps to the same `CFBundleShortVersionString` / `versionName`
+values the native default uses.
 
 ### Over-the-air (OTA) updates
 
 If you ship over-the-air updates with
 [Expo Updates](https://docs.expo.dev/versions/latest/sdk/updates/), the native app
 version stays fixed across updates, so pass the update identifiers as extra
-`resourceAttributes` on the observability plugin to tell builds apart:
+`attributes` on the observability plugin to tell builds apart:
 
 ```tsx
 import * as Application from 'expo-application';
@@ -237,7 +237,7 @@ import * as Updates from 'expo-updates';
 const observability = new Observability({
   serviceName: 'my-expo-app',
   serviceVersion: Application.nativeApplicationVersion ?? '1.0.0',
-  resourceAttributes: {
+  attributes: {
     'ota.update_id': Updates.updateId ?? 'embedded',
     'ota.runtime_version': Updates.runtimeVersion ?? undefined,
   },
@@ -344,6 +344,27 @@ may be flattened away, or a component that doesn't forward `nativeID`.
 The click id is a dedicated channel: unlike `testID`, it is not overloaded with e2e testing and is
 never stripped by session-replay privacy masking. When an element also has a `testID`, the click id
 (`<LDClick>` or `nativeID`) takes precedence for `event.id`.
+
+## Upgrading from 0.25.x and earlier
+
+Session replay now runs in the native module of `@launchdarkly/observability-react-native` instead
+of its own, so observability and replay share one native SDK and one `session.id`.
+
+- **Update both packages together.** This version needs `@launchdarkly/observability-react-native`
+  0.23.0 or later.
+- **Rebuild the app.** This package no longer ships native code. Run `pod install` and do a clean
+  build. If your Podfile names the old `SessionReplayReactNative` pod (for example to set
+  `:modular_headers`), remove it, or rename it to `LDObservabilityReactNative`. iOS builds need
+  Xcode 26 or later.
+- **Configure replay before the native SDK starts.** Passing `createSessionReplayPlugin()` in the
+  client's `plugins` list handles this. If you call `configureSessionReplay()` yourself, call it
+  before the client registers the `Observability` plugin or `LDObserve.initStandalone()` runs;
+  afterwards it rejects. See [Usage](#usage).
+- **`sessionId` is ignored.** The native SDK owns the session.
+- **Option names.** The flat privacy fields (`maskTextInputs`, `maskLabels`, `maskImages`,
+  `maskWebViews`, `minimumAlpha`, `maskTestIDs`, `unmaskTestIDs`) still work, but are deprecated in
+  favor of `privacy`. `serviceVersion`, `otlpEndpoint` and `backendUrl` belong on the
+  `Observability` plugin; here they apply only when no `Observability` plugin is registered.
 
 ## Troubleshooting
 
