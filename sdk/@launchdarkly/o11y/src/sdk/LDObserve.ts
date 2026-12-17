@@ -14,6 +14,7 @@ import { BufferedClass, type BufferedLoadOptions } from './buffer'
 import { getNoopSpan } from '../client/otel/utils'
 import { ConsoleMethods } from '../client/types/client'
 import { internalLogOnce } from './util'
+import { getPersistentSessionSecureID } from '../client/utils/sessionStorage/highlightSession'
 
 /**
  * Resolves the span callback from whichever argument position it was passed in,
@@ -197,6 +198,16 @@ class _LDObserve extends BufferedClass<Observe> implements Observe {
 		return this._isLoaded
 			? this._callSdk('getLDContextKeyAttributes', [])
 			: undefined
+	}
+
+	/**
+	 * The current session id, the `highlight.session_id` attached to telemetry.
+	 * Undefined until the observability plugin has initialized: before that,
+	 * storage may still hold the previous page's session.
+	 */
+	getSessionId(): string | undefined {
+		if (!this._isLoaded) return undefined
+		return getPersistentSessionSecureID() || undefined
 	}
 }
 

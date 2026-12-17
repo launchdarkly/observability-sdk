@@ -309,9 +309,12 @@ export class ObservabilityClient implements PublicOf<NativeObservabilityClient> 
 		return trace.setSpan(context.active(), span)
 	}
 
-	/** The web SDK keeps its session internally; read it from `LDRecord.getSession()` instead. */
+	/** The browser SDK's session: the `highlight.session_id` on web telemetry and replays. */
 	getSessionInfo(): SessionInfo {
-		return { sessionId: '', startTime: this.startTime }
+		return {
+			sessionId: WebLDObserve.getSessionId?.() ?? '',
+			startTime: this.startTime,
+		}
 	}
 
 	async stop(): Promise<void> {
