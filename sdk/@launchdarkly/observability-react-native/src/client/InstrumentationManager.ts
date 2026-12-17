@@ -29,11 +29,7 @@ import { registerInstrumentations } from '@opentelemetry/instrumentation'
 import { FetchInstrumentation } from '@opentelemetry/instrumentation-fetch'
 import { XMLHttpRequestInstrumentation } from '@opentelemetry/instrumentation-xml-http-request'
 import { createMetricExporter } from '../otel/createMetricExporter'
-import {
-	BatchSpanProcessor,
-	SpanProcessor,
-	WebTracerProvider,
-} from '@opentelemetry/sdk-trace-web'
+import { SpanProcessor, WebTracerProvider } from '@opentelemetry/sdk-trace-web'
 import {
 	LoggerProvider,
 	BatchLogRecordProcessor,
@@ -303,11 +299,15 @@ export class InstrumentationManager {
 				this.getSharedAttributes(getContextKeysSnapshot(ctx)),
 			),
 			this.native
-				? new BatchSpanProcessor(new NativeSpanExporter(this.native), {
-						maxQueueSize: this.options.maxBufferSize,
-						scheduledDelayMillis: NATIVE_SPAN_EXPORT_DELAY_MILLIS,
-						maxExportBatchSize: DEFAULT_MAX_EXPORT_BATCH_SIZE,
-					})
+				? new CustomBatchSpanProcessor(
+						new NativeSpanExporter(this.native),
+						{
+							maxQueueSize: this.options.maxBufferSize,
+							scheduledDelayMillis:
+								NATIVE_SPAN_EXPORT_DELAY_MILLIS,
+							maxExportBatchSize: DEFAULT_MAX_EXPORT_BATCH_SIZE,
+						},
+					)
 				: new CustomBatchSpanProcessor(
 						new CustomTraceExporter(
 							{

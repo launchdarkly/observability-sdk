@@ -2,6 +2,7 @@ import type { LDContext } from '@launchdarkly/js-sdk-common'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { context, propagation, trace } from '@opentelemetry/api'
 import { PixelRatio, Platform } from 'react-native'
+import { RECORD_ATTRIBUTE } from '@launchdarkly/observability-shared'
 import { _setNativeBridgeForTesting } from '../native/bridge'
 import { nativeObservability } from '../native/NativeObservability'
 import { createFakeBridge, type FakeBridge } from '../__mocks__/fakeBridge'
@@ -109,6 +110,23 @@ describe('ObservabilityClient with the native SDK', () => {
 			exportedChild.startTimeSeconds,
 		)
 		expect(bridge.flush).toHaveBeenCalled()
+	})
+
+	it('does not export spans marked not to record, such as LaunchDarkly SDK requests', async () => {
+		await startClient()
+		_LDObserve
+			.startSpan('GET flag evaluation', {
+				attributes: { [RECORD_ATTRIBUTE]: false },
+			})
+			.end()
+		_LDObserve.startSpan('GET app request').end()
+		await _LDObserve.flush()
+
+		const names = bridge.exportSpans.mock.calls
+			.flatMap(([batch]) => batch)
+			.map((s: any) => s.name)
+		expect(names).toContain('GET app request')
+		expect(names).not.toContain('GET flag evaluation')
 	})
 
 	it('sends logs to native with a severity number and the active span', async () => {
