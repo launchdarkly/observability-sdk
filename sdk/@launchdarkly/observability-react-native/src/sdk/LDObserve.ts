@@ -51,7 +51,10 @@ class LDObserveClass
 	// the global OpenTelemetry providers) while the previous one is still
 	// tearing down.
 	private _shutdown?: Promise<unknown>
-	private _standaloneStarting = false
+	// initStandalone() while it waits for the previous shutdown and builds its
+	// client. Resolves to undefined when a stop() cancelled it before the client
+	// was built; a stop() during this window tears down whatever it resolves to.
+	private _standaloneStart?: Promise<ObservabilityClient | undefined>
 	// The registration currently parked on _shutdown (undefined when none is).
 	// While one is parked, a later _register() is ignored — the same one-owner
 	// rule as the _earlyClient/_isLoaded guard — and a stop() that cancels the
@@ -97,7 +100,7 @@ class LDObserveClass
 		this._earlyClient = undefined
 		this._initGeneration = 0
 		this._shutdown = undefined
-		this._standaloneStarting = false
+		this._standaloneStart = undefined
 		this._parkedRegistration = undefined
 		this._hadRegistration = false
 		super._resetForTesting()
@@ -242,28 +245,38 @@ class LDObserveClass
 		if (
 			this._isLoaded ||
 			this._earlyClient ||
-			this._standaloneStarting ||
+			this._standaloneStart ||
 			this._parkedRegistration
 		) {
 			console.warn('[LDObserve] Observability is already initialized.')
 			return false
 		}
-		this._standaloneStarting = true
-		// Like a parked _register(): calls made while starting buffer for this client.
+		// Like a parked _register(): a stop() while starting bumps the generation,
+		// cancelling this start, and calls made while starting buffer for this client.
+		const generation = ++this._initGeneration
 		this._stopped = false
-		try {
+		const previousShutdown = this._shutdown
+		const starting = (async () => {
 			// Like _register(): never start over a client that is still tearing down.
-			await this._shutdown
-			const client = await createStandaloneClient(
+			await previousShutdown
+			if (generation !== this._initGeneration) return undefined
+			return createStandaloneClient(
 				mobileKey,
 				options.observability ?? {},
 				options.replay,
 			)
-			this._init(client)
-			return await client.whenInitialized()
+		})()
+		this._standaloneStart = starting
+		let client: ObservabilityClient | undefined
+		try {
+			client = await starting
 		} finally {
-			this._standaloneStarting = false
+			if (this._standaloneStart === starting)
+				this._standaloneStart = undefined
 		}
+		if (!client || generation !== this._initGeneration) return false
+		this._init(client)
+		return client.whenInitialized()
 	}
 
 	// Internal: the `LD.identify` log from the plugin's identify hook.
@@ -482,6 +495,19 @@ class LDObserveClass
 			// before starting a new client over the same global providers.
 			return this._recordShutdown(earlyClient[method]())
 		}
+		if (!this._isLoaded && this._standaloneStart) {
+			// initStandalone() is still waiting or building its client: cancel it
+			// like a parked registration, and tear down the client if it was
+			// already built (its constructor starts init, including the native start).
+			const starting = this._standaloneStart
+			this._standaloneStart = undefined
+			this._initGeneration += 1
+			this._callBuffer = []
+			this._stopped = true
+			return this._recordShutdown(
+				starting.then((client) => client?.[method]()),
+			)
+		}
 		if (!this._isLoaded) {
 			// No client to stop (nothing registered yet, or the previous one
 			// already stopped or failed init). Don't buffer a `stop` that would
@@ -571,8 +597,9 @@ class LDObserveClass
 		// So does the parked window: while a registration is waiting for an
 		// in-flight shutdown, a later _register() is ignored — same as when a
 		// client is already active — so the first registration keeps owning
-		// the pipeline (its sdkKey, options and getContext).
-		if (this._parkedRegistration) return
+		// the pipeline (its sdkKey, options and getContext). A pending
+		// initStandalone() owns it the same way.
+		if (this._parkedRegistration || this._standaloneStart) return
 		if (this._shutdown) {
 			// A previous client is still shutting down (or its shutdown is still
 			// resolving). Starting a new client now would race that teardown for
