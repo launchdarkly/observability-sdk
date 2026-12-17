@@ -12,6 +12,7 @@ import { ObservabilityClient } from '../client/ObservabilityClient'
 import { resolveOptions } from '../client/resolveOptions'
 import { _LDObserve } from '../sdk/LDObserve'
 import { toWebObserveOptions } from '../web/webOptions'
+import { setWebBackendUrl } from '../web/webRecordOptions'
 
 type WebPlugin = InstanceType<typeof WebObserve>
 
@@ -25,9 +26,12 @@ export class Observability implements LDPlugin {
 
 	constructor(private readonly _options?: ReactNativeOptions) {
 		this.web = new WebObserve(toWebObserveOptions(_options ?? {}))
-		const attributes = resolveOptions('', _options ?? {}).resourceAttributes
-		if (Object.keys(attributes).length) {
-			WebLDObserve.setAttributes(attributes)
+		const resolved = resolveOptions('', _options ?? {})
+		// Set at construction, before the client calls any plugin's getHooks, so session replay
+		// reads it whichever plugin the app created first.
+		setWebBackendUrl(resolved.backendUrl)
+		if (Object.keys(resolved.resourceAttributes).length) {
+			WebLDObserve.setAttributes(resolved.resourceAttributes)
 		}
 	}
 

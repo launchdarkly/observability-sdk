@@ -68,5 +68,6 @@ export {
 export { toWireSessionReplayOptions as _toWireSessionReplayOptions } from './native/wire'
 export {
 	toWebRecordOptions as _toWebRecordOptions,
+	webBackendUrl as _webBackendUrl,
 	WEB_MASK_SELECTOR as _WEB_MASK_SELECTOR,
 } from './web/webRecordOptions'

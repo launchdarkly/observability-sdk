@@ -1,6 +1,7 @@
 import WebRecord, { LDRecord } from '@launchdarkly/session-replay';
 import {
   _toWebRecordOptions as toWebRecordOptions,
+  _webBackendUrl as webBackendUrl,
   type LDClientMin,
   type LDPlugin,
 } from '@launchdarkly/observability-react-native';
@@ -10,7 +11,11 @@ import type {
   LDPluginMetadata,
 } from '@launchdarkly/js-sdk-common';
 import type { Hook } from '@launchdarkly/react-native-client-sdk';
-import { normalizeReplayOptions, type SessionReplayOptions } from './options';
+import {
+  fallbackObservabilityOptions,
+  normalizeReplayOptions,
+  type SessionReplayOptions,
+} from './options';
 
 // Web (react-native-web): session replay is the browser SDK, `@launchdarkly/session-replay`.
 
@@ -18,6 +23,15 @@ const MOBILE_KEY_REQUIRED_MESSAGE =
   'Session replay requires a non-empty mobile key. Provide metadata.sdkKey or metadata.mobileKey when initializing the LaunchDarkly client.';
 
 let configured: { isEnabled: boolean } | undefined;
+
+// Uploads go to the observability backend, like on iOS and Android. The deprecated replay
+// `backendUrl` applies only when no observability is configured.
+function recordOptions(options: SessionReplayOptions) {
+  return toWebRecordOptions(
+    normalizeReplayOptions(options),
+    webBackendUrl() ?? fallbackObservabilityOptions(options).backendUrl
+  );
+}
 
 /** The browser SDK reads identifies through its own client hooks. */
 export function afterIdentify(
@@ -40,10 +54,9 @@ export function configureSessionReplay(
     return Promise.reject(new Error(MOBILE_KEY_REQUIRED_MESSAGE));
   }
   if (configured) return Promise.resolve();
-  const replay = normalizeReplayOptions(options);
-  configured = { isEnabled: replay.isEnabled !== false };
+  configured = { isEnabled: options.isEnabled !== false };
   new WebRecord({
-    ...toWebRecordOptions(replay),
+    ...recordOptions(options),
     manualStart: true,
   }).getHooks?.({
     sdk: { name: '@launchdarkly/session-replay-react-native', version: '' },
@@ -67,12 +80,17 @@ export async function stopSessionReplay(): Promise<void> {
 }
 
 class SessionReplayPluginAdapter implements LDPlugin {
-  private readonly web: InstanceType<typeof WebRecord>;
+  private web?: InstanceType<typeof WebRecord>;
 
-  constructor(options: SessionReplayOptions = {}) {
-    this.web = new WebRecord(
-      toWebRecordOptions(normalizeReplayOptions(options))
-    );
+  constructor(private readonly options: SessionReplayOptions = {}) {}
+
+  // Created on first use, not in the constructor: apps often create this plugin before the
+  // `Observability` plugin, whose backend it uploads to.
+  private recorder(): InstanceType<typeof WebRecord> {
+    if (!this.web) {
+      this.web = new WebRecord(recordOptions(this.options));
+    }
+    return this.web;
   }
 
   getMetadata(): LDPluginMetadata {
@@ -83,11 +101,12 @@ class SessionReplayPluginAdapter implements LDPlugin {
 
   // The browser plugin initializes here, before `register`, from the metadata credential.
   getHooks(metadata: LDPluginEnvironmentMetadata): Hook[] {
-    return (this.web.getHooks?.(metadata as any) ?? []) as unknown as Hook[];
+    return (this.recorder().getHooks?.(metadata as any) ??
+      []) as unknown as Hook[];
   }
 
   register(client: LDClientMin, metadata: LDPluginEnvironmentMetadata): void {
-    this.web.register(client as any, metadata as any);
+    this.recorder().register(client as any, metadata as any);
   }
 }
 

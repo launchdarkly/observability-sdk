@@ -5,7 +5,7 @@ import type { ReactNativeOptions } from '../api/Options'
 import { resolveOptions } from './resolveOptions'
 import type { SessionReplayOptions } from '../api/SessionReplayOptions'
 import { toWebObserveOptions } from '../web/webOptions'
-import { toWebRecordOptions } from '../web/webRecordOptions'
+import { setWebBackendUrl, toWebRecordOptions } from '../web/webRecordOptions'
 import { SDK_VERSION } from '../version'
 import { ObservabilityClient } from './ObservabilityClient'
 
@@ -27,15 +27,18 @@ export async function createStandaloneClient(
 		sdkKey: mobileKey,
 	} as any
 	new WebObserve(toWebObserveOptions(observability)).getHooks?.(metadata)
-	const attributes = resolveOptions('', observability).resourceAttributes
-	if (Object.keys(attributes).length) {
-		WebLDObserve.setAttributes(attributes)
+	const resolved = resolveOptions('', observability)
+	setWebBackendUrl(resolved.backendUrl)
+	if (Object.keys(resolved.resourceAttributes).length) {
+		WebLDObserve.setAttributes(resolved.resourceAttributes)
 	}
 	if (replay) {
 		try {
 			const { default: WebRecord } =
 				await import('@launchdarkly/session-replay')
-			new WebRecord(toWebRecordOptions(replay)).getHooks?.(metadata)
+			new WebRecord(
+				toWebRecordOptions(replay, resolved.backendUrl),
+			).getHooks?.(metadata)
 		} catch (error) {
 			console.warn(
 				'[LDObserve] Session replay on web needs @launchdarkly/session-replay; replay is disabled.',
