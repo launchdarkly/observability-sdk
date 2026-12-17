@@ -39,6 +39,8 @@ export class NativeObservabilityCoordinator {
 	// Starting native while it does (e.g. from startSessionReplay) would deliver telemetry twice,
 	// with replay on a different session than the JS pipeline.
 	private jsFallbackOwner?: object
+	// The observability client waiting on the pending start; it becomes jsFallbackOwner if it fails.
+	private jsFallbackCandidate?: object
 
 	get bridge(): NativeBridge | null {
 		return getNativeBridge()
@@ -111,20 +113,21 @@ export class NativeObservabilityCoordinator {
 		if (key && !this.mobileKey) this.mobileKey = key
 	}
 
-	/** Marks `owner` as delivering through the JS pipeline; native won't start until it releases. */
-	claimJsFallback(owner: object): void {
-		this.jsFallbackOwner = owner
-	}
-
+	/** Lets native start again once `owner` stops delivering through the JS pipeline. */
 	releaseJsFallback(owner: object): void {
+		if (this.jsFallbackCandidate === owner)
+			this.jsFallbackCandidate = undefined
 		if (this.jsFallbackOwner === owner) this.jsFallbackOwner = undefined
 	}
 
 	/**
 	 * Starts the native SDK once; later calls share the same start. A failed start can be retried,
 	 * except while an observability client has fallen back to the JS pipeline.
+	 *
+	 * @param fallbackOwner Falls back to the JS pipeline if this start fails. It becomes the
+	 * fallback owner in the same step that allows a retry, so no other start can slip in between.
 	 */
-	start(): Promise<NativeStartResult> {
+	start(fallbackOwner?: object): Promise<NativeStartResult> {
 		if (!this.startPromise && this.jsFallbackOwner) {
 			return Promise.reject(
 				new Error(
@@ -132,15 +135,23 @@ export class NativeObservabilityCoordinator {
 				),
 			)
 		}
+		if (fallbackOwner) this.jsFallbackCandidate = fallbackOwner
 		if (!this.startPromise) {
 			const promise = Promise.resolve().then(() => this.doStart())
 			this.startPromise = promise
-			promise.catch(() => {
-				if (this.startPromise === promise) {
+			promise.then(
+				() => {
+					if (this.startPromise === promise)
+						this.jsFallbackCandidate = undefined
+				},
+				() => {
+					if (this.startPromise !== promise) return
 					this.startPromise = undefined
 					this.startBegun = false
-				}
-			})
+					this.jsFallbackOwner = this.jsFallbackCandidate
+					this.jsFallbackCandidate = undefined
+				},
+			)
 		}
 		return this.startPromise
 	}
@@ -267,6 +278,7 @@ export class NativeObservabilityCoordinator {
 		this.lastIdentify = undefined
 		this._jsOwnsIdentifyLog = false
 		this.jsFallbackOwner = undefined
+		this.jsFallbackCandidate = undefined
 	}
 }
 

@@ -169,7 +169,7 @@ export class ObservabilityClient {
 	private async startNative(): Promise<NativeStartResult | undefined> {
 		if (!nativeObservability.isAvailable()) return undefined
 		try {
-			return await nativeObservability.start()
+			return await nativeObservability.start(this)
 		} catch (error) {
 			console.warn(
 				'[LDObserve] The native observability SDK failed to start; using the JavaScript pipeline instead.',
@@ -189,9 +189,6 @@ export class ObservabilityClient {
 			if (this.nativeStart) {
 				this.session = new NativeSession()
 			} else {
-				if (nativeObservability.isAvailable() && !this.stopped) {
-					nativeObservability.claimJsFallback(this)
-				}
 				this.session = this.sessionManager
 				// Resolve (and possibly resume) the session before building the
 				// resource, so the session id baked into the tracer resource is the

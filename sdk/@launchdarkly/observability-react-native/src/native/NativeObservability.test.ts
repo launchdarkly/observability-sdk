@@ -121,6 +121,33 @@ describe('NativeObservabilityCoordinator', () => {
 		await expect(nativeObservability.start()).resolves.toBeDefined()
 	})
 
+	it('blocks a retry the moment a start with a fallback owner fails', async () => {
+		nativeObservability.setMobileKey('mob-key')
+		bridge.start.mockRejectedValueOnce(new Error('native boom'))
+		const owner = {}
+		const first = nativeObservability.start(owner)
+		// Runs right after the coordinator's own failure handler, before the owner resumes.
+		const retry = first.catch(() => nativeObservability.start())
+
+		await expect(first).rejects.toThrow('native boom')
+		await expect(retry).rejects.toThrow(/JavaScript pipeline is delivering/)
+		expect(bridge.start).toHaveBeenCalledTimes(1)
+
+		nativeObservability.releaseJsFallback(owner)
+		await expect(nativeObservability.start()).resolves.toBeDefined()
+	})
+
+	it('does not block retries for a fallback owner released before the start failed', async () => {
+		nativeObservability.setMobileKey('mob-key')
+		bridge.start.mockRejectedValueOnce(new Error('native boom'))
+		const owner = {}
+		const first = nativeObservability.start(owner)
+		nativeObservability.releaseJsFallback(owner)
+
+		await expect(first).rejects.toThrow('native boom')
+		await expect(nativeObservability.start()).resolves.toBeDefined()
+	})
+
 	it('forwards an identify made before the start once it completes', async () => {
 		nativeObservability.configureObservability(
 			'mob-key',
