@@ -666,6 +666,18 @@ describe('WebVitals URL attributes', () => {
 				href: 'https://[redacted host]',
 				path: '/',
 			},
+			{
+				href: '//[redacted host]/projects/:project?x=1',
+				path: '/projects/:project',
+			},
+			{
+				href: '  https://[redacted host]/p#\nfrag',
+				path: '/p',
+			},
+			{
+				href: 'https://[redacted host]/projects/:project?x=first\nsecond',
+				path: '/projects/:project',
+			},
 		]
 		let currentSanitizedHref = initialSanitizedHref
 		let webVitalsCallback:

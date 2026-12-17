@@ -105,8 +105,10 @@ import { PathListener } from '../client/listeners/path-listener'
 
 const getPathnameFromSanitizedHref = (href: string): string => {
 	const pathname = href
-		.replace(/^[a-z][a-z\d+.-]*:\/\/[^/?#]*/i, '')
-		.replace(/[?#].*$/, '')
+		.trim()
+		.replace(/[\t\n\r]/g, '')
+		.replace(/^(?:[a-z][a-z\d+.-]*:)?\/\/[^/?#]*/i, '')
+		.replace(/[?#][\s\S]*$/, '')
 	return pathname || '/'
 }
 
