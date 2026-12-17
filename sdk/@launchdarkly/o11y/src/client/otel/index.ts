@@ -956,6 +956,14 @@ export const getActiveSpanContext = () => {
 	return api.context.active()
 }
 
+/** Exports pending spans (including logs) and metrics; resolves once those exports finish. */
+export const flush = async () => {
+	await Promise.all([
+		providers.tracerProvider?.forceFlush(),
+		providers.meterProvider?.forceFlush(),
+	])
+}
+
 export const shutdown = async () => {
 	if (unloadListenerCleanup) {
 		unloadListenerCleanup()

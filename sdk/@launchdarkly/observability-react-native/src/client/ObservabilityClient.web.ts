@@ -124,7 +124,9 @@ export class ObservabilityClient implements PublicOf<NativeObservabilityClient> 
 		}
 	}
 
-	async flush(): Promise<void> {}
+	async flush(): Promise<void> {
+		await WebLDObserve.flush?.()
+	}
 
 	recordLog(
 		message: any,

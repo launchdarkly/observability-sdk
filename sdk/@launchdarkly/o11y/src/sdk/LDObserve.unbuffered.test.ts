@@ -43,3 +43,41 @@ describe('LDObserve.getSessionId', () => {
 		expect(LDObserve.getSessionId()).toBe('replay-session')
 	})
 })
+
+describe('LDObserve.flush', () => {
+	it('resolves without buffering before the SDK is attached', async () => {
+		const LDObserve = await freshLDObserve()
+		const sdk = { flush: vi.fn().mockResolvedValue(undefined) }
+
+		await LDObserve.flush()
+		LDObserve.load(sdk as unknown as Observe, { ready: false })
+
+		expect(sdk.flush).not.toHaveBeenCalled()
+	})
+
+	it('waits for the attached SDK to finish flushing', async () => {
+		const LDObserve = await freshLDObserve()
+		let finish!: () => void
+		const sdk = {
+			flush: vi.fn(
+				() =>
+					new Promise<void>((resolve) => {
+						finish = resolve
+					}),
+			),
+		}
+		LDObserve.load(sdk as unknown as Observe, { ready: false })
+
+		let flushed = false
+		const flushing = LDObserve.flush().then(() => {
+			flushed = true
+		})
+		await Promise.resolve()
+		expect(sdk.flush).toHaveBeenCalledTimes(1)
+		expect(flushed).toBe(false)
+
+		finish()
+		await flushing
+		expect(flushed).toBe(true)
+	})
+})

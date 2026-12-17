@@ -80,7 +80,18 @@ export interface Observe {
 	recordUpDownCounter(metric: Metric): void
 
 	/**
-	 * Flush all pending telemetry data.
+	 * Export pending telemetry now instead of at the next export interval.
+	 *
+	 * When telemetry is exported from JavaScript (on web, and when the native
+	 * module is unavailable), the promise resolves once the export requests
+	 * finish, whether or not they succeed. On iOS and Android the telemetry is
+	 * handed to the native SDK, which is asked to send it right away; the promise
+	 * resolves without waiting for that upload. On iOS the native SDK can only send
+	 * early when session replay is enabled; otherwise it sends on its own schedule.
+	 *
+	 * Called while the SDK is starting, it waits for the start to finish and then
+	 * flushes. It resolves immediately when nothing is registered or the SDK is
+	 * stopped.
 	 */
 	flush(): Promise<void>
 

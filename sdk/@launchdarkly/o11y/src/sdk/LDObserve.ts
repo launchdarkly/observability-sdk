@@ -87,6 +87,13 @@ class _LDObserve extends BufferedClass<Observe> implements Observe {
 		await this._stop(() => this._sdk.stop())
 	}
 
+	// Not buffered: before an SDK is attached nothing has been exported yet, and
+	// a buffered flush would resolve before it ran.
+	async flush() {
+		if (!this._isLoaded) return
+		await this._callSdk('flush', [])
+	}
+
 	recordGauge(metric: Metric) {
 		return this._bufferCall('recordGauge', [metric])
 	}

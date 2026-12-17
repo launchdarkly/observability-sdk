@@ -226,8 +226,9 @@ public final class LDObservabilityBridge: NSObject {
     }
   }
 
-  /// Flushes queued session replay events. The observability pipeline flushes on its own
-  /// schedule; this SDK version has no public observability flush.
+  /// Asks the native SDK to send queued telemetry now, without waiting for the upload. This SDK
+  /// version has no public observability flush; replay's flush drains the transport it shares with
+  /// observability, so it only has an effect when session replay is configured.
   @objc public func flush(completion: @escaping () -> Void) {
     enqueue { @MainActor in
       await LDReplay.shared.flush()

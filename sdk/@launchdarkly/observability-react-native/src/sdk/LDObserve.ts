@@ -70,6 +70,9 @@ class LDObserveClass
 	// from a vacuous stop() before the first registration (buffering for that
 	// future registration must continue).
 	private _hadRegistration = false
+	// flush() calls made while a client is starting. They resolve once that client
+	// loads and finishes flushing, or immediately if its start fails or is stopped.
+	private _pendingFlushes: Array<(flushing?: Promise<void>) => void> = []
 
 	private _resolveTracer(): LDTracer {
 		if (this._isLoaded) {
@@ -103,6 +106,7 @@ class LDObserveClass
 		this._standaloneStart = undefined
 		this._parkedRegistration = undefined
 		this._hadRegistration = false
+		this._settlePendingFlushes()
 		super._resetForTesting()
 	}
 
@@ -163,7 +167,31 @@ class LDObserveClass
 	}
 
 	flush(): Promise<void> {
-		return this._bufferCall('flush', []) || Promise.resolve()
+		if (this._isLoaded) {
+			return this._bufferCall('flush', []) || Promise.resolve()
+		}
+		const starting =
+			this._earlyClient ||
+			this._standaloneStart ||
+			this._parkedRegistration
+		if (this._stopped || !starting) return Promise.resolve()
+		return new Promise<void>((resolve) =>
+			this._pendingFlushes.push(resolve),
+		)
+	}
+
+	load(sdk: ObservabilityClient): void {
+		// The buffered telemetry replays into the client first, so the flush exports it.
+		super.load(sdk)
+		if (this._pendingFlushes.length > 0) {
+			this._settlePendingFlushes(this._bufferCall('flush', []))
+		}
+	}
+
+	private _settlePendingFlushes(flushing?: Promise<void>): void {
+		const pending = this._pendingFlushes
+		this._pendingFlushes = []
+		for (const resolve of pending) resolve(flushing)
 	}
 
 	recordLog(
@@ -270,6 +298,10 @@ class LDObserveClass
 		let client: ObservabilityClient | undefined
 		try {
 			client = await starting
+		} catch (error) {
+			if (generation === this._initGeneration)
+				this._settlePendingFlushes()
+			throw error
 		} finally {
 			if (this._standaloneStart === starting)
 				this._standaloneStart = undefined
@@ -471,6 +503,7 @@ class LDObserveClass
 
 	// `stop` ends the JS pipeline; `shutdown` also stops native session replay.
 	private _teardown(method: 'stop' | 'shutdown'): Promise<void> {
+		if (!this._isLoaded) this._settlePendingFlushes()
 		// When init() is still in flight (early client captured but not yet
 		// loaded), buffering `stop` would resolve immediately and never reach the
 		// client — so the in-flight async init() could still finish (e.g. emit
@@ -644,8 +677,8 @@ class LDObserveClass
 		const generation = ++this._initGeneration
 		// Await the client's terminal init outcome instead of polling
 		// getIsInitialized() on a timer: this resolves once init is ready,
-		// stop-aborted, or (a retryable) failure leaves it pending forever — so
-		// there is no timer that spins indefinitely when init never becomes ready.
+		// stop-aborted, or failed — so there is no timer that spins indefinitely
+		// when init never becomes ready.
 		void client.whenInitialized().then((ready) => {
 			if (generation !== this._initGeneration) return
 			// A failed init never becomes ready: there is no usable client, so
@@ -654,6 +687,7 @@ class LDObserveClass
 			// A later _register() or initStandalone() can then retry with a new client.
 			if (!ready) {
 				this._earlyClient = undefined
+				this._settlePendingFlushes()
 				return
 			}
 			this.load(client)

@@ -2,9 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const web = vi.hoisted(() => ({
 	getSessionId: vi.fn<() => string | undefined>(),
+	flush: vi.fn<() => Promise<void>>(),
 }))
 vi.mock('@launchdarkly/observability', () => ({
-	LDObserve: { getSessionId: web.getSessionId, stop: vi.fn() },
+	LDObserve: {
+		getSessionId: web.getSessionId,
+		flush: web.flush,
+		stop: vi.fn(),
+	},
 }))
 
 import { ObservabilityClient } from './ObservabilityClient.web'
@@ -13,6 +18,31 @@ import { _LDObserve } from '../sdk/LDObserve'
 afterEach(() => {
 	_LDObserve._resetForTesting()
 	web.getSessionId.mockReset()
+	web.flush.mockReset()
+})
+
+describe('web ObservabilityClient flush', () => {
+	it('waits for the browser SDK to finish exporting', async () => {
+		let finish!: () => void
+		web.flush.mockReturnValue(
+			new Promise<void>((resolve) => {
+				finish = resolve
+			}),
+		)
+		let flushed = false
+		const flushing = new ObservabilityClient('client-key')
+			.flush()
+			.then(() => {
+				flushed = true
+			})
+		await Promise.resolve()
+		expect(web.flush).toHaveBeenCalledTimes(1)
+		expect(flushed).toBe(false)
+
+		finish()
+		await flushing
+		expect(flushed).toBe(true)
+	})
 })
 
 describe('web ObservabilityClient session', () => {

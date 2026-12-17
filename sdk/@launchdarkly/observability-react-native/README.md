@@ -151,6 +151,12 @@ LDObserve.trackClick({ id: 'checkout.pay_button', x: 120, y: 640 });
 returns the version of the native SDK. On web it is an empty string. `LDObserve.shutdown()` stops the
 SDK and flushes pending telemetry.
 
+`await LDObserve.flush()` exports pending telemetry without waiting for the next export interval. On
+web, and when the SDK falls back to exporting from JavaScript, it resolves once the export requests
+finish. On iOS and Android it hands the telemetry to the native SDK and asks it to send right away,
+but resolves without waiting for the upload. On iOS the native SDK can only send early when session
+replay is enabled.
+
 ### Without a LaunchDarkly client
 
 `initStandalone` starts observability (and optionally session replay) without a feature flag client:
