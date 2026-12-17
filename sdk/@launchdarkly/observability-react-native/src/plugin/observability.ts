@@ -5,6 +5,8 @@ import { flattenTrackProperties } from '../utils/trackAttributes'
 import { startInternalActiveSpan } from '../internal/internalSpans'
 import { ExposureDeduper } from '@launchdarkly/observability-shared'
 import { _LDObserve } from '../sdk/LDObserve'
+import { friendlyNameFor } from '../client/resolveOptions'
+import { nativeObservability } from '../native/NativeObservability'
 import type {
 	LDEvaluationDetail,
 	LDPluginEnvironmentMetadata,
@@ -43,6 +45,14 @@ import {
 	TrackSeriesContext,
 } from '@launchdarkly/react-native-client-sdk'
 
+function stringContextKeys(contextKeys: Attributes): Record<string, string> {
+	const result: Record<string, string> = {}
+	for (const [kind, key] of Object.entries(contextKeys)) {
+		if (key !== undefined && key !== null) result[kind] = String(key)
+	}
+	return result
+}
+
 class TracingHook implements Hook {
 	private metaAttributes: Attributes = {}
 	private readonly exposureDeduper: ExposureDeduper
@@ -75,19 +85,30 @@ class TracingHook implements Hook {
 		data: IdentifySeriesData,
 		result: IdentifySeriesResult,
 	): IdentifySeriesData {
+		const contextKeys = getContextKeys(hookContext.context)
+		const canonicalKey = getCanonicalKey(hookContext.context)
+		// Native session replay and the native identify hook get every identify, like Flutter.
+		nativeObservability.identify(
+			stringContextKeys(contextKeys),
+			canonicalKey,
+			result.status === 'completed',
+		)
+
 		if (result.status === 'completed') {
 			// The evaluation context changed, so previously recorded exposures
 			// are no longer relevant for deduplication. Only reset on a
 			// completed identify, preserving exposure deduplication semantics.
 			this.exposureDeduper.reset()
 
-			_LDObserve.recordLog(`LD.identify`, 'info', {
+			_LDObserve._recordIdentifyLog({
 				...this.metaAttributes,
-				...getContextKeys(hookContext.context),
+				...contextKeys,
 				key:
-					this._options?.contextFriendlyName?.(hookContext.context) ??
-					getCanonicalKey(hookContext.context),
-				canonicalKey: getCanonicalKey(hookContext.context),
+					friendlyNameFor(
+						this._options?.contextFriendlyName,
+						hookContext.context,
+					) ?? canonicalKey,
+				canonicalKey,
 				timeout: hookContext.timeout,
 				[LD_IDENTIFY_RESULT_STATUS]: result.status,
 			})
@@ -223,6 +244,26 @@ class TracingHook implements Hook {
 					: {}),
 			}
 
+			if (nativeObservability.isAvailable()) {
+				// Decided once the client knows whether the native SDK started.
+				_LDObserve._recordHookTrack(
+					hookContext.key,
+					typeof hookContext.data === 'object' &&
+						hookContext.data !== null
+						? (hookContext.data as TrackProperties)
+						: undefined,
+					hookContext.metricValue ?? undefined,
+					trackAttributes,
+				)
+				return
+			}
+
+			if (
+				this._options?.isEnabled === false ||
+				this._options?.analytics?.trackEvents === false
+			) {
+				return
+			}
 			startInternalActiveSpan(
 				this._options?.serviceName,
 				LD_TRACK_SPAN_NAME,

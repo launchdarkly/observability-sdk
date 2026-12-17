@@ -583,7 +583,7 @@ describe('LDObserve Buffering', () => {
 						}),
 				)
 			try {
-				await _LDObserve.stop()
+				const secondStop = _LDObserve.stop()
 
 				// The stop re-entered the stopped state: calls after it are
 				// dropped, not queued up for the cancelled successor.
@@ -592,7 +592,7 @@ describe('LDObserve Buffering', () => {
 				expect(_LDObserve._getBufferStatus().bufferSize).toBe(0)
 
 				releaseStop()
-				await stopPromise
+				await Promise.all([stopPromise, secondStop])
 				// Let the shutdown's cleanup microtasks (and any wrongly-parked
 				// deferred _init()) run.
 				await new Promise((resolve) => setTimeout(resolve, 20))
@@ -635,12 +635,12 @@ describe('LDObserve Buffering', () => {
 
 			// A stop() that cancels that registration must drop them too: no
 			// later client may replay the cancelled registration's telemetry.
-			await _LDObserve.stop()
+			const secondStop = _LDObserve.stop()
 			expect(_LDObserve._getBufferStatus().bufferSize).toBe(0)
 			expect(_LDObserve._getBufferStatus().stopped).toBe(true)
 
 			releaseStop()
-			await stopPromise
+			await Promise.all([stopPromise, secondStop])
 			// Let the cancelled parked callback (and the shutdown cleanup) run.
 			await new Promise((resolve) => setTimeout(resolve, 20))
 

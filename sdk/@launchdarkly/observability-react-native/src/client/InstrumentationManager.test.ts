@@ -1,5 +1,10 @@
+import { trace } from '@opentelemetry/api'
+import { PixelRatio, Platform } from 'react-native'
+import { logs } from '@opentelemetry/api-logs'
+import { resourceFromAttributes } from '@opentelemetry/resources'
 import type { ReadableLogRecord } from '@opentelemetry/sdk-logs'
 import type { ReadableSpan } from '@opentelemetry/sdk-trace-base'
+import { ObservabilityLogLevel } from '../api/ObservabilityOptions'
 import { ObservabilityClient } from './ObservabilityClient'
 import { InstrumentationManager } from './InstrumentationManager'
 import { CustomLogExporter } from '../otel/CustomLogExporter'
@@ -26,6 +31,7 @@ const localOptions = {
 	customHeaders: {},
 	sessionTimeout: 15 * 60 * 1000,
 	debug: false,
+	isEnabled: true,
 	disableErrorTracking: false,
 	disableLogs: false,
 	disableTraces: false,
@@ -209,5 +215,78 @@ describe('InstrumentationManager recordError', () => {
 				),
 			).toHaveLength(0)
 		})
+	})
+})
+
+describe('InstrumentationManager on the JavaScript pipeline', () => {
+	beforeEach(() => {
+		// Earlier tests registered global providers; OpenTelemetry keeps only the first one.
+		logs.disable()
+		trace.disable()
+	})
+
+	it('exports logs at or above logsApiLevel, plus internal logs', async () => {
+		const manager = new InstrumentationManager({
+			...localOptions,
+			logsApiLevel: ObservabilityLogLevel.warn,
+		})
+		await manager.initialize(resourceFromAttributes({}))
+		manager.recordLog('chatty', 'info')
+		manager.recordLog('careful', 'warn')
+		manager.recordLog('LD.identify', 'info', {}, { internal: true })
+		await manager.flush()
+
+		expect(exportedLogs.map((log) => log.body)).toEqual([
+			'careful',
+			'LD.identify',
+		])
+		await manager.stop()
+	})
+
+	it('emits no track span when analytics.trackEvents is off', async () => {
+		const manager = new InstrumentationManager({
+			...localOptions,
+			disableTrackEvents: true,
+		})
+		await manager.initialize(resourceFromAttributes({}))
+		manager.track('checkout')
+		await manager.flush()
+
+		expect(exportedSpans.some((span) => span.name === 'track')).toBe(false)
+		await manager.stop()
+	})
+
+	it('keeps Android click coordinates density-independent', async () => {
+		const os = Platform.OS
+		;(Platform as { OS: string }).OS = 'android'
+		const ratio = vi.spyOn(PixelRatio, 'get').mockReturnValue(3)
+		try {
+			const manager = new InstrumentationManager(localOptions)
+			await manager.initialize(resourceFromAttributes({}))
+			manager.trackClick({ id: 'buy', x: 10.4, y: 20.6 })
+			await manager.flush()
+
+			const click = exportedSpans.find(
+				(span) => span.attributes['event.id'] === 'buy',
+			)!
+			expect(click.attributes['event.x']).toBe(10.4)
+			expect(click.attributes['event.y']).toBe(20.6)
+			await manager.stop()
+		} finally {
+			;(Platform as { OS: string }).OS = os
+			ratio.mockRestore()
+		}
+	})
+
+	it('builds no pipeline when the SDK is disabled', async () => {
+		const manager = new InstrumentationManager({
+			...localOptions,
+			isEnabled: false,
+		})
+		await manager.initialize(resourceFromAttributes({}))
+
+		expect((manager as any).traceProvider).toBeUndefined()
+		expect((manager as any).loggerProvider).toBeUndefined()
+		await manager.stop()
 	})
 })

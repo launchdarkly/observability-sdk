@@ -15,6 +15,7 @@ import {
 	ATTR_LOG_MESSAGE,
 	ATTR_LOG_SEVERITY,
 	Callback,
+	flush as flushOtel,
 	getMeter,
 	getTracer,
 	LOG_SPAN_NAME,
@@ -458,6 +459,11 @@ export class ObserveSDK implements Observe {
 		this._stopLandingListener?.()
 		this._stopLandingListener = undefined
 		await shutdown()
+	}
+
+	public async flush() {
+		if (!this._started) return
+		await flushOtel()
 	}
 
 	private async configureSampling() {

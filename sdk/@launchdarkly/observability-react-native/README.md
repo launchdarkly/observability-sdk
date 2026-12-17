@@ -18,6 +18,26 @@ npm install @launchdarkly/observability-react-native
 yarn add @launchdarkly/observability-react-native
 ```
 
+### iOS
+
+CocoaPods trunk is read-only, so the LaunchDarkly iOS SDK is installed from its
+[Swift package](https://github.com/launchdarkly/swift-launchdarkly-observability) rather than
+as a pod. The `LDObservabilityReactNative` pod declares the package with React Native's
+`spm_dependency`, so `pod install` adds it to the Pods project and Xcode resolves it on the
+next build. This needs:
+
+- React Native 0.75 or later.
+- Xcode 26 or later. Xcode 16 links the Swift package into the app twice and fails with
+  `duplicate symbol` errors.
+- `react_native_post_install(installer, ...)` in your Podfile's `post_install` block. The
+  React Native template and Expo prebuild already include it.
+
+Static libraries (the default), `use_frameworks! :linkage => :static` and
+`use_frameworks! :linkage => :dynamic` are all supported. You can ignore React Native's
+`[SPM] WARNING!!! ... with static linking, this might cause linker errors` message during
+`pod install`: the pod builds into the shared products directory so the package links
+without duplicate module maps.
+
 ## Usage
 
 ```typescript
@@ -38,6 +58,118 @@ const client = new LDClient(
   ]
 );
 ```
+
+### How telemetry is delivered
+
+The SDK picks its pipeline by platform, like the LaunchDarkly Flutter SDK:
+
+- **iOS and Android.** The package ships a native module that starts the LaunchDarkly iOS and
+  Android observability SDKs. Spans you create in JavaScript are batched and handed to the
+  native SDK. Logs, metrics, errors, `track` events, screen views and clicks are handed over too.
+  The native SDK owns the session, sampling, buffering and delivery. It also records app launch,
+  app lifecycle, and taps. The module works on both the New Architecture (TurboModules) and the
+  Legacy Architecture (bridge).
+- **Web (react-native-web).** The `browser` / `.web` entry point delegates to the browser SDK,
+  `@launchdarkly/observability`.
+- **No native module** (for example Expo Go, or a native start failure). The SDK falls back to
+  exporting OTLP directly from JavaScript.
+
+Session replay (`@launchdarkly/session-replay-react-native`) uses the same native module, so
+registering both plugins starts one native SDK.
+
+### Options
+
+The options match the Flutter SDK's `ObservabilityOptions`:
+
+```typescript
+import {
+  Observability,
+  ObservabilityLogLevel,
+} from '@launchdarkly/observability-react-native';
+
+new Observability({
+  serviceName: 'my-react-native-app',
+  serviceVersion: '1.0.0',
+  attributes: { team: 'mobile' },
+  contextFriendlyName: (context) => context.email,
+  logsApiLevel: ObservabilityLogLevel.warn,
+  traces: { includeErrors: true, includeSpans: true },
+  metricsEnabled: true,
+  analytics: { taps: true, views: true, trackEvents: true, appLifecycle: true, appLaunch: true },
+  instrumentation: { launchTimes: true, crashReporting: false },
+});
+```
+
+The earlier option names still work but are deprecated:
+
+| Deprecated | Use instead |
+| --- | --- |
+| `resourceAttributes` | `attributes` |
+| `sessionTimeout` | `sessionBackgroundTimeout` |
+| `disableErrorTracking: true` | `traces: { includeErrors: false }` |
+| `disableTraces: true` | `traces: { includeSpans: false }` |
+
+`disableLogs` and `disableMetrics` have been removed. They are ignored if passed, so logs and
+metrics stay on: use `logsApiLevel: ObservabilityLogLevel.none` and `metricsEnabled: false`
+instead.
+
+### Keeping undelivered telemetry on disk
+
+On iOS and Android the native SDK can store logs, traces and metrics it hasn't delivered yet, and
+send them at the next launch. That way they survive a crash, the app being killed, or losing the
+network. Persistence is off by default; turn it on with `persistence`:
+
+```typescript
+new Observability({
+  // Stores up to 5 MB. Events past the cap are still delivered, from memory only.
+  persistence: { maxBytes: 5_000_000 },
+});
+```
+
+JavaScript hands spans to the native SDK in batches, so a span still waiting in a JavaScript batch
+when the app dies is lost. Session replay is not stored. The option is ignored on web and when the
+SDK falls back to exporting from JavaScript (no native module, for example in Expo Go).
+
+### Logs, exceptions, screen views and clicks
+
+```typescript
+import { LDObserve, LogSeverity } from '@launchdarkly/observability-react-native';
+
+LDObserve.recordLog('Checkout failed', {
+  severity: LogSeverity.error,
+  properties: { cartId: 'cart-7' },
+});
+
+LDObserve.recordException(error, { properties: { screen: 'checkout' } });
+
+LDObserve.trackScreenView('Checkout', { screenClass: 'CheckoutScreen' });
+
+LDObserve.trackClick({ id: 'checkout.pay_button', x: 120, y: 640 });
+```
+
+`recordLog(message, level, attributes)` and `recordError(error)` keep working. `LDObserve.nativeVersion`
+returns the version of the native SDK. On web it is an empty string. `LDObserve.shutdown()` stops the
+SDK and flushes pending telemetry.
+
+`await LDObserve.flush()` exports pending telemetry without waiting for the next export interval. On
+web, and when the SDK falls back to exporting from JavaScript, it resolves once the export requests
+finish. On iOS and Android it hands the telemetry to the native SDK and asks it to send right away,
+but resolves without waiting for the upload. On iOS the native SDK can only send early when session
+replay is enabled.
+
+### Without a LaunchDarkly client
+
+`initStandalone` starts observability (and optionally session replay) without a feature flag client:
+
+```typescript
+await LDObserve.initStandalone('YOUR_MOBILE_KEY', {
+  observability: { serviceName: 'my-react-native-app' },
+  replay: { isEnabled: true },
+});
+```
+
+On web, standalone session replay runs in the browser SDK, `@launchdarkly/session-replay`, which is
+installed with this package.
 
 ### Attributes on all telemetry
 
@@ -109,7 +241,7 @@ documentation, or you need to hand a `Tracer` to a third-party library,
 — a standard OpenTelemetry [`Tracer`](https://open-telemetry.github.io/opentelemetry-js/interfaces/_opentelemetry_api.Tracer.html)
 plus the async-safe `withSpan` helper. It is wired to the same exporter and
 sampler as the rest of the SDK. It is always safe to call — before the SDK
-finishes initializing (or when `disableTraces` is set) it returns a no-op tracer.
+finishes initializing (or when `traces: { includeSpans: false }` is set) it returns a no-op tracer.
 
 ```typescript
 import { LDObserve } from '@launchdarkly/observability-react-native';
@@ -137,6 +269,31 @@ await tracer.withSpan('LoadProducts', async (scope) => {
 > after an `await`. Use `tracer.withSpan` / `scope.child` (or
 > `LDObserve.withSpan`) for nested async work. See the
 > [Tracing Guide](guides/tracing.md) for details.
+
+## Upgrading from 0.22.x and earlier
+
+Earlier versions exported everything from JavaScript. This version starts the native iOS and
+Android SDKs, so:
+
+- **Rebuild the app.** The package now contains a native module. Run `pod install` and rebuild the
+  iOS and Android apps; a JavaScript reload doesn't load it. It needs React Native 0.75 or later
+  (previously 0.70) and Xcode 26 or later, see [iOS](#ios). Without the native module, for example
+  in Expo Go, the SDK exports from JavaScript as before.
+- **Option names.** Your existing options keep working. Deprecated names are listed under
+  [Options](#options) with their replacements.
+- **`serviceVersion` default.** On iOS and Android it now defaults to the app's version
+  (`CFBundleShortVersionString` on iOS, `versionName` on Android) instead of `'1.0.0'`. Web and the
+  JavaScript fallback still default to `'1.0.0'`. Set `serviceVersion` if your dashboards filter on
+  the old value.
+- **Sessions.** On iOS and Android the native SDK owns the session and starts a new one after the
+  app has been in the background for `sessionBackgroundTimeout`. `sessionTimeout` is used as that
+  value when `sessionBackgroundTimeout` is unset.
+- **`stop()` vs `shutdown()`.** `LDObserve.stop()` stops only the JavaScript side; on iOS and
+  Android the native SDK keeps recording app lifecycle, taps and session replay. To stop
+  everything, call `LDObserve.shutdown()`. It can't be restarted in the same app process.
+- **Session replay.** Update `@launchdarkly/session-replay-react-native` at the same time; it now
+  runs in this package's native module. See its
+  [upgrade notes](../react-native-ld-session-replay/README.md#upgrading-from-025x-and-earlier).
 
 ## Guides
 

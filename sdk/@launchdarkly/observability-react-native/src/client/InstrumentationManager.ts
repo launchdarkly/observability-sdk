@@ -1,4 +1,5 @@
 import type { LDContext } from '@launchdarkly/js-sdk-common'
+import { PixelRatio, Platform } from 'react-native'
 import {
 	CONTEXT_KEYS_ATTRIBUTE_PREFIX,
 	EMPTY_CONTEXT_KEYS,
@@ -14,6 +15,7 @@ import {
 	Counter,
 	Gauge,
 	Histogram,
+	isSpanContextValid,
 	Span as OtelSpan,
 	SpanKind,
 	SpanOptions,
@@ -27,11 +29,7 @@ import { registerInstrumentations } from '@opentelemetry/instrumentation'
 import { FetchInstrumentation } from '@opentelemetry/instrumentation-fetch'
 import { XMLHttpRequestInstrumentation } from '@opentelemetry/instrumentation-xml-http-request'
 import { createMetricExporter } from '../otel/createMetricExporter'
-import {
-	SpanProcessor,
-	WebTracerProvider,
-	ReadableSpan,
-} from '@opentelemetry/sdk-trace-web'
+import { SpanProcessor, WebTracerProvider } from '@opentelemetry/sdk-trace-web'
 import {
 	LoggerProvider,
 	BatchLogRecordProcessor,
@@ -48,7 +46,6 @@ import {
 } from '@opentelemetry/semantic-conventions'
 import { SpanStatusCode } from '@opentelemetry/api'
 import { W3CBaggagePropagator, CompositePropagator } from '@opentelemetry/core'
-import { ReactNativeOptions } from '../api/Options'
 import {
 	FetchHook,
 	XHRHook,
@@ -56,8 +53,23 @@ import {
 import { Metric } from '../api/Metric'
 import { TrackProperties } from '../api/TrackProperties'
 import { flattenTrackProperties } from '../utils/trackAttributes'
-import { SessionManager, SessionResumeInfo } from './SessionManager'
+import { SessionInfo, SessionResumeInfo } from './SessionManager'
 import { APP_RELOAD_SPAN_NAME } from '../constants/sessions'
+import type { InstrumentationManagerOptions } from './resolveOptions'
+import type { ClickEvent, ScreenView } from '../api/Interactions'
+import {
+	CLICK_SPAN_NAME,
+	clickAttributes,
+	SCREEN_VIEW_SPAN_NAME,
+	screenViewAttributes,
+} from './interactionAttributes'
+import type { NativeBridge } from '../native/bridge'
+import { NativeSpanExporter } from '../native/NativeSpanExporter'
+import {
+	compactAttributes,
+	toLevelName,
+	toSeverityNumber,
+} from '../native/wire'
 import {
 	CustomSampler,
 	CustomTraceContextPropagator,
@@ -74,14 +86,19 @@ import {
 	DEFAULT_MAX_EXPORT_BATCH_SIZE,
 } from '../constants/telemetry'
 
-export type InstrumentationManagerOptions = Required<ReactNativeOptions> & {
-	projectId: string
+export type { InstrumentationManagerOptions }
+
+/** Where session ids come from: the JS `SessionManager`, or the native SDK. */
+export interface SessionSource {
+	getSessionInfo(): SessionInfo
+	touch(): void
 }
 
 // Span name for custom track events, matching the iOS/Android SDKs (`track`).
 const TRACK_SPAN_NAME = 'track'
 
-// Prefix for LaunchDarkly context keys, matching the web SDK.
+// Spans are re-created natively, which batches them again; keep the JS hop short.
+const NATIVE_SPAN_EXPORT_DELAY_MILLIS = 500
 
 // Attribute namespaces the SDK sets itself; `setAttributes` ignores them.
 const RESERVED_ATTRIBUTE_PREFIXES = [
@@ -96,6 +113,22 @@ const EMPTY_ATTRIBUTES: Attributes = Object.freeze({})
 const isReservedAttribute = (key: string) =>
 	RESERVED_ATTRIBUTE_PREFIXES.some((prefix) => key.startsWith(prefix))
 
+// `context.contextKeys.<kind>` attributes as the `{ kind: key }` map native `track` takes.
+const toContextKeys = (attributes: Attributes): Record<string, string> =>
+	Object.fromEntries(
+		Object.entries(attributes)
+			.filter(
+				([key, value]) =>
+					key.startsWith(CONTEXT_KEYS_ATTRIBUTE_PREFIX) &&
+					value !== undefined &&
+					value !== null,
+			)
+			.map(([key, value]) => [
+				key.slice(CONTEXT_KEYS_ATTRIBUTE_PREFIX.length),
+				String(value),
+			]),
+	)
+
 export class InstrumentationManager {
 	private traceProvider?: WebTracerProvider
 	private loggerProvider?: LoggerProvider
@@ -104,7 +137,9 @@ export class InstrumentationManager {
 	private serviceName: string
 	private resource: Resource = resourceFromAttributes({})
 	private headers: Record<string, string> = {}
-	private sessionManager?: SessionManager
+	private sessionManager?: SessionSource
+	// Set when the native SDK delivers telemetry; otherwise the JS OTLP pipeline does.
+	private native?: NativeBridge
 	private sampler: CustomSampler = new CustomSampler()
 	private readonly _gauges: Map<string, Gauge> = new Map<string, Gauge>()
 	private readonly _counters: Map<string, Counter> = new Map<
@@ -127,9 +162,7 @@ export class InstrumentationManager {
 	private _globalAttributesSnapshot: Attributes = EMPTY_ATTRIBUTES
 
 	constructor(
-		private options: Required<ReactNativeOptions> & {
-			projectId: string
-		},
+		private options: InstrumentationManagerOptions,
 		private readonly getContext?: () => LDContext | undefined,
 	) {
 		this.serviceName =
@@ -137,16 +170,27 @@ export class InstrumentationManager {
 			'launchdarkly-observability-react-native'
 	}
 
-	public async initialize(resource: Resource) {
+	/**
+	 * @param native When provided, spans, logs, metrics and track events are handed to the native
+	 * SDK, which samples, batches, persists and delivers them. Otherwise the JS OTLP pipeline does.
+	 */
+	public async initialize(resource: Resource, native?: NativeBridge) {
 		if (this.isInitialized) return
 
 		try {
 			this.resource = resource
+			this.native = native
 			this.headers = {
 				...(this.options.customHeaders ?? {}),
 			}
 
-			this.initializeSampling()
+			if (!this.options.isEnabled) {
+				this.isInitialized = true
+				this._log('disabled; no telemetry is recorded')
+				return
+			}
+
+			if (!native) this.initializeSampling()
 			this.initializeTracing()
 			this.initializeLogs()
 			this.initializeMetrics()
@@ -158,8 +202,21 @@ export class InstrumentationManager {
 		}
 	}
 
-	public setSessionManager(sessionManager: SessionManager) {
+	public setSessionManager(sessionManager: SessionSource) {
 		this.sessionManager = sessionManager
+	}
+
+	public get isNative(): boolean {
+		return this.native !== undefined
+	}
+
+	// The native SDK stamps `session.id` itself, so JS only adds it on the JS pipeline.
+	private sessionAttributes(): Attributes {
+		if (this.native) return EMPTY_ATTRIBUTES
+		const sessionId = this.sessionManager?.getSessionInfo().sessionId
+		return sessionId
+			? { 'highlight.session_id': sessionId }
+			: EMPTY_ATTRIBUTES
 	}
 
 	public setAttributes(
@@ -237,24 +294,36 @@ export class InstrumentationManager {
 
 		propagation.setGlobalPropagator(compositePropagator)
 
-		const exporter = new CustomTraceExporter(
-			{
-				url: `${this.options.otlpEndpoint}/v1/traces`,
-				headers: this.headers,
-			},
-			this.sampler,
-		)
-
 		const processors: SpanProcessor[] = [
 			new GlobalAttributesSpanProcessor((ctx) =>
 				this.getSharedAttributes(getContextKeysSnapshot(ctx)),
 			),
-			new CustomBatchSpanProcessor(exporter, {
-				maxQueueSize: this.options.maxBufferSize,
-				scheduledDelayMillis: this.options.uploadIntervalMillis,
-				exportTimeoutMillis: DEFAULT_EXPORT_TIMEOUT_MILLIS,
-				maxExportBatchSize: DEFAULT_MAX_EXPORT_BATCH_SIZE,
-			}),
+			this.native
+				? new CustomBatchSpanProcessor(
+						new NativeSpanExporter(this.native),
+						{
+							maxQueueSize: this.options.maxBufferSize,
+							scheduledDelayMillis:
+								NATIVE_SPAN_EXPORT_DELAY_MILLIS,
+							maxExportBatchSize: DEFAULT_MAX_EXPORT_BATCH_SIZE,
+						},
+					)
+				: new CustomBatchSpanProcessor(
+						new CustomTraceExporter(
+							{
+								url: `${this.options.otlpEndpoint}/v1/traces`,
+								headers: this.headers,
+							},
+							this.sampler,
+						),
+						{
+							maxQueueSize: this.options.maxBufferSize,
+							scheduledDelayMillis:
+								this.options.uploadIntervalMillis,
+							exportTimeoutMillis: DEFAULT_EXPORT_TIMEOUT_MILLIS,
+							maxExportBatchSize: DEFAULT_MAX_EXPORT_BATCH_SIZE,
+						},
+					),
 		]
 
 		this.traceProvider = new WebTracerProvider({
@@ -303,8 +372,9 @@ export class InstrumentationManager {
 			})
 	}
 
+	// Built even when customer logs are off: internal logs such as `LD.identify` still go out.
 	private initializeLogs() {
-		if (this.options.disableLogs) return
+		if (this.native) return
 
 		const logExporter = new CustomLogExporter(
 			{
@@ -335,7 +405,7 @@ export class InstrumentationManager {
 	}
 
 	private initializeMetrics() {
-		if (this.options.disableMetrics) return
+		if (this.options.disableMetrics || this.native) return
 
 		const metricExporter = createMetricExporter(
 			this.headers,
@@ -379,7 +449,6 @@ export class InstrumentationManager {
 					undefined,
 					context.active().setValue(contextKeysSnapshot, snapshot),
 				)
-			const sessionId = this.sessionManager?.getSessionInfo().sessionId
 
 			// The span itself retains its start-time identity. An exception
 			// recorded on it can belong to a different capture-time context.
@@ -403,9 +472,7 @@ export class InstrumentationManager {
 			if (error.stack) {
 				span.setAttribute(ATTR_EXCEPTION_STACKTRACE, error.stack)
 			}
-			if (sessionId) {
-				span.setAttribute('highlight.session_id', sessionId)
-			}
+			span.setAttributes(this.sessionAttributes())
 			// The exception event is the single error record (the backend derives
 			// the error log row from it), so no separate error log is emitted.
 			span.setAttribute('log.source', 'react-native-plugin')
@@ -423,7 +490,32 @@ export class InstrumentationManager {
 		}
 	}
 
+	// Native mode: the native SDK owns the meters, so each record is forwarded with its kind.
+	private recordNativeMetric(
+		kind: 'gauge' | 'count' | 'incr' | 'histogram' | 'upDownCounter',
+		metric: Metric,
+		snapshot?: Attributes,
+	): boolean {
+		if (!this.native) return false
+		if (!this.options.disableMetrics) {
+			try {
+				this.native.recordMetric({
+					kind,
+					name: metric.name,
+					value: metric.value,
+					attributes: compactAttributes(
+						this.withSharedAttributes(metric.attributes, snapshot),
+					),
+				})
+			} catch (e) {
+				console.error('Failed to record metric:', e)
+			}
+		}
+		return true
+	}
+
 	public recordMetric(metric: Metric, snapshot?: Attributes): void {
+		if (this.recordNativeMetric('gauge', metric, snapshot)) return
 		try {
 			let gauge = this._gauges.get(metric.name)
 			if (!gauge) {
@@ -444,6 +536,7 @@ export class InstrumentationManager {
 	}
 
 	public recordCount(metric: Metric, snapshot?: Attributes): void {
+		if (this.recordNativeMetric('count', metric, snapshot)) return
 		try {
 			let counter = this._counters.get(metric.name)
 			if (!counter) {
@@ -464,11 +557,14 @@ export class InstrumentationManager {
 	}
 
 	public recordIncr(metric: Metric, snapshot?: Attributes): void {
+		if (this.recordNativeMetric('incr', { ...metric, value: 1 }, snapshot))
+			return
 		const incrMetric = { ...metric, value: 1 }
 		this.recordCount(incrMetric, snapshot)
 	}
 
 	public recordHistogram(metric: Metric, snapshot?: Attributes): void {
+		if (this.recordNativeMetric('histogram', metric, snapshot)) return
 		try {
 			let histogram = this._histograms.get(metric.name)
 			if (!histogram) {
@@ -489,6 +585,7 @@ export class InstrumentationManager {
 	}
 
 	public recordUpDownCounter(metric: Metric, snapshot?: Attributes): void {
+		if (this.recordNativeMetric('upDownCounter', metric, snapshot)) return
 		try {
 			let upDownCounter = this._upDownCounters.get(metric.name)
 			if (!upDownCounter) {
@@ -508,32 +605,56 @@ export class InstrumentationManager {
 		}
 	}
 
+	/**
+	 * @param level A level name (`'info'`, `'warn'`, ...) or an OpenTelemetry severity number
+	 * (see `LogSeverity`).
+	 * @param internal SDK logs such as `LD.identify`, which skip `logsApiLevel` like the native
+	 * internal logger does.
+	 */
 	public recordLog(
 		message: any,
-		level: string,
+		level: string | number,
 		attributes?: Attributes,
-		snapshot = this.getContextKeyAttributes(),
+		{
+			internal = false,
+			snapshot = this.getContextKeyAttributes(),
+		}: { internal?: boolean; snapshot?: Attributes } = {},
 	): void {
 		try {
+			const severityNumber = toSeverityNumber(level)
+			if (!internal && severityNumber < this.options.logsApiLevel) return
 			this.sessionManager?.touch()
-			const logger = this.getLogger()
-			const sessionId = this.sessionManager?.getSessionInfo().sessionId
+			const body =
+				typeof message === 'string' ? message : JSON.stringify(message)
+			const logAttributes: Attributes = {
+				...attributes,
+				'log.source': 'react-native-plugin',
+				...this.sessionAttributes(),
+			}
 
-			logger.emit({
-				severityText: level.toUpperCase(),
-				body:
-					typeof message === 'string'
-						? message
-						: JSON.stringify(message),
-				attributes: {
-					...attributes,
-					'log.source': 'react-native-plugin',
-					...(sessionId
-						? {
-								['highlight.session_id']: sessionId,
-							}
-						: {}),
-				},
+			if (this.native) {
+				const spanContext = trace.getActiveSpan()?.spanContext()
+				this.native.recordLog({
+					message: body,
+					severityNumber,
+					isInternal: internal,
+					traceId: spanContext?.traceId ?? '',
+					spanId: spanContext?.spanId ?? '',
+					attributes: compactAttributes(
+						this.withSharedAttributes(logAttributes, snapshot),
+					),
+				})
+				return
+			}
+
+			this.getLogger().emit({
+				severityText: (typeof level === 'string'
+					? level
+					: toLevelName(level)
+				).toUpperCase(),
+				severityNumber,
+				body,
+				attributes: logAttributes,
 				context: context
 					.active()
 					.setValue(contextKeysSnapshot, snapshot),
@@ -557,12 +678,43 @@ export class InstrumentationManager {
 	): void {
 		try {
 			this.sessionManager?.touch()
-			const sessionId = this.sessionManager?.getSessionInfo().sessionId
+
+			if (this.native) {
+				// Native `track` builds the span (and its metric) from these, like Flutter does.
+				// The native side has no current span of its own, so the active JS span is passed
+				// as the parent.
+				// A snapshot means the call was buffered, so the active span isn't its parent.
+				const spanContext =
+					snapshot === undefined
+						? trace.getActiveSpan()?.spanContext()
+						: undefined
+				const keys = snapshot ?? this.getContextKeyAttributes()
+				this.native.track({
+					...(spanContext && isSpanContextValid(spanContext)
+						? {
+								traceId: spanContext.traceId,
+								parentSpanId: spanContext.spanId,
+							}
+						: {}),
+					key,
+					data: compactAttributes(
+						this.withSharedAttributes(
+							flattenTrackProperties(properties),
+							keys,
+						),
+					),
+					...(metricValue !== undefined ? { metricValue } : {}),
+					contextKeys: toContextKeys(keys),
+				})
+				return
+			}
+
+			if (this.options.disableTrackEvents) return
 			const attributes: Attributes = {
 				...flattenTrackProperties(properties),
 				key,
 				...(metricValue !== undefined ? { value: metricValue } : {}),
-				...(sessionId ? { ['highlight.session_id']: sessionId } : {}),
+				...this.sessionAttributes(),
 			}
 
 			this.getTracer()
@@ -591,7 +743,7 @@ export class InstrumentationManager {
 	 * how many times the session has been reloaded.
 	 */
 	public emitAppReload(
-		resumeInfo: SessionResumeInfo,
+		resumeInfo: SessionResumeInfo | undefined,
 		sessionId: string,
 	): void {
 		try {
@@ -599,14 +751,99 @@ export class InstrumentationManager {
 				.startSpan(APP_RELOAD_SPAN_NAME, {
 					kind: SpanKind.INTERNAL,
 					attributes: {
-						'app.reload.elapsed_ms': resumeInfo.elapsedMs,
-						'app.reload.count': resumeInfo.reloadCount,
-						'highlight.session_id': sessionId,
+						// The native SDK keeps its own session state, so these are JS-pipeline only.
+						...(resumeInfo
+							? {
+									'app.reload.elapsed_ms':
+										resumeInfo.elapsedMs,
+									'app.reload.count': resumeInfo.reloadCount,
+								}
+							: {}),
+						...(sessionId && !this.native
+							? { 'highlight.session_id': sessionId }
+							: {}),
 					},
 				})
 				.end()
 		} catch (e) {
 			console.error('Failed to emit app_reload span:', e)
+		}
+	}
+
+	/** Records a screen view; same conventions as Flutter's `trackScreenView`. */
+	public trackScreenView(view: ScreenView): void {
+		try {
+			this.sessionManager?.touch()
+			if (this.native) {
+				this.native.trackScreenView({
+					name: view.name,
+					...(view.screenClass
+						? { screenClass: view.screenClass }
+						: {}),
+					...(view.screenId ? { screenId: view.screenId } : {}),
+					...(view.category ? { category: view.category } : {}),
+					properties: compactAttributes(
+						this.withSharedAttributes(
+							flattenTrackProperties(view.properties),
+						),
+					),
+				})
+				return
+			}
+			this.getTracer()
+				.startSpan(SCREEN_VIEW_SPAN_NAME, {
+					kind: SpanKind.INTERNAL,
+					attributes: {
+						...screenViewAttributes(view),
+						...this.sessionAttributes(),
+					},
+				})
+				.end()
+		} catch (e) {
+			console.error('Failed to record screen view:', e)
+		}
+	}
+
+	/** Records a click or tap; same conventions as Flutter's `trackClick`. */
+	public trackClick(click: ClickEvent): void {
+		try {
+			this.sessionManager?.touch()
+			if (this.native) {
+				// Native taps on Android are in pixels; JS coordinates are density-independent.
+				const scale = Platform.OS === 'android' ? PixelRatio.get() : 1
+				this.native.trackClick({
+					...(click.id ? { id: click.id } : {}),
+					...(click.tag ? { tag: click.tag } : {}),
+					...(click.classname ? { classname: click.classname } : {}),
+					...(click.text ? { text: click.text } : {}),
+					...(click.xpath ? { xpath: click.xpath } : {}),
+					...(click.screenId ? { screenId: click.screenId } : {}),
+					...(click.x !== undefined
+						? { x: Math.round(click.x * scale) }
+						: {}),
+					...(click.y !== undefined
+						? { y: Math.round(click.y * scale) }
+						: {}),
+					timestampMillis: Date.now(),
+					properties: compactAttributes(
+						this.withSharedAttributes(
+							flattenTrackProperties(click.properties),
+						),
+					),
+				})
+				return
+			}
+			this.getTracer()
+				.startSpan(CLICK_SPAN_NAME, {
+					kind: SpanKind.INTERNAL,
+					attributes: {
+						...clickAttributes(click),
+						...this.sessionAttributes(),
+					},
+				})
+				.end()
+		} catch (e) {
+			console.error('Failed to record click:', e)
 		}
 	}
 
@@ -690,6 +927,10 @@ export class InstrumentationManager {
 			if (this.meterProvider) {
 				await this.meterProvider.forceFlush()
 			}
+
+			if (this.native) {
+				await this.native.flush()
+			}
 		} catch (e) {
 			console.error('Failed to flush telemetry:', e)
 		}
@@ -709,6 +950,8 @@ export class InstrumentationManager {
 				await this.meterProvider.shutdown()
 			}
 
+			// Calls after stop() would otherwise keep reaching the still-running native SDK.
+			this.native = undefined
 			this.isInitialized = false
 			this._log('InstrumentationManager stopped')
 		} catch (e) {
