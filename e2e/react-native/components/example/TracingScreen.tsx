@@ -554,7 +554,7 @@ export default function TracingScreen() {
 					<Btn
 						nativeID="tracing.bounded-polling"
 						label="8b · Bounded polling (3 ticks)"
-						onPress={run('8b', startBoundedPolling)}
+						onPress={() => run('8b', startBoundedPolling)()}
 					/>
 				</View>
 

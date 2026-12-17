@@ -12,6 +12,7 @@ import {
 	Text,
 	TextInput,
 	TouchableOpacity,
+	useAnimatedValue,
 	View,
 } from 'react-native'
 import { useRouter } from 'expo-router'
@@ -76,12 +77,12 @@ export default function DialogsScreen() {
 
 	// -- Slide-up sheet (in the normal view tree) --
 	const [slideUpVisible, setSlideUpVisible] = useState(false)
-	const slideUpY = useRef(new Animated.Value(400)).current
+	const slideUpY = useAnimatedValue(400)
 
 	// -- Centered popup card (in the normal view tree) --
 	const [popupCardVisible, setPopupCardVisible] = useState(false)
-	const cardScale = useRef(new Animated.Value(0.8)).current
-	const cardOpacity = useRef(new Animated.Value(0)).current
+	const cardScale = useAnimatedValue(0.8)
+	const cardOpacity = useAnimatedValue(0)
 	const [countdown, setCountdown] = useState(8)
 	const countdownTimer = useRef<ReturnType<typeof setInterval> | null>(null)
 
@@ -92,14 +93,14 @@ export default function DialogsScreen() {
 
 	// -- Modal + manual slide-up sheet --
 	const [modalSlideVisible, setModalSlideVisible] = useState(false)
-	const modalSlideY = useRef(new Animated.Value(400)).current
+	const modalSlideY = useAnimatedValue(400)
 
 	// -- Prompt modal (stand-in for the iOS-only Alert.prompt) --
 	const [promptVisible, setPromptVisible] = useState(false)
 	const [promptText, setPromptText] = useState('')
 
 	// -- Tooltip --
-	const tooltipOpacity = useRef(new Animated.Value(0)).current
+	const tooltipOpacity = useAnimatedValue(0)
 	const [tooltipVisible, setTooltipVisible] = useState(false)
 
 	const clearCountdownTimer = () => {
