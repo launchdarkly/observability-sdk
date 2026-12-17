@@ -9,7 +9,7 @@ export interface PrivacyOptions {
 	 */
 	maskTextInputs?: boolean
 	/**
-	 * Mask web views.
+	 * Mask web views (iOS and Android; ignored on web).
 	 * @default false
 	 */
 	maskWebViews?: boolean
@@ -24,7 +24,8 @@ export interface PrivacyOptions {
 	 */
 	maskImages?: boolean
 	/**
-	 * Mask views whose effective opacity is below this threshold (0.0–1.0).
+	 * Mask views whose effective opacity is below this threshold (0.0–1.0). iOS and Android;
+	 * ignored on web.
 	 * @default 0.02
 	 */
 	minimumAlpha?: number
@@ -33,14 +34,16 @@ export interface PrivacyOptions {
 	 */
 	maskTestIDs?: string[]
 	/**
-	 * Unmask views whose `testID` is in this list, overriding global masking rules.
+	 * Unmask views whose `testID` is in this list, overriding global masking rules. iOS and
+	 * Android; ignored on web.
 	 */
 	unmaskTestIDs?: string[]
 }
 
 /**
  * Session replay options, matching Flutter's `SessionReplayOptions`. Applied by the native
- * session replay SDK on iOS and Android.
+ * session replay SDK on iOS and Android, and by `@launchdarkly/session-replay` on web, where the
+ * screenshot capture settings don't apply.
  */
 export interface SessionReplayOptions {
 	/**
@@ -55,22 +58,24 @@ export interface SessionReplayOptions {
 	 */
 	serviceName?: string
 	/**
-	 * Probability from `0.0` to `1.0` that a session is recorded.
+	 * Probability from `0.0` to `1.0` that a session is recorded. iOS and Android; ignored on web,
+	 * which records every session while recording is on.
 	 * @default 1.0
 	 */
 	sampleRate?: number
 	/**
-	 * Target capture rate in frames per second.
+	 * Target capture rate in frames per second. iOS and Android; ignored on web.
 	 * @default 1.0
 	 */
 	frameRate?: number
 	/**
 	 * Capture scale: `1.0` = 1x (160 DPI), `2.0` = 2x. Non-positive values are treated as `1.0`.
+	 * iOS and Android; ignored on web.
 	 * @default 1.0
 	 */
 	scale?: number
 	/**
-	 * JPEG quality of exported frames, from `0.0` to `1.0`.
+	 * JPEG quality of exported frames, from `0.0` to `1.0`. iOS and Android; ignored on web.
 	 * @default 0.3
 	 */
 	imageQuality?: number

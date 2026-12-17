@@ -139,8 +139,9 @@ are deprecated. They apply only when no `Observability` plugin is registered.
 ## Capture and sampling options
 
 These options control how often frames are captured, at what resolution and JPEG
-quality, and whether this session is selected for recording. All are forwarded to
-the native session replay SDK on **iOS and Android**.
+quality, and whether this session is selected for recording. `frameRate`, `scale`,
+`imageQuality` and `sampleRate` apply on **iOS and Android** only. On web, see
+[Web (react-native-web)](#web-react-native-web).
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -163,6 +164,20 @@ const plugin = createSessionReplayPlugin({
 When a session is sampled out, `isEnabled` may stay `true` but no frames, interactions,
 or identify payloads are exported for that enable cycle — matching native iOS and Android
 behavior.
+
+## Web (react-native-web)
+
+On web, the plugin and `configureSessionReplay()` use the browser SDK,
+`@launchdarkly/session-replay`, which records the page's DOM rather than screenshots. Uploads go
+to the `backendUrl` of the `Observability` plugin.
+
+- `isEnabled`, `startSessionReplay()` and `stopSessionReplay()` work as on iOS and Android.
+- `sampleRate` is ignored: every session is recorded while recording is on. To sample on web,
+  decide in your app whether to call `startSessionReplay()`, with `isEnabled: false`.
+- `frameRate`, `scale` and `imageQuality` are ignored; they configure screenshot capture.
+- Masking: `maskTextInputs`, `maskLabels`, `maskImages`, `maskTestIDs` and `<LDMask>` apply.
+  `maskWebViews`, `minimumAlpha`, `unmaskTestIDs` and `<LDUnmask>` have no web equivalent and are
+  ignored.
 
 ## Automatically captured lifecycle events
 
