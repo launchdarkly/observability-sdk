@@ -1,5 +1,14 @@
 # @launchdarkly/observability
 
+## [1.6.3](https://github.com/launchdarkly/observability-sdk/compare/observability-1.6.2...observability-1.6.3) (2026-12-17)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @launchdarkly/o11y bumped to 1.11.0
+
 ## [1.6.2](https://github.com/launchdarkly/observability-sdk/compare/observability-1.6.1...observability-1.6.2) (2026-12-15)
 
 
