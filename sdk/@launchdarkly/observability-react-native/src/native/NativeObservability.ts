@@ -35,6 +35,10 @@ export class NativeObservabilityCoordinator {
 	private pendingIdentify?: () => void
 	private lastIdentify?: { signature: string; at: number }
 	private _jsOwnsIdentifyLog = false
+	// The observability client delivering through the JS exporters after the native start failed.
+	// Starting native while it does (e.g. from startSessionReplay) would deliver telemetry twice,
+	// with replay on a different session than the JS pipeline.
+	private jsFallbackOwner?: object
 
 	get bridge(): NativeBridge | null {
 		return getNativeBridge()
@@ -107,8 +111,27 @@ export class NativeObservabilityCoordinator {
 		if (key && !this.mobileKey) this.mobileKey = key
 	}
 
-	/** Starts the native SDK once; later calls share the same start. A failed start can be retried. */
+	/** Marks `owner` as delivering through the JS pipeline; native won't start until it releases. */
+	claimJsFallback(owner: object): void {
+		this.jsFallbackOwner = owner
+	}
+
+	releaseJsFallback(owner: object): void {
+		if (this.jsFallbackOwner === owner) this.jsFallbackOwner = undefined
+	}
+
+	/**
+	 * Starts the native SDK once; later calls share the same start. A failed start can be retried,
+	 * except while an observability client has fallen back to the JS pipeline.
+	 */
 	start(): Promise<NativeStartResult> {
+		if (!this.startPromise && this.jsFallbackOwner) {
+			return Promise.reject(
+				new Error(
+					'The native observability SDK failed to start and the JavaScript pipeline is delivering telemetry; native session replay is unavailable.',
+				),
+			)
+		}
 		if (!this.startPromise) {
 			const promise = Promise.resolve().then(() => this.doStart())
 			this.startPromise = promise
@@ -243,6 +266,7 @@ export class NativeObservabilityCoordinator {
 		this.pendingIdentify = undefined
 		this.lastIdentify = undefined
 		this._jsOwnsIdentifyLog = false
+		this.jsFallbackOwner = undefined
 	}
 }
 

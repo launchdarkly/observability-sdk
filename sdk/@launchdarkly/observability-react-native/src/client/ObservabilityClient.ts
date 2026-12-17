@@ -189,6 +189,9 @@ export class ObservabilityClient {
 			if (this.nativeStart) {
 				this.session = new NativeSession()
 			} else {
+				if (nativeObservability.isAvailable() && !this.stopped) {
+					nativeObservability.claimJsFallback(this)
+				}
 				this.session = this.sessionManager
 				// Resolve (and possibly resume) the session before building the
 				// resource, so the session id baked into the tracer resource is the
@@ -275,6 +278,8 @@ export class ObservabilityClient {
 			this.settleInit()
 		} catch (error) {
 			console.error('Failed to initialize ObservabilityClient:', error)
+			// No JS pipeline came up, so a later client may start native again.
+			nativeObservability.releaseJsFallback(this)
 			// Release the guard so a later init() can retry; otherwise a single
 			// failed attempt would permanently prevent this client from ever
 			// becoming ready (initStarted stays true while isInitialized is false).
@@ -593,6 +598,7 @@ export class ObservabilityClient {
 		}
 
 		await this.instrumentationManager.stop()
+		nativeObservability.releaseJsFallback(this)
 		this.ldTracer = undefined
 		this.isInitialized = false
 		this.initStarted = false

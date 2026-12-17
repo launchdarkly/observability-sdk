@@ -460,6 +460,89 @@ describe('ObservabilityClient with the native SDK', () => {
 		warn.mockRestore()
 	})
 
+	it('cancels initStandalone when shutdown lands before it builds the client', async () => {
+		const started = _LDObserve.initStandalone('mob-key', {
+			observability: options,
+		})
+		await _LDObserve.shutdown()
+
+		expect(await started).toBe(false)
+		expect(bridge.start).not.toHaveBeenCalled()
+		expect(_LDObserve.isInitialized()).toBe(false)
+
+		expect(
+			await _LDObserve.initStandalone('mob-key', {
+				observability: options,
+			}),
+		).toBe(true)
+		client = (_LDObserve as any)._sdk
+		expect(bridge.start).toHaveBeenCalledTimes(1)
+	})
+
+	it('cancels initStandalone when shutdown lands while it waits for the previous shutdown', async () => {
+		await startClient()
+		let finishShutdown!: () => void
+		bridge.shutdown.mockReturnValueOnce(
+			new Promise<void>((resolve) => {
+				finishShutdown = resolve
+			}),
+		)
+		const firstShutdown = _LDObserve.shutdown()
+		client = undefined
+		const started = _LDObserve.initStandalone('mob-key', {
+			observability: options,
+		})
+		const secondShutdown = _LDObserve.shutdown()
+		finishShutdown()
+		await firstShutdown
+		await secondShutdown
+
+		expect(await started).toBe(false)
+		expect(bridge.start).toHaveBeenCalledTimes(1)
+		expect(_LDObserve.isInitialized()).toBe(false)
+	})
+
+	it('keeps native stopped after falling back, so replay cannot deliver telemetry twice', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+		bridge.start.mockRejectedValueOnce(new Error('boom'))
+		const started = await startClient()
+		expect(started.isNative()).toBe(false)
+
+		await expect(nativeObservability.startSessionReplay()).rejects.toThrow(
+			'JavaScript pipeline',
+		)
+		expect(bridge.start).toHaveBeenCalledTimes(1)
+		expect(bridge.startSessionReplay).not.toHaveBeenCalled()
+
+		await started.stop()
+		client = undefined
+		await nativeObservability.startSessionReplay()
+		expect(bridge.start).toHaveBeenCalledTimes(2)
+		expect(bridge.startSessionReplay).toHaveBeenCalledTimes(1)
+		warn.mockRestore()
+	})
+
+	it('does not hold native back when stop lands during the failed native start', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+		let failStart!: (error: Error) => void
+		bridge.start.mockReturnValueOnce(
+			new Promise((_, reject) => {
+				failStart = reject
+			}),
+		)
+		const stopping = new ObservabilityClient('mob-key', options)
+		await vi.waitFor(() => expect(bridge.start).toHaveBeenCalled())
+		await stopping.stop()
+		failStart(new Error('boom'))
+		await vi.waitFor(() =>
+			expect(nativeObservability.hasStartRequested).toBe(false),
+		)
+
+		await nativeObservability.startSessionReplay()
+		expect(bridge.start).toHaveBeenCalledTimes(2)
+		warn.mockRestore()
+	})
+
 	it('falls back to the JavaScript pipeline when the native start fails', async () => {
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 		bridge.start.mockRejectedValue(new Error('boom'))
