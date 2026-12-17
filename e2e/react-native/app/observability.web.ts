@@ -1,19 +1,38 @@
 import {
 	LDObserve,
 	type ReactNativeOptions,
+	type SessionReplayOptions,
 } from '@launchdarkly/observability-react-native'
 
 // @launchdarkly/react-native-client-sdk reads Platform.constants at import time, which
 // react-native-web doesn't provide, so the web build starts observability without a flag client.
-const MOBILE_KEY = 'mob-test-key-123'
+// Set EXPO_PUBLIC_LD_MOBILE_KEY in .env.local to send telemetry and replays to a real project.
+const MOBILE_KEY = process.env.EXPO_PUBLIC_LD_MOBILE_KEY || 'mob-test-key-123'
 
 const observabilityOptions: ReactNativeOptions = {
 	serviceName: 'react-native-error-test-app',
 	serviceVersion: '1.0.0',
 	debug: true,
+	// The Tracing and API tabs call this host; requests to it carry traceparent/baggage. The
+	// browser SDK only instruments fetch/XHR, which injects those headers, with networkRecording.
+	tracingOrigins: ['jsonplaceholder.typicode.com'],
+	networkRecording: { enabled: true },
 	resourceAttributes: {
 		'test.environment': 'e2e',
 		'test.app': 'react-native-error-testing',
+	},
+}
+
+// Matches the session replay example app, which the Masking tab is ported from. On web,
+// unmaskTestIDs is ignored (see the session replay README).
+const replayOptions: SessionReplayOptions = {
+	isEnabled: true,
+	privacy: {
+		maskTextInputs: true,
+		maskLabels: false,
+		maskImages: false,
+		maskTestIDs: ['password', 'ssn'],
+		unmaskTestIDs: ['safe'],
 	},
 }
 
@@ -24,7 +43,7 @@ export function initializeObservability(): Promise<void> {
 		console.log('🚀 Initializing LaunchDarkly Observability for web...')
 		const started = await LDObserve.initStandalone(MOBILE_KEY, {
 			observability: observabilityOptions,
-			replay: { isEnabled: true },
+			replay: replayOptions,
 		})
 		console.log(
 			started
@@ -40,6 +59,9 @@ export function initializeObservability(): Promise<void> {
 }
 
 export { LDObserve }
+
+// No flag client on web; screens that need one check for it.
+export const client = undefined
 
 export const ErrorTestUtils = {
 	triggerUnhandledException: () => {
