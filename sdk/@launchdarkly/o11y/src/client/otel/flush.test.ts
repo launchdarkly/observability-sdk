@@ -56,6 +56,27 @@ describe('otel flush', () => {
 		expect(flushed).toBe(true)
 	})
 
+	it('resolves instead of rejecting when the exports fail', async () => {
+		const providers = setupBrowserTracing(
+			{
+				projectId: 'p',
+				sessionSecureId: 's',
+				otlpEndpoint: 'https://otel.invalid',
+				backendUrl: 'https://pub.invalid',
+			},
+			sampler,
+		)
+		vi.spyOn(providers!.tracerProvider!, 'forceFlush').mockRejectedValue([
+			new Error('Timeout'),
+		])
+		const metrics = vi
+			.spyOn(providers!.meterProvider!, 'forceFlush')
+			.mockRejectedValue(new Error('metrics export failed'))
+
+		await expect(flush()).resolves.toBeUndefined()
+		expect(metrics).toHaveBeenCalledTimes(1)
+	})
+
 	it('resolves when tracing was never set up', async () => {
 		await expect(flush()).resolves.toBeUndefined()
 	})

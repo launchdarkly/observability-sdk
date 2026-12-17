@@ -956,11 +956,18 @@ export const getActiveSpanContext = () => {
 	return api.context.active()
 }
 
-/** Exports pending spans (including logs) and metrics; resolves once those exports finish. */
+/**
+ * Exports pending spans (including logs) and metrics; resolves once those exports finish.
+ * Never rejects: a failed or timed-out export is logged.
+ */
 export const flush = async () => {
+	const flushProvider = (provider?: { forceFlush(): Promise<void> }) =>
+		provider?.forceFlush().catch((error) => {
+			sdkLog('warn', 'OTEL flush failed', error)
+		})
 	await Promise.all([
-		providers.tracerProvider?.forceFlush(),
-		providers.meterProvider?.forceFlush(),
+		flushProvider(providers.tracerProvider),
+		flushProvider(providers.meterProvider),
 	])
 }
 
