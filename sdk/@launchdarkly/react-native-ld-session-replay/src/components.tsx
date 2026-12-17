@@ -1,9 +1,9 @@
 import { View, type StyleProp, type ViewStyle } from 'react-native';
 import type { ReactNode } from 'react';
 import {
-  LD_INTERNAL_MASK_TEST_ID,
-  LD_INTERNAL_UNMASK_TEST_ID,
-} from './options';
+  _LD_INTERNAL_MASK_TEST_ID as LD_INTERNAL_MASK_TEST_ID,
+  _LD_INTERNAL_UNMASK_TEST_ID as LD_INTERNAL_UNMASK_TEST_ID,
+} from '@launchdarkly/observability-react-native';
 
 export type LDMaskProps = {
   children?: ReactNode;

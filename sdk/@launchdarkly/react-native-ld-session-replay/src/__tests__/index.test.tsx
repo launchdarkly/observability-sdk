@@ -23,8 +23,11 @@ jest.mock('@launchdarkly/observability-react-native', () => ({
     stopSessionReplay: jest.fn().mockResolvedValue(undefined),
     identify: jest.fn(),
   },
-  // Identity, so assertions see the normalized Flutter-shaped options.
+  // Identity, so assertions see the normalized Flutter-shaped options. The real conversion, which
+  // also adds the LDMask / LDUnmask testIDs, is tested in observability-react-native.
   _toWireSessionReplayOptions: (options: unknown) => options,
+  _LD_INTERNAL_MASK_TEST_ID: '__LD_INTERNAL_MASK__',
+  _LD_INTERNAL_UNMASK_TEST_ID: '__LD_INTERNAL_UNMASK__',
 }));
 
 const mocked = native as unknown as Record<string, jest.Mock>;
@@ -75,15 +78,15 @@ describe('configureSessionReplay', () => {
         imageQuality: 0.75,
         sampleRate: 0.25,
         privacy: expect.objectContaining({
-          maskTestIDs: ['__LD_INTERNAL_MASK__'],
-          unmaskTestIDs: ['__LD_INTERNAL_UNMASK__'],
+          maskTestIDs: [],
+          unmaskTestIDs: [],
         }),
       }),
       {}
     );
   });
 
-  it('prepends LDMask / LDUnmask sentinels to the user lists', async () => {
+  it('passes the user mask lists to the native start', async () => {
     await configureSessionReplay('mob-key-123', {
       maskTestIDs: ['password'],
       unmaskTestIDs: ['safe'],
@@ -91,8 +94,8 @@ describe('configureSessionReplay', () => {
     expect(mocked.configureReplay).toHaveBeenCalledWith(
       expect.objectContaining({
         privacy: expect.objectContaining({
-          maskTestIDs: ['__LD_INTERNAL_MASK__', 'password'],
-          unmaskTestIDs: ['__LD_INTERNAL_UNMASK__', 'safe'],
+          maskTestIDs: ['password'],
+          unmaskTestIDs: ['safe'],
         }),
       }),
       {}
@@ -113,7 +116,7 @@ describe('configureSessionReplay', () => {
           maskLabels: true,
           maskImages: false,
           minimumAlpha: 0.1,
-          maskTestIDs: ['__LD_INTERNAL_MASK__', 'card', 'legacy'],
+          maskTestIDs: ['card', 'legacy'],
         }),
       }),
       {}

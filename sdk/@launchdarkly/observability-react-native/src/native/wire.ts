@@ -118,6 +118,15 @@ export function toWireObservabilityOptions(
 	}
 }
 
+/** testIDs that `<LDMask>` / `<LDUnmask>` from `@launchdarkly/session-replay-react-native` render. */
+export const LD_INTERNAL_MASK_TEST_ID = '__LD_INTERNAL_MASK__'
+export const LD_INTERNAL_UNMASK_TEST_ID = '__LD_INTERNAL_UNMASK__'
+
+function withSentinel(sentinel: string, ids: string[] | undefined): string[] {
+	return [sentinel, ...(ids ?? []).filter((id) => id !== sentinel)]
+}
+
+/** Every native replay start goes through here, so `<LDMask>` / `<LDUnmask>` always apply. */
 export function toWireSessionReplayOptions(
 	options: SessionReplayOptions,
 ): WireSessionReplayOptions {
@@ -138,8 +147,14 @@ export function toWireSessionReplayOptions(
 			maskLabels: privacy.maskLabels ?? false,
 			maskImages: privacy.maskImages ?? false,
 			minimumAlpha: privacy.minimumAlpha ?? 0.02,
-			maskTestIDs: [...(privacy.maskTestIDs ?? [])],
-			unmaskTestIDs: [...(privacy.unmaskTestIDs ?? [])],
+			maskTestIDs: withSentinel(
+				LD_INTERNAL_MASK_TEST_ID,
+				privacy.maskTestIDs,
+			),
+			unmaskTestIDs: withSentinel(
+				LD_INTERNAL_UNMASK_TEST_ID,
+				privacy.unmaskTestIDs,
+			),
 		},
 	}
 }

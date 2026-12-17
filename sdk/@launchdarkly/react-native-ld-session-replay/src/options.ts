@@ -46,10 +46,6 @@ export type SessionReplayOptions = FlutterSessionReplayOptions & {
   sessionId?: string;
 };
 
-// testIDs reserved for <LDMask> / <LDUnmask>; always added to the native mask lists.
-export const LD_INTERNAL_MASK_TEST_ID = '__LD_INTERNAL_MASK__';
-export const LD_INTERNAL_UNMASK_TEST_ID = '__LD_INTERNAL_UNMASK__';
-
 /** Folds the deprecated flat fields into the Flutter-shaped options. Nested values win. */
 export function normalizeReplayOptions(
   options: SessionReplayOptions
@@ -77,24 +73,6 @@ export function normalizeReplayOptions(
       unmaskTestIDs: [
         ...(privacy.unmaskTestIDs ?? []),
         ...(options.unmaskTestIDs ?? []),
-      ],
-    },
-  };
-}
-
-/** Adds the <LDMask> / <LDUnmask> sentinels to the native mask lists. */
-export function withInternalSentinels(
-  options: FlutterSessionReplayOptions
-): FlutterSessionReplayOptions {
-  const privacy = options.privacy ?? {};
-  return {
-    ...options,
-    privacy: {
-      ...privacy,
-      maskTestIDs: [LD_INTERNAL_MASK_TEST_ID, ...(privacy.maskTestIDs ?? [])],
-      unmaskTestIDs: [
-        LD_INTERNAL_UNMASK_TEST_ID,
-        ...(privacy.unmaskTestIDs ?? []),
       ],
     },
   };

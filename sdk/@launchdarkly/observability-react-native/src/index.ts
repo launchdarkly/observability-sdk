@@ -65,7 +65,11 @@ export {
 	nativeObservability as _nativeObservability,
 	MOBILE_KEY_REQUIRED_MESSAGE as _MOBILE_KEY_REQUIRED_MESSAGE,
 } from './native/NativeObservability'
-export { toWireSessionReplayOptions as _toWireSessionReplayOptions } from './native/wire'
+export {
+	toWireSessionReplayOptions as _toWireSessionReplayOptions,
+	LD_INTERNAL_MASK_TEST_ID as _LD_INTERNAL_MASK_TEST_ID,
+	LD_INTERNAL_UNMASK_TEST_ID as _LD_INTERNAL_UNMASK_TEST_ID,
+} from './native/wire'
 export {
 	toWebRecordOptions as _toWebRecordOptions,
 	webBackendUrl as _webBackendUrl,

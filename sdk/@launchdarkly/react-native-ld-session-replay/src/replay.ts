@@ -20,7 +20,6 @@ import { canonicalKeyFromContext, contextKeysFromContext } from './context';
 import {
   fallbackObservabilityOptions,
   normalizeReplayOptions,
-  withInternalSentinels,
   type SessionReplayOptions,
 } from './options';
 
@@ -38,9 +37,7 @@ const STARTED_WITHOUT_REPLAY_MESSAGE =
 
 function configure(options: SessionReplayOptions): boolean {
   return nativeObservability.configureReplay(
-    toWireSessionReplayOptions(
-      withInternalSentinels(normalizeReplayOptions(options))
-    ),
+    toWireSessionReplayOptions(normalizeReplayOptions(options)),
     fallbackObservabilityOptions(options)
   );
 }

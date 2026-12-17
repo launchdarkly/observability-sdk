@@ -288,18 +288,16 @@ describe('wire options', () => {
 
 	it('maps the deprecated flags onto the Flutter-shaped switches', () => {
 		const options = {
-			disableLogs: true,
+			disableErrorTracking: true,
 			disableTraces: true,
-			disableMetrics: true,
 		}
 		const wire = toWireObservabilityOptions(
 			options,
 			resolveOptions('key', options),
 			{},
 		)
-		expect(wire.logsApiLevel).toBe(ObservabilityLogLevel.none)
+		expect(wire.traces.includeErrors).toBe(false)
 		expect(wire.traces.includeSpans).toBe(false)
-		expect(wire.metricsEnabled).toBe(false)
 	})
 
 	it('carries a configuration written for the JavaScript-only SDK to native', () => {
@@ -316,9 +314,7 @@ describe('wire options', () => {
 			sessionTimeout: 60_000,
 			debug: true,
 			disableErrorTracking: true,
-			disableLogs: false,
 			disableTraces: false,
-			disableMetrics: false,
 			networkRecording: { recordHeadersAndBody: true },
 			contextFriendlyName: (context) => context.key,
 			flagExposureDedupeWindowMillis: 1000,
@@ -367,10 +363,27 @@ describe('wire options', () => {
 				maskLabels: false,
 				maskImages: false,
 				minimumAlpha: 0.02,
-				maskTestIDs: [],
-				unmaskTestIDs: [],
+				maskTestIDs: ['__LD_INTERNAL_MASK__'],
+				unmaskTestIDs: ['__LD_INTERNAL_UNMASK__'],
 			},
 		})
+	})
+
+	it('puts the LDMask / LDUnmask testIDs first in the replay lists, once', () => {
+		const { privacy } = toWireSessionReplayOptions({
+			privacy: {
+				maskTestIDs: ['password', '__LD_INTERNAL_MASK__'],
+				unmaskTestIDs: ['safe'],
+			},
+		})
+		expect(privacy.maskTestIDs).toEqual([
+			'__LD_INTERNAL_MASK__',
+			'password',
+		])
+		expect(privacy.unmaskTestIDs).toEqual([
+			'__LD_INTERNAL_UNMASK__',
+			'safe',
+		])
 	})
 
 	it('maps level names to severity numbers', () => {
