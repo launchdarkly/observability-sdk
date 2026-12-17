@@ -25,10 +25,12 @@ export const DEFAULT_OTLP_ENDPOINT =
 type JsPipelineOptions = Omit<ReactNativeOptions, keyof ObservabilityOptions>
 
 /**
- * Options after defaults and deprecated aliases are applied. The legacy `disable*` flags stay the
- * single switch the JS pipeline reads, so they are derived from the Flutter-shaped options too.
+ * Options after defaults and deprecated aliases are applied. The `disable*` flags are the single
+ * switch the JS pipeline reads, so they are derived from the Flutter-shaped options too.
  */
 export type InstrumentationManagerOptions = Required<JsPipelineOptions> & {
+	disableLogs: boolean
+	disableMetrics: boolean
 	projectId: string
 	serviceName: string
 	serviceVersion: string
@@ -51,8 +53,7 @@ export function resolveOptions(
 	const disabled = options.isEnabled === false
 	const logsApiLevel = disabled
 		? LogLevel.none
-		: (options.logsApiLevel ??
-			(options.disableLogs ? LogLevel.none : LogLevel.trace))
+		: (options.logsApiLevel ?? LogLevel.trace)
 	return {
 		projectId: sdkKey,
 		serviceName: options.serviceName ?? DEFAULT_SERVICE_NAME,
@@ -79,10 +80,7 @@ export function resolveOptions(
 			options.traces?.includeErrors === false ||
 			(options.disableErrorTracking ?? false),
 		disableLogs: logsApiLevel === LogLevel.none,
-		disableMetrics:
-			disabled ||
-			options.metricsEnabled === false ||
-			(options.disableMetrics ?? false),
+		disableMetrics: disabled || options.metricsEnabled === false,
 		disableTraces:
 			disabled ||
 			options.traces?.includeSpans === false ||

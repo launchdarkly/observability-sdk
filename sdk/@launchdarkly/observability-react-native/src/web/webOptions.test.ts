@@ -23,18 +23,11 @@ describe('toWebObserveOptions', () => {
 			toWebObserveOptions({ logsApiLevel: ObservabilityLogLevel.none })
 				.disableConsoleRecording,
 		).toBe(true)
-		expect(
-			toWebObserveOptions({ disableLogs: true }).disableConsoleRecording,
-		).toBe(true)
 	})
 
 	it('turns every automatic browser metric off when metrics are off', () => {
 		expect(
 			toWebObserveOptions({ metricsEnabled: false })
-				.enableMetricsRecording,
-		).toBe(false)
-		expect(
-			toWebObserveOptions({ disableMetrics: true })
 				.enableMetricsRecording,
 		).toBe(false)
 	})

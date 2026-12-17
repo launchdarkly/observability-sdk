@@ -89,24 +89,12 @@ export interface ReactNativeOptions extends ObservabilityOptions {
 	disableErrorTracking?: boolean
 
 	/**
-	 * Whether logs are disabled.
-	 * @deprecated Use `logsApiLevel: ObservabilityLogLevel.none`.
-	 */
-	disableLogs?: boolean
-
-	/**
 	 * Disables public custom tracing APIs (`startSpan`, `startActiveSpan`,
 	 * `withSpan`, `getTracer()`, `track`, `runWithHeaders`, `startWithHeaders`).
 	 * SDK auto-instrumentation (network requests, internal telemetry) is unaffected.
 	 * @deprecated Use `traces: { includeSpans: false }`.
 	 */
 	disableTraces?: boolean
-
-	/**
-	 * Whether metrics are disabled.
-	 * @deprecated Use `metricsEnabled: false`.
-	 */
-	disableMetrics?: boolean
 
 	/**
 	 * Options for recording network request and response headers and bodies,

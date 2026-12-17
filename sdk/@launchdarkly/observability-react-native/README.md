@@ -108,8 +108,10 @@ The earlier option names still work but are deprecated:
 | `sessionTimeout` | `sessionBackgroundTimeout` |
 | `disableErrorTracking: true` | `traces: { includeErrors: false }` |
 | `disableTraces: true` | `traces: { includeSpans: false }` |
-| `disableLogs: true` | `logsApiLevel: ObservabilityLogLevel.none` |
-| `disableMetrics: true` | `metricsEnabled: false` |
+
+`disableLogs` and `disableMetrics` have been removed. They are ignored if passed, so logs and
+metrics stay on: use `logsApiLevel: ObservabilityLogLevel.none` and `metricsEnabled: false`
+instead.
 
 ### Keeping undelivered telemetry on disk
 
