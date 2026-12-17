@@ -649,10 +649,25 @@ describe('WebVitals URL attributes', () => {
 		}
 	})
 
-	it('records WebVitals when the sanitized href cannot be parsed', () => {
+	it('records WebVitals with the path from an unparseable sanitized href', () => {
 		const originalPath = `${window.location.pathname}${window.location.search}${window.location.hash}`
 		window.history.replaceState(null, '', '/private?mode=private')
-		const sanitizedHref = 'https://[redacted host]/projects/:project'
+		const initialSanitizedHref = 'https://[redacted host]/projects/:project'
+		const sanitizedHrefs = [
+			{
+				href: initialSanitizedHref,
+				path: '/projects/:project',
+			},
+			{
+				href: 'https://[redacted host]/projects/:project?filter=redacted#section',
+				path: '/projects/:project',
+			},
+			{
+				href: 'https://[redacted host]',
+				path: '/',
+			},
+		]
+		let currentSanitizedHref = initialSanitizedHref
 		let webVitalsCallback:
 			| Parameters<typeof webVitalsListener.WebVitalsListener>[0]
 			| undefined
@@ -673,7 +688,7 @@ describe('WebVitals URL attributes', () => {
 			enablePerformanceRecording: false,
 			enableLongtaskRecording: false,
 			enableReportingObserver: false,
-			sanitizeUrl: () => sanitizedHref,
+			sanitizeUrl: () => currentSanitizedHref,
 		})
 		const recordGauge = vi
 			.spyOn(observe, 'recordGauge')
@@ -681,20 +696,21 @@ describe('WebVitals URL attributes', () => {
 
 		try {
 			;(observe as any).setupListeners()
-			recordGauge.mockClear()
-			webVitalsCallback?.({
-				name: 'TTFB',
-				value: 1,
-				attribution: {},
-			} as any)
+			for (const { href, path } of sanitizedHrefs) {
+				currentSanitizedHref = href
+				recordGauge.mockClear()
+				webVitalsCallback?.({
+					name: 'TTFB',
+					value: 1,
+					attribution: {},
+				} as any)
 
-			expect(recordGauge).toHaveBeenCalledOnce()
-			expect(recordGauge.mock.calls[0]?.[0]?.attributes?.group).toBe(
-				sanitizedHref,
-			)
-			expect(
-				recordGauge.mock.calls[0]?.[0]?.attributes?.['url.path'],
-			).toBe(sanitizedHref)
+				expect(recordGauge).toHaveBeenCalledOnce()
+				const attributes = recordGauge.mock.calls[0]?.[0]?.attributes
+				expect(attributes?.group).toBe(path)
+				expect(attributes?.['url.path']).toBe(path)
+				expect(attributes?.['url.full']).toBe(href)
+			}
 		} finally {
 			window.history.replaceState(null, '', originalPath)
 		}

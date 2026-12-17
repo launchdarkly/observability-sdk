@@ -103,6 +103,13 @@ import {
 } from '../client/utils/queryParams'
 import { PathListener } from '../client/listeners/path-listener'
 
+const getPathnameFromSanitizedHref = (href: string): string => {
+	const pathname = href
+		.replace(/^[a-z][a-z\d+.-]*:\/\/[^/?#]*/i, '')
+		.replace(/[?#].*$/, '')
+	return pathname || '/'
+}
+
 // Attribute namespaces the SDK sets itself; `setAttributes` ignores them.
 const RESERVED_ATTRIBUTE_PREFIXES = [
 	'highlight.',
@@ -1042,7 +1049,8 @@ export class ObserveSDK implements Observe {
 				try {
 					recordedPathname = safeParseUrl(recordedHref).pathname
 				} catch {
-					recordedPathname = recordedHref
+					recordedPathname =
+						getPathnameFromSanitizedHref(recordedHref)
 				}
 			}
 			const attributes: Attributes = {
