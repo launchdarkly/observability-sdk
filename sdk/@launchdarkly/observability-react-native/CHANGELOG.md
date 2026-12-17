@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.22.1](https://github.com/launchdarkly/observability-sdk/compare/observability-react-native-0.22.0...observability-react-native-0.22.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **react-native:** capture active context for observability telemetry ([#959](https://github.com/launchdarkly/observability-sdk/issues/959)) ([a627175](https://github.com/launchdarkly/observability-sdk/commit/a6271755894ae5f295bd2e7043695564ca061584))
+* **react-native:** run startup span callbacks once ([#957](https://github.com/launchdarkly/observability-sdk/issues/957)) ([d0200a9](https://github.com/launchdarkly/observability-sdk/commit/d0200a978a9dc87f1099fafe29d893818cb91f24))
+
 ## [0.22.0](https://github.com/launchdarkly/observability-sdk/compare/observability-react-native-0.21.2...observability-react-native-0.22.0) (2026-12-09)
 
 

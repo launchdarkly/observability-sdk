@@ -1,8 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { _LDObserve } from './LDObserve'
 import { ObservabilityClient } from '../client/ObservabilityClient'
-import { context, createContextKey, trace } from '@opentelemetry/api'
-import { contextKeysSnapshot } from '../client/contextAttribution'
 
 describe('LDObserve Buffering', () => {
 	beforeEach(() => {
@@ -390,13 +388,16 @@ describe('LDObserve Buffering', () => {
 			expect(early).not.toBe(clientA)
 		})
 
-		it('buffered runWithHeaders keeps the replayed span active for its callback', async () => {
-			let spanInCb: any
-			let activeInCb: any
+		it('runWithHeaders runs its startup callback once on a no-op span and never replays it', async () => {
+			let callbackCount = 0
 			_LDObserve.runWithHeaders('test', { 'x-a': 'b' }, (span) => {
-				spanInCb = span
-				activeInCb = trace.getSpan(context.active())
+				callbackCount += 1
+				expect(span.isRecording()).toBe(false)
 			})
+
+			// The callback ran synchronously on a no-op span; initialization
+			// must not replay the application callback a second time.
+			expect(callbackCount).toBe(1)
 
 			_LDObserve._init(new ObservabilityClient('sdkKey', {}))
 			await vi.waitFor(
@@ -406,37 +407,13 @@ describe('LDObserve Buffering', () => {
 				},
 			)
 
-			// The replayed span must still be the active span inside the
-			// callback, so child work and recordError attach to it (and not to
-			// whatever was active at replay time).
-			expect(activeInCb).toBe(spanInCb)
+			expect(callbackCount).toBe(1)
+			expect(_LDObserve._getBufferStatus().bufferSize).toBe(0)
 		})
 
-		it('buffered runWithHeaders captures the call-time context and context-keys snapshot', async () => {
-			const marker = createContextKey('runWithHeaders marker')
-			let captured: {
-				name: string
-				cb: (span: any) => any
-				ctx?: any
-			}
-
-			await context.with(
-				context.active().setValue(marker, 'call-time'),
-				() => {
-					_LDObserve.runWithHeaders('test', { 'x-a': 'b' }, () => {})
-				},
-			)
-
+		it('runWithHeaders delegates fresh calls to the loaded client without a captured context', async () => {
 			const client = new ObservabilityClient('sdkKey', {})
-			vi.spyOn(client, 'runWithHeaders').mockImplementation(((
-				name: string,
-				_headers: any,
-				_cb: any,
-				_options: any,
-				ctx: any,
-			) => {
-				captured = { name, ctx }
-			}) as any as any)
+			const dispatch = vi.spyOn(client, 'runWithHeaders')
 			_LDObserve._init(client)
 			await vi.waitFor(
 				() => expect(_LDObserve.isInitialized()).toBe(true),
@@ -445,11 +422,14 @@ describe('LDObserve Buffering', () => {
 				},
 			)
 
-			// The buffered call must carry the context captured at invocation
-			// time — parent context included — not the replay-time one.
-			expect(captured!.name).toBe('test')
-			expect(captured!.ctx?.getValue(marker)).toBe('call-time')
-			expect(captured!.ctx?.getValue(contextKeysSnapshot)).toBeDefined()
+			_LDObserve.runWithHeaders('test', { 'x-a': 'b' }, () => {})
+
+			expect(dispatch).toHaveBeenCalledExactlyOnceWith(
+				'test',
+				{ 'x-a': 'b' },
+				expect.any(Function),
+				undefined,
+			)
 		})
 	})
 
