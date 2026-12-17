@@ -50,7 +50,7 @@ class LDObserveClass
 	// _register() parks on it so a new client never starts (and never touches
 	// the global OpenTelemetry providers) while the previous one is still
 	// tearing down.
-	private _shutdown?: Promise<unknown>
+	private _shutdown?: Promise<void>
 	// initStandalone() while it waits for the previous shutdown and builds its
 	// client. Resolves to undefined when a stop() cancelled it before the client
 	// was built; a stop() during this window tears down whatever it resolves to.
@@ -568,7 +568,10 @@ class LDObserveClass
 			// (pre-init) buffering state alone. In particular a stop() before
 			// the first registration must not open a gap that would drop
 			// cold-start telemetry buffered for that future registration.
-			return Promise.resolve()
+			//
+			// A repeated stop() or shutdown() still waits for the teardown already
+			// in flight, so the caller doesn't continue while that client is stopping.
+			return this._shutdown ?? Promise.resolve()
 		}
 		const response = this._bufferCall(method, [])
 		// Invalidate any pending init callback and release the registration

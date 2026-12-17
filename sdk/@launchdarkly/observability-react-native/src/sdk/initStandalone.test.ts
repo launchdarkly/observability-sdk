@@ -49,6 +49,33 @@ describe('LDObserve.initStandalone', () => {
 		expect(_LDObserve.isInitialized()).toBe(false)
 	})
 
+	it('makes a repeated shutdown wait for the cancelled client to finish shutting down', async () => {
+		const builtClient = fakeClient()
+		let finishShutdown!: () => void
+		builtClient.shutdown.mockReturnValue(
+			new Promise<void>((resolve) => {
+				finishShutdown = resolve
+			}),
+		)
+		void _LDObserve.initStandalone('mob-key')
+		const finishCreate = await waitForCreate()
+
+		void _LDObserve.shutdown()
+		let secondDone = false
+		const second = _LDObserve.shutdown().then(() => {
+			secondDone = true
+		})
+		finishCreate(builtClient)
+		await vi.waitFor(() =>
+			expect(builtClient.shutdown).toHaveBeenCalledTimes(1),
+		)
+		expect(secondDone).toBe(false)
+
+		finishShutdown()
+		await second
+		expect(secondDone).toBe(true)
+	})
+
 	it('ignores a plugin registration while a standalone start is pending', async () => {
 		const started = _LDObserve.initStandalone('mob-key')
 		const finishCreate = await waitForCreate()
