@@ -648,6 +648,57 @@ describe('WebVitals URL attributes', () => {
 			window.history.replaceState(null, '', originalPath)
 		}
 	})
+
+	it('records WebVitals when the sanitized href cannot be parsed', () => {
+		const originalPath = `${window.location.pathname}${window.location.search}${window.location.hash}`
+		window.history.replaceState(null, '', '/private?mode=private')
+		const sanitizedHref = 'https://[redacted host]/projects/:project'
+		let webVitalsCallback:
+			| Parameters<typeof webVitalsListener.WebVitalsListener>[0]
+			| undefined
+		vi.spyOn(webVitalsListener, 'WebVitalsListener').mockImplementation(
+			(callback) => {
+				webVitalsCallback = callback
+				return () => {}
+			},
+		)
+
+		const observe = new ObserveSDK({
+			backendUrl: 'https://pub.example.com',
+			otel: { otlpEndpoint: 'https://otel.example.com' },
+			projectId: '1',
+			sessionSecureId: 'test-session',
+			environment: 'test',
+			disableConsoleRecording: true,
+			enablePerformanceRecording: false,
+			enableLongtaskRecording: false,
+			enableReportingObserver: false,
+			sanitizeUrl: () => sanitizedHref,
+		})
+		const recordGauge = vi
+			.spyOn(observe, 'recordGauge')
+			.mockImplementation(() => {})
+
+		try {
+			;(observe as any).setupListeners()
+			recordGauge.mockClear()
+			webVitalsCallback?.({
+				name: 'TTFB',
+				value: 1,
+				attribution: {},
+			} as any)
+
+			expect(recordGauge).toHaveBeenCalledOnce()
+			expect(recordGauge.mock.calls[0]?.[0]?.attributes?.group).toBe(
+				sanitizedHref,
+			)
+			expect(
+				recordGauge.mock.calls[0]?.[0]?.attributes?.['url.path'],
+			).toBe(sanitizedHref)
+		} finally {
+			window.history.replaceState(null, '', originalPath)
+		}
+	})
 })
 
 describe('performance URL attributes', () => {

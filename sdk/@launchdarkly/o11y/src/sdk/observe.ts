@@ -1037,9 +1037,14 @@ export class ObserveSDK implements Observe {
 				this._options.sanitizeUrl,
 				sanitizeUrl(href),
 			)
-			const recordedPathname = this._options.sanitizeUrl
-				? safeParseUrl(recordedHref).pathname
-				: pathname
+			let recordedPathname = pathname
+			if (this._options.sanitizeUrl) {
+				try {
+					recordedPathname = safeParseUrl(recordedHref).pathname
+				} catch {
+					recordedPathname = recordedHref
+				}
+			}
 			const attributes: Attributes = {
 				group: recordedPathname,
 				category: MetricCategory.WebVital,
