@@ -58,25 +58,6 @@ jobs:
                   git ls-files '*.dart' | grep -v '\.g\.dart$' \
                       | xargs dart format --output=none --set-exit-if-changed
 
-            # The two iOS pins are maintained by hand and only one of them is
-            # exercised by a build: the example resolves through Swift Package
-            # Manager, while apps still on CocoaPods read the podspec.
-            - name: Verify the iOS native pins agree
-              run: |
-                  podspec=$(sed -nE "s/.*dependency 'LaunchDarklyObservability', '~> ([0-9.]+)'.*/\1/p" \
-                      ios/launchdarkly_flutter_observability.podspec)
-                  replay=$(sed -nE "s/.*dependency 'LaunchDarklySessionReplay', '~> ([0-9.]+)'.*/\1/p" \
-                      ios/launchdarkly_flutter_observability.podspec)
-                  kscrash=$(sed -nE "s/.*dependency 'LaunchDarklyKSCrash', '~> ([0-9.]+)'.*/\1/p" \
-                      ios/launchdarkly_flutter_observability.podspec)
-                  spm=$(sed -nE 's/.*upToNextMinor\(from: "([0-9.]+)"\).*/\1/p' \
-                      ios/launchdarkly_flutter_observability/Package.swift)
-                  echo "podspec observability: $podspec, podspec session replay: $replay, podspec KSCrash: $kscrash, SPM: $spm"
-                  if [ "$podspec" != "$spm" ] || [ "$replay" != "$spm" ] || [ "$kscrash" != "$spm" ]; then
-                      echo "::error::podspec and Package.swift pin different native versions"
-                      exit 1
-                  fi
-
             - name: Run unit tests
               run: flutter test --reporter expanded
 
@@ -137,8 +118,7 @@ jobs:
                   flutter-version: ${{ env.FLUTTER_VERSION }}
                   cache: true
 
-            # The example has migrated off CocoaPods, so its native dependencies
-            # come from the plugin's Package.swift.
+            # The plugin ships no podspec, so iOS builds need Swift Package Manager.
             - name: Enable Swift Package Manager
               run: flutter config --enable-swift-package-manager
 

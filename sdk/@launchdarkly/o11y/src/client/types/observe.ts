@@ -52,6 +52,23 @@ export type ObserveOptions = CommonOptions & {
 	 */
 	recordLaunchDarklySdkLogs?: boolean
 	/**
+	 * Specifies whether errors are recorded automatically: uncaught errors,
+	 * unhandled promise rejections, Reporting API intervention reports and,
+	 * with `reportConsoleErrors`, `console.error` calls. Errors passed to
+	 * `recordError` are always recorded.
+	 * @default true
+	 */
+	enableErrorRecording?: boolean
+	/**
+	 * Specifies whether metrics are recorded automatically: performance, jank,
+	 * web vitals, viewport and screen size, network, device memory and long
+	 * tasks. `false` overrides `enablePerformanceRecording` and
+	 * `enableLongtaskRecording`. Metrics passed to `recordGauge` and the other
+	 * `record*` methods are always recorded.
+	 * @default true
+	 */
+	enableMetricsRecording?: boolean
+	/**
 	 * Specifies whether to record performance metrics (e.g. FPS, device memory).
 	 * @default true
 	 */

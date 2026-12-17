@@ -12,6 +12,7 @@ import kotlin.time.Duration.Companion.minutes
 const val DEFAULT_SERVICE_NAME = "observability-android"
 const val DEFAULT_OTLP_ENDPOINT = "https://otel.observability.app.launchdarkly.com:4318"
 const val DEFAULT_BACKEND_URL = "https://pub.observability.app.launchdarkly.com"
+val DEFAULT_UPLOAD_INTERVAL: Duration = 1500.milliseconds
 
 /**
  * Configuration options for the Observability plugin.
@@ -43,6 +44,8 @@ const val DEFAULT_BACKEND_URL = "https://pub.observability.app.launchdarkly.com"
  *   exporters so that test code can assert on the data that flows through the SDK.
  * @property persistence Whether logs, traces and metrics not yet delivered are kept on disk for a later
  *   launch to deliver. See [Persistence]. Disabled by default.
+ * @property uploadInterval How often queued logs, traces, metrics and session replay data are sent. Zero or
+ *   less means the default, 1.5 seconds.
  */
 data class ObservabilityOptions(
     val enabled: Boolean = true,
@@ -65,6 +68,7 @@ data class ObservabilityOptions(
     val loggerName: String = "LaunchDarklyObservabilityPlugin",
     val telemetryInspector: TelemetryInspector? = null,
     val persistence: Persistence = Persistence.disabled(),
+    val uploadInterval: Duration = DEFAULT_UPLOAD_INTERVAL,
 ){
     /**
      * Whether logs, traces and metrics not yet delivered are kept on disk, so that a later launch delivers them
@@ -353,6 +357,8 @@ data class ObservabilityOptions(
         fun loggerName(loggerName: String) = apply { options = options.copy(loggerName = loggerName) }
         fun telemetryInspector(telemetryInspector: TelemetryInspector?) = apply { options = options.copy(telemetryInspector = telemetryInspector) }
         fun persistence(persistence: Persistence) = apply { options = options.copy(persistence = persistence) }
+        fun uploadIntervalMillis(millis: Long) = apply { options = options.copy(uploadInterval = millis.milliseconds) }
+        fun uploadInterval(uploadInterval: Duration) = apply { options = options.copy(uploadInterval = uploadInterval) }
 
         fun build() = options
     }

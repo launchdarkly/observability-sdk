@@ -8,10 +8,12 @@ import { ReadableSpan, Span, SpanProcessor } from '@opentelemetry/sdk-trace-web'
  * Must be registered before the exporting processor.
  */
 export class GlobalAttributesSpanProcessor implements SpanProcessor {
-	constructor(private readonly getAttributes: () => Attributes) {}
+	constructor(
+		private readonly getAttributes: (context?: Context) => Attributes,
+	) {}
 
-	onStart(span: Span, _parentContext: Context): void {
-		const attributes = this.getAttributes()
+	onStart(span: Span, parentContext: Context): void {
+		const attributes = this.getAttributes(parentContext)
 		for (const key in attributes) {
 			const value = attributes[key]
 			if (value !== undefined && span.attributes[key] === undefined) {
