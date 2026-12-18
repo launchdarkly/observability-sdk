@@ -331,6 +331,17 @@ export default function ApiScreen() {
     log('[track] ldClient.track(checkout-started) nested payload');
   };
 
+  // -- Track inside a span -------------------------------------------------
+  // Both `track` spans should be children of `TrackParent`. The calls are
+  // synchronous, so the span is still active when they run.
+  const trackInsideSpan = () => {
+    LDObserve.withSpan('TrackParent', () => {
+      LDObserve.track('track-in-span', { source: 'ld-observe' });
+      ldClient.track('track-in-span-client', { source: 'ld-client' });
+    });
+    log('[track] TrackParent > track-in-span, track-in-span-client');
+  };
+
   // -- Network -------------------------------------------------------------
   const performNetworkRequest = async () => {
     try {
@@ -480,6 +491,11 @@ export default function ApiScreen() {
             nativeID="api.nested-spans"
             label="Nested spans"
             onPress={run('nested', triggerNestedSpans)}
+          />
+          <Btn
+            nativeID="api.track-in-span"
+            label="Track inside span"
+            onPress={run('track-in-span', trackInsideSpan)}
           />
         </View>
 

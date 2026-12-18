@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.23.0](https://github.com/launchdarkly/observability-sdk/compare/observability-react-native-0.22.1...observability-react-native-0.23.0) (2026-12-17)
+
+
+### Features
+
+* **o11y:** add LDObserve.flush() and LDObserve.getSessionId() ([47e81a4](https://github.com/launchdarkly/observability-sdk/commit/47e81a4fddc47a5971b8aec4074b3a04bee2c540))
+* **react-native:** add recordException, trackScreenView, trackClick, shutdown, initStandalone and nativeVersion, plus Flutter-shaped options; previous option names stay as deprecated aliases ([47e81a4](https://github.com/launchdarkly/observability-sdk/commit/47e81a4fddc47a5971b8aec4074b3a04bee2c540))
+* **react-native:** deliver observability and session replay through the native iOS and Android SDKs, falling back to JavaScript exporters when the native module is unavailable ([47e81a4](https://github.com/launchdarkly/observability-sdk/commit/47e81a4fddc47a5971b8aec4074b3a04bee2c540))
+* **react-native:** on web, delegate to @launchdarkly/observability and @launchdarkly/session-replay ([47e81a4](https://github.com/launchdarkly/observability-sdk/commit/47e81a4fddc47a5971b8aec4074b3a04bee2c540))
+* **react-native:** require React Native 0.75+ and Xcode 26+; the iOS pod is now LDObservabilityReactNative ([47e81a4](https://github.com/launchdarkly/observability-sdk/commit/47e81a4fddc47a5971b8aec4074b3a04bee2c540))
+* **session-replay-react-native:** remove the package's native code; requires @launchdarkly/observability-react-native 0.23.0 or later, so release them together ([47e81a4](https://github.com/launchdarkly/observability-sdk/commit/47e81a4fddc47a5971b8aec4074b3a04bee2c540))
+
+
+### Bug Fixes
+
+* **o11y:** register the OpenTelemetry globals only once ([47e81a4](https://github.com/launchdarkly/observability-sdk/commit/47e81a4fddc47a5971b8aec4074b3a04bee2c540))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @launchdarkly/observability bumped to 1.6.3
+    * @launchdarkly/session-replay bumped to 1.2.12
+
+## [0.22.1](https://github.com/launchdarkly/observability-sdk/compare/observability-react-native-0.22.0...observability-react-native-0.22.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **react-native:** capture active context for observability telemetry ([#959](https://github.com/launchdarkly/observability-sdk/issues/959)) ([a627175](https://github.com/launchdarkly/observability-sdk/commit/a6271755894ae5f295bd2e7043695564ca061584))
+* **react-native:** run startup span callbacks once ([#957](https://github.com/launchdarkly/observability-sdk/issues/957)) ([d0200a9](https://github.com/launchdarkly/observability-sdk/commit/d0200a978a9dc87f1099fafe29d893818cb91f24))
+
 ## [0.22.0](https://github.com/launchdarkly/observability-sdk/compare/observability-react-native-0.21.2...observability-react-native-0.22.0) (2026-12-09)
 
 

@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.26.0](https://github.com/launchdarkly/observability-sdk/compare/session-replay-react-native-0.25.6...session-replay-react-native-0.26.0) (2026-12-17)
+
+
+### Features
+
+* **o11y:** add LDObserve.flush() and LDObserve.getSessionId() ([47e81a4](https://github.com/launchdarkly/observability-sdk/commit/47e81a4fddc47a5971b8aec4074b3a04bee2c540))
+* **react-native:** add recordException, trackScreenView, trackClick, shutdown, initStandalone and nativeVersion, plus Flutter-shaped options; previous option names stay as deprecated aliases ([47e81a4](https://github.com/launchdarkly/observability-sdk/commit/47e81a4fddc47a5971b8aec4074b3a04bee2c540))
+* **react-native:** deliver observability and session replay through the native iOS and Android SDKs, falling back to JavaScript exporters when the native module is unavailable ([47e81a4](https://github.com/launchdarkly/observability-sdk/commit/47e81a4fddc47a5971b8aec4074b3a04bee2c540))
+* **react-native:** on web, delegate to @launchdarkly/observability and @launchdarkly/session-replay ([47e81a4](https://github.com/launchdarkly/observability-sdk/commit/47e81a4fddc47a5971b8aec4074b3a04bee2c540))
+* **react-native:** require React Native 0.75+ and Xcode 26+; the iOS pod is now LDObservabilityReactNative ([47e81a4](https://github.com/launchdarkly/observability-sdk/commit/47e81a4fddc47a5971b8aec4074b3a04bee2c540))
+* **session-replay-react-native:** remove the package's native code; requires @launchdarkly/observability-react-native 0.23.0 or later, so release them together ([47e81a4](https://github.com/launchdarkly/observability-sdk/commit/47e81a4fddc47a5971b8aec4074b3a04bee2c540))
+
+
+### Bug Fixes
+
+* **o11y:** register the OpenTelemetry globals only once ([47e81a4](https://github.com/launchdarkly/observability-sdk/commit/47e81a4fddc47a5971b8aec4074b3a04bee2c540))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @launchdarkly/session-replay bumped to 1.2.12
+  * devDependencies
+    * @launchdarkly/observability-react-native bumped to 0.23.0
+
+## [0.25.6](https://github.com/launchdarkly/observability-sdk/compare/session-replay-react-native-0.25.5...session-replay-react-native-0.25.6) (2026-12-16)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @launchdarkly/observability-react-native bumped to 0.22.1
+  * peerDependencies
+    * @launchdarkly/observability-react-native bumped from >=0.21.1 to >=0.22.1
+
 ## [0.25.5](https://github.com/launchdarkly/observability-sdk/compare/session-replay-react-native-0.25.4...session-replay-react-native-0.25.5) (2026-12-09)
 
 

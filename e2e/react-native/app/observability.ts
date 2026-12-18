@@ -32,6 +32,9 @@ const observabilityOptions: ReactNativeOptions = {
 	// Retain more telemetry across short network outages before dropping.
 	maxBufferSize: 2000,
 
+	// The Tracing and API tabs call these hosts; requests to them carry traceparent/baggage.
+	tracingOrigins: ['jsonplaceholder.typicode.com', 'reactnative.dev'],
+
 	// Optional error handling configuration
 	errorHandling: {
 		errorSampleRate: 1.0, // Capture all errors for testing

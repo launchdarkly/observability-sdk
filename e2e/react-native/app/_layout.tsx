@@ -38,6 +38,10 @@ export default function RootLayout() {
 		>
 			<Stack>
 				<Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+				<Stack.Screen
+					name="credit-card"
+					options={{ title: 'Credit Card' }}
+				/>
 				<Stack.Screen name="+not-found" />
 			</Stack>
 			<ErrorMonitor />

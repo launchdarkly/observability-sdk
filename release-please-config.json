@@ -118,7 +118,8 @@
 			"release-type": "node",
 			"versioning": "default",
 			"include-v-in-tag": false,
-			"include-component-in-tag": true
+			"include-component-in-tag": true,
+			"extra-files": ["src/version.ts"]
 		},
 		"sdk/@launchdarkly/react-native-ld-session-replay": {
 			"package-name": "@launchdarkly/session-replay-react-native",
