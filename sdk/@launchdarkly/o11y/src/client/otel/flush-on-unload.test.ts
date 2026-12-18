@@ -80,9 +80,36 @@ describe('registerFlushOnUnload', () => {
 		expect(meterProvider.forceFlush).toHaveBeenCalledTimes(1)
 	})
 
+	it('collects metrics for each exit signal and reopens on pageshow', async () => {
+		meterProvider.forceFlush.mockReturnValueOnce(new Promise(() => {}))
+		setVisibility('hidden')
+		document.dispatchEvent(new Event('visibilitychange'))
+		// The hide export is still pending when pagehide arrives.
+		window.dispatchEvent(new Event('pagehide'))
+		expect(tracerProvider.forceFlush).toHaveBeenCalledTimes(2)
+		expect(meterProvider.forceFlush).toHaveBeenCalledTimes(2)
+		await new Promise((resolve) => setTimeout(resolve, 0))
+
+		setVisibility('visible')
+		window.dispatchEvent(new Event('pageshow'))
+		expect(traceExporter.setUnloading).toHaveBeenLastCalledWith(false)
+		window.dispatchEvent(new Event('pagehide'))
+		expect(meterProvider.forceFlush).toHaveBeenCalledTimes(3)
+	})
+
 	it('does not flush on visibilitychange → visible', () => {
 		setVisibility('visible')
 		document.dispatchEvent(new Event('visibilitychange'))
+		expect(tracerProvider.forceFlush).not.toHaveBeenCalled()
+		expect(meterProvider.forceFlush).not.toHaveBeenCalled()
+	})
+
+	it('does not treat the initial pageshow of a background tab as an exit', () => {
+		setVisibility('hidden')
+		window.dispatchEvent(new Event('pageshow'))
+		expect(traceExporter.setUnloading).not.toHaveBeenCalled()
+		expect(metricExporter.setUnloading).not.toHaveBeenCalled()
+		expect(spanProcessor.setSkipPendingOnFlush).not.toHaveBeenCalled()
 		expect(tracerProvider.forceFlush).not.toHaveBeenCalled()
 		expect(meterProvider.forceFlush).not.toHaveBeenCalled()
 	})
