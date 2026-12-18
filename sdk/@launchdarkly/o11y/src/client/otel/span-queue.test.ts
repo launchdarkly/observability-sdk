@@ -139,9 +139,45 @@ describe('BrowserSpanQueue', () => {
 		)
 		expect(first.length).toBeGreaterThan(10)
 		expect(first.length).toBeLessThan(60)
-		// Kept records stay ahead of the untouched remainder.
+		// Records not yet offered go before ones an exit body left out.
 		expect(second).toEqual(
-			Array.from({ length: first.length }, (_, i) => String(i + 1)),
+			Array.from({ length: first.length }, (_, i) =>
+				String(first.length + i),
+			),
 		)
+	})
+
+	it('does not let a large record that keeps missing the exit body strand later ones', async () => {
+		const exportExit = vi.fn((spans: ReadableSpan[], done) => {
+			done(success)
+			return spans.filter(({ name }) => name.startsWith('large'))
+		})
+		queue = new BrowserSpanQueue({
+			export: send,
+			exportExit,
+			shutdown: async () => {},
+		} as SpanExporter)
+		queue.setHidden(true)
+		// About 100 KiB and 60 KiB estimated: they never share a handoff.
+		queue.add(span('large', 33_000))
+		queue.add(span('medium', 20_000))
+		queue.add(span('small'))
+		// Larger than the whole handoff bound.
+		queue.add(span('large-oversized', 60_000))
+		queue.add(span('tail'))
+		queue.flushHidden()
+		queue.flushHidden()
+		queue.flushHidden()
+		expect(
+			exportExit.mock.calls.map(([items]) =>
+				items.map(({ name }) => name),
+			),
+		).toEqual([['large', 'small', 'tail'], ['medium'], ['large-oversized']])
+		queue.setHidden(false)
+		await vi.advanceTimersByTimeAsync(5000)
+		expect(send.mock.calls[0][0].map(({ name }) => name)).toEqual([
+			'large',
+			'large-oversized',
+		])
 	})
 })

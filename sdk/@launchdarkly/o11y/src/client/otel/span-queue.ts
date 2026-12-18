@@ -62,7 +62,13 @@ const spanKey = (span: ReadableSpan) => {
 	return `${traceId}:${spanId}`
 }
 
-type Entry = { span: ReadableSpan; bytes: number; at: number }
+type Entry = {
+	span: ReadableSpan
+	bytes: number
+	at: number
+	// Offered to an exit body in this hidden period and left out of it.
+	deferred?: boolean
+}
 
 export class BrowserSpanQueue {
 	private queue: Entry[] = []
@@ -118,6 +124,9 @@ export class BrowserSpanQueue {
 		if (hidden && !this.hidden) {
 			// The lifecycle handler flushes synchronously on hide.
 			this.lastExit = performance.now()
+			for (const entry of this.queue) {
+				entry.deferred = false
+			}
 		}
 		this.hidden = hidden
 		this.clearTimer()
@@ -202,37 +211,6 @@ export class BrowserSpanQueue {
 		return { done, unsent }
 	}
 
-	// Put spans that an exit handoff never dispatched back at the head, in
-	// their original order and with their original age, so a document that
-	// becomes visible again exports them over the ordinary transport. They
-	// were just removed, so this cannot grow the queue past its limits.
-	private restore(entries: Entry[], unsent: ReadableSpan[]) {
-		if (!unsent.length) {
-			return
-		}
-		const age = new Map(entries.map(({ span, at }) => [spanKey(span), at]))
-		const restored: Entry[] = []
-		let bytes = 0
-		for (const span of unsent) {
-			const size = estimateSpan(span)
-			if (
-				this.queue.length + restored.length >= this.maxQueue ||
-				this.bytes + bytes + size > MAX_QUEUED_BYTES
-			) {
-				sdkLog('debug', 'Browser span queue capacity exceeded')
-				break
-			}
-			restored.push({
-				span,
-				bytes: size,
-				at: age.get(spanKey(span)) ?? performance.now(),
-			})
-			bytes += size
-		}
-		this.queue.unshift(...restored)
-		this.bytes += bytes
-	}
-
 	private drainActive() {
 		if (this.active || !this.queue.length || this.hidden) {
 			return this.active
@@ -245,28 +223,76 @@ export class BrowserSpanQueue {
 		return this.active
 	}
 
+	// Choose records for one exit handoff, up to the prefix bound. Records
+	// never offered in this hidden period come first and records an earlier
+	// exit body left out fill the remaining room, so a large record that
+	// keeps missing cannot keep later records out of every hidden flush. A
+	// record that does not fit is skipped, not the end of the scan. A record
+	// larger than the whole bound is offered once, alone. The handoff keeps
+	// queue order.
+	private pickExit() {
+		const picked = new Set<Entry>()
+		let bytes = 0
+		for (const deferred of [false, true]) {
+			for (const entry of this.queue) {
+				if (!!entry.deferred !== deferred) {
+					continue
+				}
+				if (bytes + entry.bytes <= EXIT_PREFIX_BYTES) {
+					picked.add(entry)
+					bytes += entry.bytes
+				} else if (!picked.size && !deferred) {
+					picked.add(entry)
+					return picked
+				}
+			}
+		}
+		return picked
+	}
+
+	// Keep records an exit handoff never dispatched where they were, so a
+	// document that becomes visible again exports them in their original
+	// order and age. They keep the span their sample decision produced.
+	// Everything else that was picked was dispatched and leaves the queue.
+	private settleExit(picked: Set<Entry>, unsent: ReadableSpan[]) {
+		const kept = new Map(unsent.map((span) => [spanKey(span), span]))
+		const queue: Entry[] = []
+		let bytes = 0
+		for (let entry of this.queue) {
+			if (picked.has(entry)) {
+				const span = kept.get(spanKey(entry.span))
+				if (!span) {
+					continue
+				}
+				entry = {
+					span,
+					bytes: estimateSpan(span),
+					at: entry.at,
+					deferred: true,
+				}
+			}
+			queue.push(entry)
+			bytes += entry.bytes
+		}
+		this.queue = queue
+		this.bytes = bytes
+	}
+
 	flushHidden() {
 		// Only queued work is eligible. An active request may already have
 		// reached the collector even if we have not received its response.
-		// Records the exit body cannot hold stay queued, so an ordinary hide
-		// followed by visible or pageshow still exports them.
-		if (this.queue.length) {
-			let count = 0
-			for (
-				let bytes = 0;
-				count < this.queue.length &&
-				(count === 0 ||
-					bytes + this.queue[count].bytes <= EXIT_PREFIX_BYTES);
-				count++
-			) {
-				bytes += this.queue[count].bytes
-			}
-			const entries = this.queue.slice(0, count)
-			const { done, unsent } = this.send(this.take(count), true)
+		const picked = this.pickExit()
+		if (picked.size) {
+			const { done, unsent } = this.send(
+				this.queue
+					.filter((entry) => picked.has(entry))
+					.map(({ span }) => span),
+				true,
+			)
 			void done.catch((error) =>
 				sdkLog('debug', 'Browser exit span export failed', error),
 			)
-			this.restore(entries, unsent)
+			this.settleExit(picked, unsent)
 		}
 		this.lastExit = performance.now()
 		this.clearTimer()
