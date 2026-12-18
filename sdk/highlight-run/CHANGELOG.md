@@ -1,5 +1,14 @@
 # highlight.run
 
+## [10.8.13](https://github.com/launchdarkly/observability-sdk/compare/highlight.run-10.8.12...highlight.run-10.8.13) (2026-12-18)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @launchdarkly/o11y bumped to 1.12.0
+
 ## [10.8.12](https://github.com/launchdarkly/observability-sdk/compare/highlight.run-10.8.11...highlight.run-10.8.12) (2026-12-17)
 
 
