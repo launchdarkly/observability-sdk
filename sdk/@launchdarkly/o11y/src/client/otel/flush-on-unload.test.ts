@@ -80,19 +80,21 @@ describe('registerFlushOnUnload', () => {
 		expect(meterProvider.forceFlush).toHaveBeenCalledTimes(1)
 	})
 
-	it('coalesces overlapping metric flushes and reopens on pageshow', async () => {
+	it('collects metrics for each exit signal and reopens on pageshow', async () => {
+		meterProvider.forceFlush.mockReturnValueOnce(new Promise(() => {}))
 		setVisibility('hidden')
 		document.dispatchEvent(new Event('visibilitychange'))
+		// The hide export is still pending when pagehide arrives.
 		window.dispatchEvent(new Event('pagehide'))
 		expect(tracerProvider.forceFlush).toHaveBeenCalledTimes(2)
-		expect(meterProvider.forceFlush).toHaveBeenCalledTimes(1)
+		expect(meterProvider.forceFlush).toHaveBeenCalledTimes(2)
 		await new Promise((resolve) => setTimeout(resolve, 0))
 
 		setVisibility('visible')
 		window.dispatchEvent(new Event('pageshow'))
 		expect(traceExporter.setUnloading).toHaveBeenLastCalledWith(false)
 		window.dispatchEvent(new Event('pagehide'))
-		expect(meterProvider.forceFlush).toHaveBeenCalledTimes(2)
+		expect(meterProvider.forceFlush).toHaveBeenCalledTimes(3)
 	})
 
 	it('does not flush on visibilitychange → visible', () => {

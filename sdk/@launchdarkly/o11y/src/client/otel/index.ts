@@ -727,7 +727,6 @@ export const registerFlushOnUnload = (
 	}
 
 	let hidden = false
-	let metricFlush: Promise<void> | undefined
 	const flush = () => {
 		if (!hidden) {
 			hidden = true
@@ -737,15 +736,12 @@ export const registerFlushOnUnload = (
 		}
 		const current = getProviders()
 		// Trace handoff is synchronous. Metrics collect asynchronously and
-		// take the remaining capacity. Coalesce concurrent delta collections
-		// while allowing pagehide to pick up data recorded since an earlier hide.
+		// take the remaining capacity. Each signal starts its own collection:
+		// a delta collection only drains what was recorded since the previous
+		// one, so a pagehide while an earlier exit export is still pending
+		// sends the newer points without repeating the earlier ones.
 		void current.tracerProvider?.forceFlush().catch(() => {})
-		metricFlush ??= current.meterProvider
-			?.forceFlush()
-			.catch(() => {})
-			.finally(() => {
-				metricFlush = undefined
-			})
+		void current.meterProvider?.forceFlush().catch(() => {})
 	}
 
 	const restore = () => {

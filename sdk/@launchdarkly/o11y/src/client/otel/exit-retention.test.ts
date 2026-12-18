@@ -13,9 +13,12 @@ import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http'
 import {
 	AggregationTemporality,
 	DataPointType,
+	MeterProvider,
 	type MetricData,
+	PeriodicExportingMetricReader,
 	type ResourceMetrics,
 } from '@opentelemetry/sdk-metrics'
+import { AggregationTemporalityPreference } from '@opentelemetry/exporter-metrics-otlp-http'
 import type { ReadableSpan } from '@opentelemetry/sdk-trace-web'
 import {
 	BrowserExitTransport,
@@ -363,5 +366,69 @@ describe('metric exit retention', () => {
 		expect(
 			xhrMetrics.mock.calls.map(([items]) => names(items as any)),
 		).toEqual([['delta-2'], ['delta-3'], ['delta-4'], ['delta-5']])
+	})
+})
+
+describe('metric collection per exit signal', () => {
+	afterEach(() => {
+		vi.restoreAllMocks()
+	})
+
+	it('sends deltas recorded after hide at pagehide while the hide request is pending, without repeating them', async () => {
+		let settleHide!: (response: Response) => void
+		const fetchSpy = vi
+			.spyOn(globalThis, 'fetch')
+			.mockImplementationOnce(
+				() =>
+					new Promise<Response>((resolve) => (settleHide = resolve)),
+			)
+			.mockImplementation(async () => new Response('OK'))
+		const transport = new BrowserExitTransport()
+		const exporter = new OTLPMetricExporterBrowser(
+			{
+				url: METRICS_URL,
+				temporalityPreference: AggregationTemporalityPreference.DELTA,
+			},
+			transport,
+		)
+		const meterProvider = new MeterProvider({
+			readers: [
+				new PeriodicExportingMetricReader({
+					exporter,
+					exportIntervalMillis: 600_000,
+				}),
+			],
+		})
+		const counter = meterProvider.getMeter('fixture').createCounter('hits')
+		const cleanup = registerFlushOnUnload(
+			{ setUnloading: () => {} },
+			exporter,
+			{ setSkipPendingOnFlush: () => {} },
+			() => ({ meterProvider }),
+			() => transport.reset(),
+		)
+		try {
+			counter.add(2)
+			setVisibility('hidden')
+			await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1))
+			counter.add(5)
+			window.dispatchEvent(new Event('pagehide'))
+			await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
+			settleHide(new Response('OK'))
+			const totals = await Promise.all(
+				fetchSpy.mock.calls.map(async ([, init]) =>
+					(
+						await readJson((init as RequestInit).body as Blob)
+					).resourceMetrics[0].scopeMetrics[0].metrics[0].sum.dataPoints.map(
+						(p: any) => Number(p.asDouble ?? p.asInt),
+					),
+				),
+			)
+			expect(totals).toEqual([[2], [5]])
+		} finally {
+			cleanup()
+			setVisibility('visible')
+			await meterProvider.shutdown().catch(() => {})
+		}
 	})
 })
