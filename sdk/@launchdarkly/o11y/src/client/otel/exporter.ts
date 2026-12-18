@@ -129,6 +129,12 @@ export class BrowserExitTransport {
 		this.outstanding += size
 		const complete = (result: ExportResult) => {
 			this.outstanding -= size
+			// The browser's keepalive quota counts in-flight bytes. A settled
+			// request means the document is still running, so once nothing is
+			// in flight a tab that stays hidden gets a fresh allowance.
+			if (!this.outstanding) {
+				this.spent = this.traceSpent = 0
+			}
 			callback(result)
 		}
 		void request.then(

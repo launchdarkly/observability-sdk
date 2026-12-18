@@ -432,3 +432,143 @@ describe('metric collection per exit signal', () => {
 		}
 	})
 })
+
+describe('a tab that stays hidden', () => {
+	let fetchSpy: MockInstance
+
+	beforeEach(() => {
+		vi.useFakeTimers({
+			toFake: [
+				'setTimeout',
+				'clearTimeout',
+				'setInterval',
+				'clearInterval',
+				'performance',
+			],
+		})
+		fetchSpy = vi
+			.spyOn(globalThis, 'fetch')
+			.mockImplementation(async () => new Response('OK'))
+	})
+
+	afterEach(() => {
+		vi.useRealTimers()
+		vi.restoreAllMocks()
+	})
+
+	const keepaliveSpanNames = () =>
+		Promise.all(
+			fetchSpy.mock.calls.map(async ([, init]) =>
+				(await readJson(init.body)).resourceSpans.flatMap((r: any) =>
+					r.scopeSpans.flatMap((s: any) =>
+						s.spans.map((x: any) => x.name),
+					),
+				),
+			),
+		)
+
+	it('keeps recording and exporting spans at the sparse cadence, in order, without a retry loop', async () => {
+		const exporter = new OTLPTraceExporterBrowserWithXhrRetry(
+			{ url: TRACES_URL },
+			{
+				isSamplingEnabled: () => false,
+				shouldSample: () => ({ sample: true }),
+				setConfig: () => {},
+			},
+		)
+		const xhr = vi.spyOn(OTLPTraceExporter.prototype, 'export')
+		const processor = new CustomBatchSpanProcessor(exporter, {
+			scheduledDelayMillis: 5000,
+		})
+		exporter.setUnloading(true)
+		processor.setSkipPendingOnFlush(true)
+		await processor.forceFlush()
+
+		// About 30 KiB each, so one fits per allowance.
+		processor.onEnd(span('first', 1, 10_000))
+		processor.onEnd(span('second', 2, 10_000))
+		processor.onEnd(span('third', 3, 10_000))
+		await vi.advanceTimersByTimeAsync(4999)
+		expect(fetchSpy).not.toHaveBeenCalled()
+		await vi.advanceTimersByTimeAsync(1)
+		expect(fetchSpy).toHaveBeenCalledTimes(1)
+		// The allowance frees once the request settles, on the next cadence.
+		await vi.advanceTimersByTimeAsync(4999)
+		expect(fetchSpy).toHaveBeenCalledTimes(1)
+		await vi.advanceTimersByTimeAsync(10_001)
+		processor.onEnd(span('later', 4))
+		await vi.advanceTimersByTimeAsync(60_000)
+
+		expect(await keepaliveSpanNames()).toEqual([
+			['first'],
+			['second'],
+			['third'],
+			['later'],
+		])
+		expect(xhr).not.toHaveBeenCalled()
+	})
+
+	it('frees the shared allowance once its keepalive requests settle', async () => {
+		const transport = new BrowserExitTransport()
+		const body = (name: string) =>
+			new TextEncoder().encode(
+				JSON.stringify({
+					resourceSpans: [{ scopeSpans: [{ spans: [{ name }] }] }],
+				}),
+			)
+		const large = 'x'.repeat(40 * 1024)
+		let settle!: (response: Response) => void
+		fetchSpy.mockImplementationOnce(
+			() => new Promise<Response>((resolve) => (settle = resolve)),
+		)
+		expect(
+			transport.send(TRACES_URL, body(large), 'spans', () => {}),
+		).toEqual([])
+		// Still in flight: no room for a second large body.
+		expect(
+			transport.send(TRACES_URL, body(large + 'y'), 'spans', () => {}),
+		).toBe('all')
+		settle(new Response('OK'))
+		await vi.advanceTimersByTimeAsync(0)
+		expect(
+			transport.send(TRACES_URL, body(large + 'z'), 'spans', () => {}),
+		).toEqual([])
+		expect(fetchSpy).toHaveBeenCalledTimes(2)
+	})
+
+	it('keeps exporting delta metrics while hidden instead of stashing them', async () => {
+		const exporter = new OTLPMetricExporterBrowser({
+			url: METRICS_URL,
+			temporalityPreference: AggregationTemporalityPreference.DELTA,
+		})
+		const meterProvider = new MeterProvider({
+			readers: [
+				new PeriodicExportingMetricReader({
+					exporter,
+					exportIntervalMillis: 30_000,
+				}),
+			],
+		})
+		const counter = meterProvider.getMeter('fixture').createCounter('hits')
+		exporter.setUnloading(true)
+		try {
+			for (let minute = 1; minute <= 10; minute++) {
+				counter.add(minute, { pad: 'p'.repeat(20_000) })
+				await vi.advanceTimersByTimeAsync(30_000)
+			}
+			const totals = await Promise.all(
+				fetchSpy.mock.calls.map(async ([, init]) =>
+					(
+						await readJson(init.body)
+					).resourceMetrics[0].scopeMetrics[0].metrics[0].sum.dataPoints.map(
+						(p: any) => Number(p.asDouble ?? p.asInt),
+					),
+				),
+			)
+			expect(totals.flat()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+		} finally {
+			exporter.setUnloading(false)
+			await meterProvider.shutdown().catch(() => {})
+		}
+	})
+})

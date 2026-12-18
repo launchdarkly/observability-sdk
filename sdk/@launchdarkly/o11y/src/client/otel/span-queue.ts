@@ -66,6 +66,7 @@ export class BrowserSpanQueue {
 	private deadline = Infinity
 	private active?: Promise<void>
 	private hidden = false
+	private lastExit = -Infinity
 	private shutdownPromise?: Promise<void>
 	private closing = false
 	private dropped = 0
@@ -109,6 +110,10 @@ export class BrowserSpanQueue {
 	}
 
 	setHidden(hidden: boolean) {
+		if (hidden && !this.hidden) {
+			// The lifecycle handler flushes synchronously on hide.
+			this.lastExit = performance.now()
+		}
 		this.hidden = hidden
 		this.clearTimer()
 		this.schedule()
@@ -121,7 +126,11 @@ export class BrowserSpanQueue {
 	}
 
 	private schedule() {
-		if (this.closing || this.hidden || this.active || !this.queue.length) {
+		if (
+			this.closing ||
+			(this.active && !this.hidden) ||
+			!this.queue.length
+		) {
 			return
 		}
 		const age =
@@ -129,8 +138,12 @@ export class BrowserSpanQueue {
 				? Math.min(BURST_AGE_MS, this.sparseDelay)
 				: this.sparseDelay
 		const now = performance.now()
-		const deadline =
-			this.bytes >= TARGET_BYTES || this.queue.length >= this.maxBatch
+		// A tab can stay hidden for a long time. Keep exporting there through
+		// the exit path at the sparse cadence, measured from the last exit
+		// handoff so records that did not fit wait for the allowance to free.
+		const deadline = this.hidden
+			? Math.max(this.queue[0].at, this.lastExit) + this.sparseDelay
+			: this.bytes >= TARGET_BYTES || this.queue.length >= this.maxBatch
 				? now
 				: this.queue[0].at + age
 		if (deadline >= this.deadline) {
@@ -141,6 +154,10 @@ export class BrowserSpanQueue {
 		this.timer = setTimeout(
 			() => {
 				this.clearTimer()
+				if (this.hidden) {
+					this.flushHidden()
+					return
+				}
 				void this.drainActive()?.catch((error) =>
 					sdkLog('debug', 'Browser span export failed', error),
 				)
@@ -236,6 +253,9 @@ export class BrowserSpanQueue {
 			)
 			this.restore(entries, unsent)
 		}
+		this.lastExit = performance.now()
+		this.clearTimer()
+		this.schedule()
 	}
 
 	async forceFlush() {

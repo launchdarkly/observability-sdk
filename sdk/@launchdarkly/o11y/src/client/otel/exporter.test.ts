@@ -164,7 +164,9 @@ describe('OTLPTraceExporterBrowserWithXhrRetry', () => {
 			body: Uint8Array,
 			kind: 'spans' | 'metrics',
 		) => new Promise((resolve) => transport.send(url, body, kind, resolve))
-		await send(TRACES_URL, traceBody, 'spans')
+		// At exit the trace keepalive is still in flight when metrics arrive.
+		fetchSpy.mockImplementationOnce(() => new Promise(() => {}))
+		void send(TRACES_URL, traceBody, 'spans')
 		await send(METRICS_URL, metricBody, 'metrics')
 
 		const [traces, metrics] = fetchSpy.mock.calls.map(
