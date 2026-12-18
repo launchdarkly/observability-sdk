@@ -1138,10 +1138,17 @@ SessionSecureID: ${this.sessionData.sessionSecureID}`,
 			this.listeners.push(
 				ClickListener((clickTarget, event) => {
 					let selector = null
+					let target = clickTarget
 					let textContent = null
 					if (event && event.target) {
 						const t = event.target as HTMLElement
-						selector = getSimpleSelector(t)
+						const tagName = t.tagName.toLowerCase()
+						if (this.privacySetting === 'strict') {
+							target = tagName
+							selector = tagName
+						} else {
+							selector = getSimpleSelector(t)
+						}
 						textContent = t.textContent
 						// avoid sending huge strings here
 						if (textContent && textContent.length > 2000) {
@@ -1149,8 +1156,11 @@ SessionSecureID: ${this.sessionData.sessionSecureID}`,
 						}
 					}
 					this.addCustomEvent('Click', {
-						clickTarget,
-						clickTextContent: textContent,
+						clickTarget: target,
+						clickTextContent:
+							this.privacySetting === 'strict'
+								? null
+								: textContent,
 						clickSelector: selector,
 					})
 				}),
@@ -1291,7 +1301,10 @@ SessionSecureID: ${this.sessionData.sessionSecureID}`,
 							name: 'Jank',
 							value: payload.jankAmount,
 							category: MetricCategory.WebVital,
-							group: payload.querySelector,
+							group:
+								this.privacySetting === 'strict'
+									? payload.tagName
+									: payload.querySelector,
 						})
 					}, this._recordingStartTime),
 				)
