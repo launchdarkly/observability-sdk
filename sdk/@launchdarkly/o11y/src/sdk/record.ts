@@ -123,6 +123,13 @@ export class RecordSDK implements Record {
 	#graphqlSDK!: Sdk
 	events!: eventWithTime[]
 	sessionData!: SessionData
+	/**
+	 * The most recent session-level properties. When a session is continued
+	 * across a reset (not forceNew), these are replayed onto the new session so
+	 * it stays searchable by the same attributes, mirroring the user identify
+	 * replay in `_reset`.
+	 */
+	private _lastSessionProperties?: { [key: string]: any }
 	ready!: boolean
 	manualStopped!: boolean
 	state!: 'NotRecording' | 'Recording'
@@ -282,6 +289,16 @@ export class RecordSDK implements Record {
 			removeItem(storageKeyName)
 		}
 
+		// A forced reset starts an anonymous session: the previous user's
+		// session properties must not carry over. A continued session replays
+		// them below, alongside the user identify replay.
+		const lastSessionProperties = forceNew
+			? undefined
+			: this._lastSessionProperties
+		if (forceNew) {
+			this._lastSessionProperties = undefined
+		}
+
 		// no need to set the sessionStorage value here since firstload won't call
 		// init again after a reset, and `this.initialize()` will set sessionStorage
 		this.sessionData.sessionSecureID = sessionKey
@@ -295,6 +312,9 @@ export class RecordSDK implements Record {
 		await this.start()
 		if (user_identifier && user_object) {
 			this.identify(user_identifier, user_object)
+		}
+		if (lastSessionProperties) {
+			this.addSessionProperties(lastSessionProperties)
 		}
 	}
 
@@ -421,6 +441,9 @@ export class RecordSDK implements Record {
 				delete obj[key]
 			}
 		})
+		if (typeArg?.type === 'session') {
+			this._lastSessionProperties = obj
+		}
 		this._worker.postMessage({
 			message: {
 				type: MessageType.Properties,
@@ -432,7 +455,8 @@ export class RecordSDK implements Record {
 
 	/**
 	 * Add custom session-level properties. These are attached to the current session
-	 * and are searchable, but do not create timeline Track events.
+	 * and are searchable, but do not create timeline Track events. When the session
+	 * is continued across a reset, they are replayed onto the new session.
 	 */
 	addSessionProperties(properties: { [key: string]: any }) {
 		this.addProperties(properties, { type: 'session' })

@@ -147,4 +147,33 @@ describe('Record context attribute session properties', () => {
 			'user.plan': 'enterprise',
 		})
 	})
+
+	it('retries attributes after a failed send', () => {
+		const { plugin, record } = createRecord({
+			contextAttributes: ['user.plan'],
+		})
+		const context = {
+			kind: 'user',
+			key: 'user-key',
+			plan: 'pro',
+		} as LDContextStrict
+		record.addSessionProperties
+			.mockImplementationOnce(() => {
+				throw new Error('worker is gone')
+			})
+			.mockImplementationOnce(() => {})
+
+		// The first send throws: the attributes must not be recorded as sent.
+		identify(plugin, context)
+		// The second identify with the same values retries instead of
+		// skipping the send as a duplicate.
+		identify(plugin, context)
+		// Now that the retry succeeded, a third identify is a no-op.
+		identify(plugin, context)
+
+		expect(record.addSessionProperties).toHaveBeenCalledTimes(2)
+		expect(record.addSessionProperties).toHaveBeenNthCalledWith(2, {
+			'user.plan': 'pro',
+		})
+	})
 })

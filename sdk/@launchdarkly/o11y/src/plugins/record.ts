@@ -196,11 +196,25 @@ export class Record extends Plugin<RecordOptions> implements LDPlugin {
 									last.sessionId !== sessionId ||
 									last.payload !== payload)
 							) {
-								this.lastContextAttributes = {
-									sessionId,
-									payload,
+								try {
+									this.record?.addSessionProperties(
+										attributes,
+									)
+									// Only mark the attributes as sent once the
+									// send itself succeeded, so a failed send is
+									// retried on the next identify instead of
+									// being skipped as a duplicate.
+									this.lastContextAttributes = {
+										sessionId,
+										payload,
+									}
+								} catch (error) {
+									internalLog(
+										`Error adding session context attributes`,
+										'error',
+										error,
+									)
 								}
-								this.record?.addSessionProperties(attributes)
 							}
 						}
 					}
