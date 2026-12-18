@@ -6,6 +6,7 @@ import {
 	FEATURE_FLAG_ENV_ATTR,
 	FEATURE_FLAG_PROVIDER_ATTR,
 	getCanonicalKey,
+	getContextAttributes,
 	getContextKeys,
 	Hook,
 	LDClient,
@@ -27,6 +28,9 @@ import {
 export class Record extends Plugin<RecordOptions> implements LDPlugin {
 	record: RecordSDK | undefined
 	options: RecordOptions | undefined
+	private lastContextAttributes:
+		| { sessionId: string | undefined; payload: string }
+		| undefined
 
 	constructor(options?: RecordOptions) {
 		super(options)
@@ -174,6 +178,31 @@ export class Record extends Plugin<RecordOptions> implements LDPlugin {
 							},
 							'LaunchDarkly',
 						)
+
+						const contextAttributes =
+							this.options?.contextAttributes
+						if (contextAttributes?.length) {
+							const attributes = getContextAttributes(
+								hookContext.context,
+								contextAttributes,
+							)
+							const payload = JSON.stringify(attributes)
+							const sessionId =
+								this.record?.sessionData?.sessionSecureID
+							const last = this.lastContextAttributes
+							if (
+								Object.keys(attributes).length > 0 &&
+								(!last ||
+									last.sessionId !== sessionId ||
+									last.payload !== payload)
+							) {
+								this.lastContextAttributes = {
+									sessionId,
+									payload,
+								}
+								this.record?.addSessionProperties(attributes)
+							}
+						}
 					}
 					return data
 				},

@@ -57,6 +57,20 @@ export type RecordOptions = CommonOptions & {
 	privacySetting?: PrivacySettingOption
 
 	/**
+	 * Context attributes to copy to the session as searchable session
+	 * properties whenever the LaunchDarkly context is identified.
+	 *
+	 * Each entry is a `<kind>.<attribute>` name, such as `user.region` or
+	 * `session.apiVersion`. Values are stringified. Only the listed attributes
+	 * are sent, and attributes marked private on the context are skipped.
+	 *
+	 * By default, no context attributes are sent.
+	 *
+	 * @example contextAttributes: ['user.region', 'session.apiVersion']
+	 */
+	contextAttributes?: string[]
+
+	/**
 	 * Enable masking all <input/> elements. Only applies if privacySetting is `none`.
 	 */
 	maskAllInputs?: boolean
