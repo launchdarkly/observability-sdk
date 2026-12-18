@@ -28,6 +28,7 @@ function createRecord(options?: RecordOptions) {
 	const record = {
 		identify: vi.fn(),
 		addSessionProperties: vi.fn(),
+		removeSessionProperties: vi.fn(),
 		getHooks: () => [],
 		sessionData: { sessionSecureID: 'session-1' },
 	}
@@ -174,6 +175,71 @@ describe('Record context attribute session properties', () => {
 		expect(record.addSessionProperties).toHaveBeenCalledTimes(2)
 		expect(record.addSessionProperties).toHaveBeenNthCalledWith(2, {
 			'user.plan': 'pro',
+		})
+	})
+
+	it('removes previously-sent attributes the new context no longer provides', () => {
+		const { plugin, record } = createRecord({
+			contextAttributes: ['user.region', 'user.plan'],
+		})
+
+		identify(plugin, {
+			kind: 'user',
+			key: 'user-key',
+			region: 'us-east',
+			plan: 'pro',
+		} as LDContextStrict)
+
+		// The next identify withholds both attributes as private: nothing is
+		// sent, and the previously-sent keys must be removed from the replay
+		// state so a continued reset does not reattach them.
+		identify(plugin, {
+			kind: 'user',
+			key: 'user-key',
+			_meta: { privateAttributes: ['region', 'plan'] },
+		} as LDContextStrict)
+
+		expect(record.addSessionProperties).toHaveBeenCalledTimes(1)
+		expect(record.removeSessionProperties).toHaveBeenCalledWith([
+			'user.region',
+			'user.plan',
+		])
+
+		// A later identical identify is a no-op, not a repeated removal.
+		identify(plugin, {
+			kind: 'user',
+			key: 'user-key',
+			_meta: { privateAttributes: ['region', 'plan'] },
+		} as LDContextStrict)
+		expect(record.removeSessionProperties).toHaveBeenCalledTimes(1)
+		expect(record.addSessionProperties).toHaveBeenCalledTimes(1)
+	})
+
+	it('removes only the attributes the new context dropped', () => {
+		const { plugin, record } = createRecord({
+			contextAttributes: ['user.region', 'user.plan'],
+		})
+
+		identify(plugin, {
+			kind: 'user',
+			key: 'user-key',
+			region: 'us-east',
+			plan: 'pro',
+		} as LDContextStrict)
+		// `region` is dropped; `plan` is updated.
+		identify(plugin, {
+			kind: 'user',
+			key: 'user-key',
+			plan: 'enterprise',
+		} as LDContextStrict)
+
+		expect(record.removeSessionProperties).toHaveBeenCalledTimes(1)
+		expect(record.removeSessionProperties).toHaveBeenCalledWith([
+			'user.region',
+		])
+		expect(record.addSessionProperties).toHaveBeenCalledTimes(2)
+		expect(record.addSessionProperties).toHaveBeenNthCalledWith(2, {
+			'user.plan': 'enterprise',
 		})
 	})
 })

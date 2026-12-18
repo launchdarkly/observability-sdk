@@ -25,6 +25,12 @@ export interface Record {
 	 */
 	addSessionProperties: (properties: { [key: string]: any }) => void
 	/**
+	 * Remove previously-set session-level properties so they are no longer
+	 * replayed onto continued sessions. Values already attached to the current
+	 * session cannot be unsent; this only stops their replay.
+	 */
+	removeSessionProperties: (properties: string[]) => void
+	/**
 	 * Snapshot an HTML <canvas> element in WebGL manual snapshotting mode.
 	 * See {@link https://www.highlight.io/docs/getting-started/browser/replay-configuration/canvas#manual-snapshotting}
 	 * for more information.

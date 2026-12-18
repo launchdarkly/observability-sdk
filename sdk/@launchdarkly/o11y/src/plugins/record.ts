@@ -191,29 +191,69 @@ export class Record extends Plugin<RecordOptions> implements LDPlugin {
 								this.record?.sessionData?.sessionSecureID
 							const last = this.lastContextAttributes
 							if (
-								Object.keys(attributes).length > 0 &&
-								(!last ||
-									last.sessionId !== sessionId ||
-									last.payload !== payload)
+								!last ||
+								last.sessionId !== sessionId ||
+								last.payload !== payload
 							) {
+								// Keys the context no longer provides
+								// (removed, nulled, or marked private) must not
+								// survive in the replay state: drop them so a
+								// continued reset does not reattach attributes
+								// the latest context withheld.
+								let previous: { [key: string]: string } = {}
 								try {
-									this.record?.addSessionProperties(
-										attributes,
-									)
-									// Only mark the attributes as sent once the
-									// send itself succeeded, so a failed send is
-									// retried on the next identify instead of
-									// being skipped as a duplicate.
+									previous = last
+										? JSON.parse(last.payload)
+										: {}
+								} catch {
+									previous = {}
+								}
+								const removed = Object.keys(previous).filter(
+									(key) => !(key in attributes),
+								)
+								if (removed.length) {
+									try {
+										this.record?.removeSessionProperties(
+											removed,
+										)
+									} catch (error) {
+										internalLog(
+											`Error removing session context attributes`,
+											'error',
+											error,
+										)
+									}
+								}
+								if (Object.keys(attributes).length > 0) {
+									try {
+										this.record?.addSessionProperties(
+											attributes,
+										)
+										// Only mark the attributes as sent once
+										// the send itself succeeded, so a
+										// failed send is retried on the next
+										// identify instead of being skipped as
+										// a duplicate.
+										this.lastContextAttributes = {
+											sessionId,
+											payload,
+										}
+									} catch (error) {
+										internalLog(
+											`Error adding session context attributes`,
+											'error',
+											error,
+										)
+									}
+								} else {
+									// An empty allowlisted set sends nothing,
+									// but it is still the current state:
+									// record it so later identical
+									// identifies are no-ops.
 									this.lastContextAttributes = {
 										sessionId,
 										payload,
 									}
-								} catch (error) {
-									internalLog(
-										`Error adding session context attributes`,
-										'error',
-										error,
-									)
 								}
 							}
 						}
