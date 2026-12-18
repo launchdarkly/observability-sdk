@@ -5,8 +5,12 @@ import {
 import * as SemanticAttributes from '@opentelemetry/semantic-conventions'
 import { LD_PAGE_VIEW_SPAN_NAME } from '../../integrations/launchdarkly'
 import { PathListener } from '../listeners/path-listener'
+import type { SanitizeUrlFn } from '../types/types'
+import { recordedUrl } from '../utils/recorded-url'
 
-export type LocationChangeConfig = InstrumentationConfig
+export type LocationChangeConfig = InstrumentationConfig & {
+	sanitizeUrl?: SanitizeUrlFn
+}
 
 /**
  * Instrumentation that fires a span whenever the URL changes.
@@ -18,6 +22,7 @@ export class LocationChangeInstrumentation extends InstrumentationBase {
 
 	private _unlisten: (() => void) | undefined
 	private _lastUrl: string = ''
+	private _sanitizeUrl?: SanitizeUrlFn
 
 	constructor(config: LocationChangeConfig = {}) {
 		super(
@@ -25,6 +30,7 @@ export class LocationChangeInstrumentation extends InstrumentationBase {
 			LocationChangeInstrumentation.version,
 			config,
 		)
+		this._sanitizeUrl = config.sanitizeUrl
 	}
 
 	init() {}
@@ -39,11 +45,19 @@ export class LocationChangeInstrumentation extends InstrumentationBase {
 				return
 			}
 			try {
+				const safeCurrentUrl = recordedUrl(
+					currentUrl,
+					this._sanitizeUrl,
+				)
+				const safePreviousUrl = recordedUrl(
+					previousUrl,
+					this._sanitizeUrl,
+				)
 				const span = this.tracer.startSpan(LD_PAGE_VIEW_SPAN_NAME, {
 					attributes: {
-						[SemanticAttributes.ATTR_URL_FULL]: currentUrl,
-						'page_view.previous_url': previousUrl,
-						'page_view.url': currentUrl,
+						[SemanticAttributes.ATTR_URL_FULL]: safeCurrentUrl,
+						'page_view.previous_url': safePreviousUrl,
+						'page_view.url': safeCurrentUrl,
 					},
 				})
 				span.end()

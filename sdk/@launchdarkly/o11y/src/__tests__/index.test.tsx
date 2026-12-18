@@ -46,6 +46,30 @@ describe('should work outside of the browser in unit test', () => {
 		highlight.initialize({})
 	})
 
+	it('sanitizes metric groups', () => {
+		const sanitizeUrl = vi.fn(() => 'https://app.example.com/safe')
+		const client = new Highlight({
+			organizationID: '1',
+			sessionSecureID: '',
+			sanitizeUrl,
+		})
+		const recordGauge = vi.spyOn(client, 'recordGauge')
+
+		client.submitViewportMetrics({
+			height: 100,
+			width: 200,
+			availHeight: 90,
+			availWidth: 180,
+		})
+
+		expect(recordGauge).toHaveBeenCalledWith(
+			expect.objectContaining({
+				group: 'https://app.example.com/safe',
+			}),
+		)
+		expect(sanitizeUrl).toHaveBeenCalled()
+	})
+
 	it('should handle consumeError', () => {
 		const error = new Error('test error')
 		highlight.consumeError(error, {})

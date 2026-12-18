@@ -19,6 +19,7 @@ import {
 	Sdk,
 } from '../client/graph/generated/operations'
 import { PathListener } from '../client/listeners/path-listener'
+import { recordedUrl } from '../client/utils/recorded-url'
 import { DebugOptions, SessionShortcutOptions } from '../client/types/client'
 import {
 	type Metadata,
@@ -644,6 +645,7 @@ SessionSecureID: ${this.sessionData.sessionSecureID}`,
 					this.privacySetting,
 					this.options.maskPiiText,
 				),
+				sanitizeUrl: this.options.sanitizeUrl,
 				maskAllInputs,
 				maskInputOptions,
 				maskTextClass: this.options.maskTextClass,
@@ -708,11 +710,12 @@ SessionSecureID: ${this.sessionData.sessionSecureID}`,
 						document.referrer.includes(window.location.origin)
 					)
 				) {
-					this.addCustomEvent<string>('Referrer', document.referrer)
-					this.addProperties(
-						{ referrer: document.referrer },
-						{ type: 'session' },
+					const referrer = recordedUrl(
+						document.referrer,
+						this.options.sanitizeUrl,
 					)
+					this.addCustomEvent<string>('Referrer', referrer)
+					this.addProperties({ referrer }, { type: 'session' })
 				}
 			}
 
@@ -844,15 +847,16 @@ SessionSecureID: ${this.sessionData.sessionSecureID}`,
 			}
 			this.listeners.push(
 				PathListener((url: string) => {
+					const safeUrl = recordedUrl(url, this.options.sanitizeUrl)
 					if (this.reloaded) {
-						this.addCustomEvent<string>('Reload', url)
+						this.addCustomEvent<string>('Reload', safeUrl)
 						this.reloaded = false
 						highlightThis.addProperties(
 							{ reload: true },
 							{ type: 'session' },
 						)
 					} else {
-						this.addCustomEvent<string>('Navigate', url)
+						this.addCustomEvent<string>('Navigate', safeUrl)
 					}
 				}),
 			)

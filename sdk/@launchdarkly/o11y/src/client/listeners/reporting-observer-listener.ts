@@ -1,4 +1,6 @@
 import type { ConsoleMethods } from '../types/client'
+import type { SanitizeUrlFn } from '../types/types'
+import { recordedUrl } from '../utils/recorded-url'
 import { sanitizeUrl } from './network-listener/utils/network-sanitizer'
 
 export type ReportingObserverReportKind = 'error' | 'log'
@@ -41,9 +43,9 @@ const BODY_URL_FIELDS = new Set([
 const looksLikeUrl = (value: string): boolean =>
 	value.startsWith('/') || value.includes('://')
 
-const sanitizeReportUrl = <T>(value: T): T =>
+const sanitizeReportUrl = <T>(value: T, hostSanitizer?: SanitizeUrlFn): T =>
 	typeof value === 'string' && looksLikeUrl(value)
-		? (sanitizeUrl(value) as T)
+		? (recordedUrl(value, hostSanitizer, sanitizeUrl(value)) as T)
 		: value
 
 const isReportingObserverSupported = (): boolean =>
@@ -86,6 +88,7 @@ const readBody = (body: unknown): Record<string, unknown> => {
 
 const flattenBody = (
 	body: Record<string, unknown>,
+	hostSanitizer?: SanitizeUrlFn,
 ): Record<string, string | number | boolean> => {
 	const attrs: Record<string, string | number | boolean> = {}
 	for (const [key, value] of Object.entries(body)) {
@@ -93,7 +96,9 @@ const flattenBody = (
 		if (BODY_FIELDS_TO_SKIP.has(key)) continue
 		if (BODY_PRIMITIVE.has(typeof value)) {
 			attrs[`report.body.${key}`] = (
-				BODY_URL_FIELDS.has(key) ? sanitizeReportUrl(value) : value
+				BODY_URL_FIELDS.has(key)
+					? sanitizeReportUrl(value, hostSanitizer)
+					: value
 			) as string | number | boolean
 		} else {
 			try {
@@ -140,6 +145,7 @@ export interface ReportingObserverListenerOptions {
 	 * per blocked resource.
 	 */
 	cspViolationsAsErrors?: boolean
+	sanitizeUrl?: SanitizeUrlFn
 }
 
 /**
@@ -179,11 +185,14 @@ export const ReportingObserverListener = (
 				for (const report of reports) {
 					const type = report.type ?? 'unknown'
 					const body = readBody(report.body)
-					const url = sanitizeReportUrl(report.url)
+					const url = sanitizeReportUrl(
+						report.url,
+						options?.sanitizeUrl,
+					)
 					const attributes = {
 						'report.type': type,
 						'report.url': url,
-						...flattenBody(body),
+						...flattenBody(body, options?.sanitizeUrl),
 					}
 					const message = messageFromReport({ type, body })
 					const asLog =

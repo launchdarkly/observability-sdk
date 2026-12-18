@@ -3,6 +3,12 @@ import stringify from 'json-stringify-safe'
 import { ErrorMessage } from '../types/shared-types'
 import { parseError } from '../utils/errors'
 import randomUuidV4 from '../utils/randomUuidV4'
+import type { SanitizeUrlFn } from '../types/types'
+import {
+	recordedSource,
+	recordedStackTrace,
+	recordedUrl,
+} from '../utils/recorded-url'
 
 interface HighlightPromise<T> extends Promise<T> {
 	promiseCreationError: Error
@@ -14,6 +20,7 @@ function handleError(
 	event: any,
 	source: string | undefined,
 	error?: Error,
+	sanitizeUrl?: SanitizeUrlFn,
 ) {
 	let e: Error = error ?? event
 	let res = parseError(e)
@@ -30,13 +37,13 @@ function handleError(
 		error: e,
 		event: stringify(event),
 		type: 'window.onerror',
-		url: window.location.href,
-		source: source ?? '',
+		url: recordedUrl(window.location.href, sanitizeUrl),
+		source: recordedSource(source, sanitizeUrl) ?? '',
 		lineNumber: framesToUse[0]?.lineNumber ? framesToUse[0]?.lineNumber : 0,
 		columnNumber: framesToUse[0]?.columnNumber
 			? framesToUse[0]?.columnNumber
 			: 0,
-		stackTrace: framesToUse,
+		stackTrace: recordedStackTrace(framesToUse, sanitizeUrl),
 		timestamp: new Date().toISOString(),
 		payload: payload ? stringify(payload) : undefined,
 		id: randomUuidV4(),
@@ -45,7 +52,10 @@ function handleError(
 
 export const ErrorListener = (
 	callback: (e: ErrorMessage) => void,
-	{ enablePromisePatch }: { enablePromisePatch: boolean },
+	{
+		enablePromisePatch,
+		sanitizeUrl,
+	}: { enablePromisePatch: boolean; sanitizeUrl?: SanitizeUrlFn },
 ) => {
 	if (typeof window === 'undefined') return () => {}
 
@@ -57,7 +67,7 @@ export const ErrorListener = (
 		_colno: number | undefined,
 		error: Error | undefined,
 	): void => {
-		handleError(callback, event, source, error)
+		handleError(callback, event, source, error, sanitizeUrl)
 	}
 
 	const initialOnUnhandledRejection = window.onunhandledrejection
@@ -70,9 +80,16 @@ export const ErrorListener = (
 					event.reason,
 					event.type,
 					hPromise.getStack(),
+					sanitizeUrl,
 				)
 			} else {
-				handleError(callback, event.reason, event.type)
+				handleError(
+					callback,
+					event.reason,
+					event.type,
+					undefined,
+					sanitizeUrl,
+				)
 			}
 		}
 	}

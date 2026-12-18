@@ -2,6 +2,7 @@ import type { IntegrationOptions, SessionShortcutOptions } from './client'
 import type {
 	CommonOptions,
 	PrivacySettingOption,
+	SanitizeUrlFn,
 	SamplingStrategy,
 } from './types'
 
@@ -55,6 +56,12 @@ export type RecordOptions = CommonOptions & {
 	 * @see {@link https://launchdarkly.com/docs/sdk/features/session-replay-config#privacy} for more information.
 	 */
 	privacySetting?: PrivacySettingOption
+	/**
+	 * Receives absolute and relative URLs. It may be called more than once
+	 * with its own output, so it must be idempotent. If it throws, only the
+	 * origin is recorded.
+	 */
+	sanitizeUrl?: SanitizeUrlFn
 
 	/**
 	 * Enable masking all <input/> elements. Only applies if privacySetting is `none`.

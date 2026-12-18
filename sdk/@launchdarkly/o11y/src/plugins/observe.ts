@@ -33,6 +33,7 @@ import {
 import { Attributes } from '@opentelemetry/api'
 import { internalLog } from '../sdk/util'
 import { sdkLog } from '../client/utils/sdkLogger'
+import { recordedUrl } from '../client/utils/recorded-url'
 import { LDEvaluationReason } from '@launchdarkly/js-sdk-common/dist/cjs/api/data/LDEvaluationReason'
 
 export class Observe extends Plugin<ObserveOptions> implements LDPlugin {
@@ -270,7 +271,10 @@ export class Observe extends Plugin<ObserveOptions> implements LDPlugin {
 					}
 
 					const trackAttrs: Attributes = {
-						[ATTR_URL_FULL]: window.location.href,
+						[ATTR_URL_FULL]: recordedUrl(
+							window.location.href,
+							this.options?.sanitizeUrl,
+						),
 						...(this.observe?.getLDContextKeyAttributes() ?? {}),
 						...metaAttrs,
 						key: hookContext.key,

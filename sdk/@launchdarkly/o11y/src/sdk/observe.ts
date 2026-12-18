@@ -87,8 +87,14 @@ import { isMetricSafeNumber } from '../client/utils/utils'
 import * as SemanticAttributes from '@opentelemetry/semantic-conventions'
 import {
 	redactLaunchDarklyContext,
+	safeParseUrl,
 	sanitizeUrl,
 } from '../client/listeners/network-listener/utils/network-sanitizer'
+import {
+	recordedSource,
+	recordedStackTrace,
+	recordedUrl,
+} from '../client/utils/recorded-url'
 import { setSdkDebugLogging } from '../client/utils/sdkLogger'
 import {
 	capturedQueryParamNames,
@@ -97,6 +103,15 @@ import {
 	pickQueryParams,
 } from '../client/utils/queryParams'
 import { PathListener } from '../client/listeners/path-listener'
+
+const getPathnameFromSanitizedHref = (href: string): string => {
+	const pathname = href
+		.trim()
+		.replace(/[\t\n\r]/g, '')
+		.replace(/^(?:[a-z][a-z\d+.-]*:)?\/\/[^/?#]*/i, '')
+		.replace(/[?#][\s\S]*$/, '')
+	return pathname || '/'
+}
 
 // Attribute namespaces the SDK sets itself; `setAttributes` ignores them.
 const RESERVED_ATTRIBUTE_PREFIXES = [
@@ -200,7 +215,12 @@ export class ObserveSDK implements Observe {
 					location.origin,
 				)
 				if (referrer) {
-					this._setAttributes({ [LANDING_REFERRER_ATTR]: referrer })
+					this._setAttributes({
+						[LANDING_REFERRER_ATTR]: recordedUrl(
+							referrer,
+							this._options.sanitizeUrl,
+						),
+					})
 				}
 			}
 			const names = capturedQueryParamNames(
@@ -419,6 +439,7 @@ export class ObserveSDK implements Observe {
 							? this._options.networkRecording
 							: undefined,
 					tracingOrigins: this._options?.tracingOrigins,
+					sanitizeUrl: this._options.sanitizeUrl,
 					serviceName: this._options?.serviceName ?? 'browser',
 					serviceVersion: this._options?.version,
 					instrumentations: this._options?.otel?.instrumentations,
@@ -525,11 +546,21 @@ export class ObserveSDK implements Observe {
 						error: err,
 						event: err.message,
 						type: 'custom',
-						url: window.location.href,
-						source: 'frontend',
+						url: recordedUrl(
+							window.location.href,
+							this._options.sanitizeUrl,
+						),
+						source:
+							recordedSource(
+								'frontend',
+								this._options.sanitizeUrl,
+							) ?? '',
 						lineNumber: trace[0]?.lineNumber ?? 0,
 						columnNumber: trace[0]?.columnNumber ?? 0,
-						stackTrace: trace,
+						stackTrace: recordedStackTrace(
+							trace,
+							this._options.sanitizeUrl,
+						),
 						timestamp: new Date().toISOString(),
 						id: randomUuidV4(),
 					})
@@ -602,11 +633,15 @@ export class ObserveSDK implements Observe {
 			error,
 			event,
 			type: type ?? 'custom',
-			url: window.location.href,
-			source: source ?? 'frontend',
+			url: recordedUrl(window.location.href, this._options.sanitizeUrl),
+			source:
+				recordedSource(
+					source ?? 'frontend',
+					this._options.sanitizeUrl,
+				) ?? '',
 			lineNumber: res[0]?.lineNumber ? res[0]?.lineNumber : 0,
 			columnNumber: res[0]?.columnNumber ? res[0]?.columnNumber : 0,
-			stackTrace: res,
+			stackTrace: recordedStackTrace(res, this._options.sanitizeUrl),
 			timestamp: new Date().toISOString(),
 			id: randomUuidV4(),
 		}
@@ -815,7 +850,10 @@ export class ObserveSDK implements Observe {
 			value: height,
 			attributes: {
 				category: MetricCategory.Device,
-				group: window.location.href,
+				group: recordedUrl(
+					window.location.href,
+					this._options.sanitizeUrl,
+				),
 			},
 		})
 		this.recordGauge({
@@ -823,7 +861,10 @@ export class ObserveSDK implements Observe {
 			value: width,
 			attributes: {
 				category: MetricCategory.Device,
-				group: window.location.href,
+				group: recordedUrl(
+					window.location.href,
+					this._options.sanitizeUrl,
+				),
 			},
 		})
 		this.recordGauge({
@@ -831,7 +872,10 @@ export class ObserveSDK implements Observe {
 			value: availHeight,
 			attributes: {
 				category: MetricCategory.Device,
-				group: window.location.href,
+				group: recordedUrl(
+					window.location.href,
+					this._options.sanitizeUrl,
+				),
 			},
 		})
 		this.recordGauge({
@@ -839,7 +883,10 @@ export class ObserveSDK implements Observe {
 			value: availWidth,
 			attributes: {
 				category: MetricCategory.Device,
-				group: window.location.href,
+				group: recordedUrl(
+					window.location.href,
+					this._options.sanitizeUrl,
+				),
 			},
 		})
 		this.recordGauge({
@@ -847,7 +894,10 @@ export class ObserveSDK implements Observe {
 			value: height * width,
 			attributes: {
 				category: MetricCategory.Device,
-				group: window.location.href,
+				group: recordedUrl(
+					window.location.href,
+					this._options.sanitizeUrl,
+				),
 			},
 		})
 	}
@@ -896,21 +946,28 @@ export class ObserveSDK implements Observe {
 								value,
 								attributes: {
 									category: MetricCategory.Performance,
-									group: window.location.href,
+									group: recordedUrl(
+										window.location.href,
+										this._options.sanitizeUrl,
+									),
 								},
 							}),
 					)
 			}, 0)
-			JankListener((payload: JankPayload) => {
-				this.recordGauge({
-					name: 'Jank',
-					value: payload.jankAmount,
-					attributes: {
-						category: MetricCategory.WebVital,
-						group: payload.querySelector,
-					},
-				})
-			}, 0)
+			JankListener(
+				(payload: JankPayload) => {
+					this.recordGauge({
+						name: 'Jank',
+						value: payload.jankAmount,
+						attributes: {
+							category: MetricCategory.WebVital,
+							group: payload.querySelector,
+						},
+					})
+				},
+				0,
+				this._options.sanitizeUrl,
+			)
 		}
 		if (recordErrors) {
 			ErrorListener(
@@ -936,7 +993,10 @@ export class ObserveSDK implements Observe {
 						payload,
 					)
 				},
-				{ enablePromisePatch: !!this._options.enablePromisePatch },
+				{
+					enablePromisePatch: !!this._options.enablePromisePatch,
+					sanitizeUrl: this._options.sanitizeUrl,
+				},
 			)
 		}
 		if (recordMetrics) {
@@ -947,8 +1007,10 @@ export class ObserveSDK implements Observe {
 				(report) => {
 					const attributes: Attributes = {
 						...report.attributes,
-						[SemanticAttributes.ATTR_URL_PATH]:
+						[SemanticAttributes.ATTR_URL_PATH]: recordedUrl(
 							window.location.pathname,
+							this._options.sanitizeUrl,
+						),
 					}
 					if (report.kind === 'log') {
 						this._recordLog(
@@ -975,6 +1037,7 @@ export class ObserveSDK implements Observe {
 				{
 					cspViolationsAsErrors:
 						this._options.reportCspViolationsAsErrors === true,
+					sanitizeUrl: this._options.sanitizeUrl,
 				},
 			)
 		}
@@ -984,11 +1047,25 @@ export class ObserveSDK implements Observe {
 		WebVitalsListener((data) => {
 			const { name, value } = data
 			const { hostname, pathname, href } = window.location
+			const recordedHref = recordedUrl(
+				href,
+				this._options.sanitizeUrl,
+				sanitizeUrl(href),
+			)
+			let recordedPathname = pathname
+			if (this._options.sanitizeUrl) {
+				try {
+					recordedPathname = safeParseUrl(recordedHref).pathname
+				} catch {
+					recordedPathname =
+						getPathnameFromSanitizedHref(recordedHref)
+				}
+			}
 			const attributes: Attributes = {
-				group: window.location.pathname,
+				group: recordedPathname,
 				category: MetricCategory.WebVital,
-				[SemanticAttributes.ATTR_URL_FULL]: sanitizeUrl(href),
-				[SemanticAttributes.ATTR_URL_PATH]: pathname,
+				[SemanticAttributes.ATTR_URL_FULL]: recordedHref,
+				[SemanticAttributes.ATTR_URL_PATH]: recordedPathname,
 				[SemanticAttributes.ATTR_SERVER_ADDRESS]: hostname,
 			}
 			switch (data.name) {
@@ -996,8 +1073,10 @@ export class ObserveSDK implements Observe {
 					const a = data.attribution
 					if (a.element) attributes['web_vital.element'] = a.element
 					if (a.url)
-						attributes['web_vital.attribution.url'] = sanitizeUrl(
+						attributes['web_vital.attribution.url'] = recordedUrl(
 							a.url,
+							this._options.sanitizeUrl,
+							sanitizeUrl(a.url),
 						)
 					break
 				}
@@ -1050,7 +1129,10 @@ export class ObserveSDK implements Observe {
 		NetworkPerformanceListener((payload: NetworkPerformancePayload) => {
 			const attributes: Attributes = {
 				category: MetricCategory.Performance,
-				group: window.location.href,
+				group: recordedUrl(
+					window.location.href,
+					this._options.sanitizeUrl,
+				),
 			}
 			if (payload.saveData !== undefined) {
 				attributes['saveData'] = payload.saveData.toString()
@@ -1081,7 +1163,10 @@ export class ObserveSDK implements Observe {
 				value: getDeviceDetails().deviceMemory,
 				attributes: {
 					category: MetricCategory.Device,
-					group: window.location.href,
+					group: recordedUrl(
+						window.location.href,
+						this._options.sanitizeUrl,
+					),
 				},
 			})
 		}
@@ -1090,14 +1175,19 @@ export class ObserveSDK implements Observe {
 				const attributes: Attributes = {
 					category: MetricCategory.Performance,
 					name: entry.name,
-					[SemanticAttributes.ATTR_URL_PATH]:
+					[SemanticAttributes.ATTR_URL_PATH]: recordedUrl(
 						window.location.pathname,
+						this._options.sanitizeUrl,
+					),
 				}
 				if (entry.containerType) {
 					attributes['container_type'] = entry.containerType
 				}
 				if (entry.containerSrc) {
-					attributes['container_src'] = entry.containerSrc
+					attributes['container_src'] = recordedUrl(
+						entry.containerSrc,
+						this._options.sanitizeUrl,
+					)
 				}
 				if (entry.containerId) {
 					attributes['container_id'] = entry.containerId
