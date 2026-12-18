@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.23.1](https://github.com/launchdarkly/observability-sdk/compare/observability-react-native-0.23.0...observability-react-native-0.23.1) (2026-12-18)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @launchdarkly/observability bumped to 1.6.4
+    * @launchdarkly/session-replay bumped to 1.2.13
+
 ## [0.23.0](https://github.com/launchdarkly/observability-sdk/compare/observability-react-native-0.22.1...observability-react-native-0.23.0) (2026-12-17)
 
 

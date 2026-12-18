@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.0](https://github.com/launchdarkly/observability-sdk/compare/o11y-1.11.0...o11y-1.12.0) (2026-12-18)
+
+
+### Features
+
+* **o11y:** add context attribute allowlist for Session Replay ([#964](https://github.com/launchdarkly/observability-sdk/issues/964)) ([68a801a](https://github.com/launchdarkly/observability-sdk/commit/68a801aac19619e450f61bc91027c4ae8d5a1c20))
+
 ## [1.11.0](https://github.com/launchdarkly/observability-sdk/compare/o11y-1.10.0...o11y-1.11.0) (2026-12-17)
 
 
