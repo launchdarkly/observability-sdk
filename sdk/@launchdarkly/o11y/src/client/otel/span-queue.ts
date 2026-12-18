@@ -15,6 +15,11 @@ const TARGET_BYTES = 24 * 1024
 const MAX_QUEUED_BYTES = 4 * 1024 * 1024
 const BURST_AGE_MS = 350
 const BURST_COUNT = 8
+// Estimates count three bytes per character, so this prefix holds at least
+// the 48 KiB exit allowance for ASCII-heavy records. Records past it could
+// not fit an exit body anyway, and leaving them queued avoids serializing
+// the whole backlog at every hidden cadence.
+const EXIT_PREFIX_BYTES = 144 * 1024
 
 // Cheap scheduling and retention estimate. Strings are measured by length
 // without scanning their contents. The exit transport measures encoded bytes.
@@ -246,8 +251,18 @@ export class BrowserSpanQueue {
 		// Records the exit body cannot hold stay queued, so an ordinary hide
 		// followed by visible or pageshow still exports them.
 		if (this.queue.length) {
-			const entries = this.queue.slice()
-			const { done, unsent } = this.send(this.take(entries.length), true)
+			let count = 0
+			for (
+				let bytes = 0;
+				count < this.queue.length &&
+				(count === 0 ||
+					bytes + this.queue[count].bytes <= EXIT_PREFIX_BYTES);
+				count++
+			) {
+				bytes += this.queue[count].bytes
+			}
+			const entries = this.queue.slice(0, count)
+			const { done, unsent } = this.send(this.take(count), true)
 			void done.catch((error) =>
 				sdkLog('debug', 'Browser exit span export failed', error),
 			)

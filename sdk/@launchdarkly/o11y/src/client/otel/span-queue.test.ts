@@ -116,4 +116,32 @@ describe('BrowserSpanQueue', () => {
 			'kept-2',
 		])
 	})
+
+	it('hands only a bounded prefix of a large backlog to each exit handoff', () => {
+		const exportExit = vi.fn((spans: ReadableSpan[], done) => {
+			done(success)
+			return spans.slice(1)
+		})
+		queue = new BrowserSpanQueue({
+			export: send,
+			exportExit,
+			shutdown: async () => {},
+		} as SpanExporter)
+		queue.setHidden(true)
+		// About 3 KiB estimated each, 300 KiB in total.
+		for (let i = 0; i < 100; i++) {
+			queue.add(span(String(i), 1000))
+		}
+		queue.flushHidden()
+		queue.flushHidden()
+		const [first, second] = exportExit.mock.calls.map(([items]) =>
+			items.map(({ name }) => name),
+		)
+		expect(first.length).toBeGreaterThan(10)
+		expect(first.length).toBeLessThan(60)
+		// Kept records stay ahead of the untouched remainder.
+		expect(second).toEqual(
+			Array.from({ length: first.length }, (_, i) => String(i + 1)),
+		)
+	})
 })

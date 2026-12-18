@@ -536,6 +536,39 @@ describe('a tab that stays hidden', () => {
 		expect(fetchSpy).toHaveBeenCalledTimes(2)
 	})
 
+	it('holds the allowance until the keepalive response body is done', async () => {
+		const transport = new BrowserExitTransport()
+		const body = (name: string) =>
+			new TextEncoder().encode(
+				JSON.stringify({
+					resourceSpans: [{ scopeSpans: [{ spans: [{ name }] }] }],
+				}),
+			)
+		const large = 'x'.repeat(40 * 1024)
+		let finish!: () => void
+		fetchSpy.mockImplementationOnce(async () => {
+			const stream = new ReadableStream({
+				start(controller) {
+					finish = () => controller.close()
+				},
+			})
+			return new Response(stream)
+		})
+		expect(
+			transport.send(TRACES_URL, body(large), 'spans', () => {}),
+		).toEqual([])
+		// Headers have arrived, but the response body is still open.
+		await vi.advanceTimersByTimeAsync(0)
+		expect(
+			transport.send(TRACES_URL, body(large + 'y'), 'spans', () => {}),
+		).toBe('all')
+		finish()
+		await vi.advanceTimersByTimeAsync(0)
+		expect(
+			transport.send(TRACES_URL, body(large + 'z'), 'spans', () => {}),
+		).toEqual([])
+	})
+
 	it('keeps exporting delta metrics while hidden instead of stashing them', async () => {
 		const exporter = new OTLPMetricExporterBrowser({
 			url: METRICS_URL,

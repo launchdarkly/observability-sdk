@@ -137,18 +137,23 @@ export class BrowserExitTransport {
 			}
 			callback(result)
 		}
+		// The keepalive quota is held until the fetch is done, including the
+		// response body, so release the allowance only after reading it.
 		void request.then(
-			(response) =>
-				complete(
-					response.ok
-						? { code: ExportResultCode.SUCCESS }
-						: {
-								code: ExportResultCode.FAILED,
-								error: new Error(
-									`OTLP exit HTTP ${response.status}`,
-								),
-							},
-				),
+			(response) => {
+				const result: ExportResult = response.ok
+					? { code: ExportResultCode.SUCCESS }
+					: {
+							code: ExportResultCode.FAILED,
+							error: new Error(
+								`OTLP exit HTTP ${response.status}`,
+							),
+						}
+				return response.arrayBuffer().then(
+					() => complete(result),
+					() => complete(result),
+				)
+			},
 			(error: Error) =>
 				complete({ code: ExportResultCode.FAILED, error }),
 		)
