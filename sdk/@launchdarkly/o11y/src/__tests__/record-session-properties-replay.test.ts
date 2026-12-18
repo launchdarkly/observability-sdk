@@ -183,6 +183,23 @@ describe('RecordSDK session properties replay across resets', () => {
 		).toBe(true)
 	})
 
+	it('advances the replay epoch only when a reset clears replay state', async () => {
+		sdk = new RecordSDK({
+			organizationID: '1',
+			sessionSecureID: 'seed',
+		})
+		await sdk.start()
+		const initialEpoch = sdk.sessionPropertiesReplayEpoch
+
+		// A continued reset keeps the replay state, so the epoch is stable.
+		await (sdk as any)._reset({})
+		expect(sdk.sessionPropertiesReplayEpoch).toBe(initialEpoch)
+
+		// A forced anonymous reset clears the replay state.
+		await (sdk as any)._reset({ forceNew: true })
+		expect(sdk.sessionPropertiesReplayEpoch).toBe(initialEpoch + 1)
+	})
+
 	it('does not replay removed session properties', async () => {
 		sdk = new RecordSDK({
 			organizationID: '1',

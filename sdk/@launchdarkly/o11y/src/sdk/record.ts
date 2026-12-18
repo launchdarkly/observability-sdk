@@ -133,6 +133,17 @@ export class RecordSDK implements Record {
 	 * session and must not clobber what was set from the outside.
 	 */
 	private _lastSessionProperties?: { [key: string]: any }
+	/**
+	 * Identifies the lifetime of `_lastSessionProperties`. A forced
+	 * (anonymous) reset discards the replay state and advances this epoch;
+	 * a continued reset keeps it so the properties are replayed onto the new
+	 * session. Callers that mirror the replay state can use this to tell
+	 * whether properties from a previous session are still present.
+	 */
+	private _sessionPropertiesReplayEpoch = 0
+	get sessionPropertiesReplayEpoch(): number {
+		return this._sessionPropertiesReplayEpoch
+	}
 	ready!: boolean
 	manualStopped!: boolean
 	state!: 'NotRecording' | 'Recording'
@@ -313,6 +324,7 @@ export class RecordSDK implements Record {
 			: { ...(this._lastSessionProperties ?? {}) }
 		if (forceNew) {
 			this._lastSessionProperties = undefined
+			this._sessionPropertiesReplayEpoch++
 		}
 		this._worker.postMessage({ message: { type: MessageType.Reset } })
 		await this.start()

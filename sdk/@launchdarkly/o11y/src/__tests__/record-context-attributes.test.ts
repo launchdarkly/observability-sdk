@@ -31,6 +31,7 @@ function createRecord(options?: RecordOptions) {
 		removeSessionProperties: vi.fn(),
 		getHooks: () => [],
 		sessionData: { sessionSecureID: 'session-1' },
+		sessionPropertiesReplayEpoch: 0,
 	}
 	// Avoid starting the real recording SDK; we only exercise the hook.
 	;(plugin as any).initialize = () => {
@@ -213,6 +214,61 @@ describe('Record context attribute session properties', () => {
 		} as LDContextStrict)
 		expect(record.removeSessionProperties).toHaveBeenCalledTimes(1)
 		expect(record.addSessionProperties).toHaveBeenCalledTimes(1)
+	})
+
+	it('does not remove previous session attributes after a forced reset', () => {
+		const { plugin, record } = createRecord({
+			contextAttributes: ['user.region', 'user.plan'],
+		})
+
+		identify(plugin, {
+			kind: 'user',
+			key: 'user-key',
+			region: 'us-east',
+			plan: 'pro',
+		} as LDContextStrict)
+
+		// A forced reset starts a new session with empty replay state and a
+		// new replay epoch. The app may have set properties with the same
+		// keys, so the plugin must not remove them based on the old payload.
+		record.sessionData.sessionSecureID = 'session-2'
+		record.sessionPropertiesReplayEpoch = 1
+		identify(plugin, {
+			kind: 'user',
+			key: 'user-key',
+			plan: 'pro',
+		} as LDContextStrict)
+
+		expect(record.removeSessionProperties).not.toHaveBeenCalled()
+		expect(record.addSessionProperties).toHaveBeenLastCalledWith({
+			'user.plan': 'pro',
+		})
+	})
+
+	it('removes dropped attributes when a continued reset keeps replay state', () => {
+		const { plugin, record } = createRecord({
+			contextAttributes: ['user.region', 'user.plan'],
+		})
+
+		identify(plugin, {
+			kind: 'user',
+			key: 'user-key',
+			region: 'us-east',
+			plan: 'pro',
+		} as LDContextStrict)
+
+		// A continued reset replays the previous properties onto the new
+		// session (same replay epoch), so a dropped key must be removed.
+		record.sessionData.sessionSecureID = 'session-2'
+		identify(plugin, {
+			kind: 'user',
+			key: 'user-key',
+			plan: 'pro',
+		} as LDContextStrict)
+
+		expect(record.removeSessionProperties).toHaveBeenCalledWith([
+			'user.region',
+		])
 	})
 
 	it('removes only the attributes the new context dropped', () => {

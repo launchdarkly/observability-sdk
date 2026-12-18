@@ -29,7 +29,11 @@ export class Record extends Plugin<RecordOptions> implements LDPlugin {
 	record: RecordSDK | undefined
 	options: RecordOptions | undefined
 	private lastContextAttributes:
-		| { sessionId: string | undefined; payload: string }
+		| {
+				sessionId: string | undefined
+				replayEpoch: number | undefined
+				payload: string
+		  }
 		| undefined
 
 	constructor(options?: RecordOptions) {
@@ -189,6 +193,8 @@ export class Record extends Plugin<RecordOptions> implements LDPlugin {
 							const payload = JSON.stringify(attributes)
 							const sessionId =
 								this.record?.sessionData?.sessionSecureID
+							const replayEpoch =
+								this.record?.sessionPropertiesReplayEpoch
 							const last = this.lastContextAttributes
 							if (
 								!last ||
@@ -199,14 +205,22 @@ export class Record extends Plugin<RecordOptions> implements LDPlugin {
 								// (removed, nulled, or marked private) must not
 								// survive in the replay state: drop them so a
 								// continued reset does not reattach attributes
-								// the latest context withheld.
+								// the latest context withheld. Only do this when
+								// the replay state still holds the previous
+								// payload: after a forced reset it was cleared,
+								// and removing keys then could delete matching
+								// properties the app set on the new session.
+								const replayStateSurvived =
+									last?.replayEpoch === replayEpoch
 								let previous: { [key: string]: string } = {}
-								try {
-									previous = last
-										? JSON.parse(last.payload)
-										: {}
-								} catch {
-									previous = {}
+								if (replayStateSurvived) {
+									try {
+										previous = last
+											? JSON.parse(last.payload)
+											: {}
+									} catch {
+										previous = {}
+									}
 								}
 								const removed = Object.keys(previous).filter(
 									(key) => !(key in attributes),
@@ -236,6 +250,7 @@ export class Record extends Plugin<RecordOptions> implements LDPlugin {
 										// a duplicate.
 										this.lastContextAttributes = {
 											sessionId,
+											replayEpoch,
 											payload,
 										}
 									} catch (error) {
@@ -252,6 +267,7 @@ export class Record extends Plugin<RecordOptions> implements LDPlugin {
 									// identifies are no-ops.
 									this.lastContextAttributes = {
 										sessionId,
+										replayEpoch,
 										payload,
 									}
 								}
