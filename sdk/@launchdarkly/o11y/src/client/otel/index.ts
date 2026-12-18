@@ -765,14 +765,23 @@ export const registerFlushOnUnload = (
 		}
 	}
 
+	// pageshow only ever restores. The initial pageshow of a document loaded
+	// in a background tab reports hidden but is not an exit. A BFCache
+	// restore into a hidden tab stays in exit mode until visibilitychange.
+	const onPageShow = () => {
+		if (document.visibilityState === 'visible') {
+			restore()
+		}
+	}
+
 	document.addEventListener('visibilitychange', onVisibilityChange)
 	window.addEventListener('pagehide', flush)
-	window.addEventListener('pageshow', onVisibilityChange)
+	window.addEventListener('pageshow', onPageShow)
 
 	return () => {
 		document.removeEventListener('visibilitychange', onVisibilityChange)
 		window.removeEventListener('pagehide', flush)
-		window.removeEventListener('pageshow', onVisibilityChange)
+		window.removeEventListener('pageshow', onPageShow)
 	}
 }
 

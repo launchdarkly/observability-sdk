@@ -104,6 +104,16 @@ describe('registerFlushOnUnload', () => {
 		expect(meterProvider.forceFlush).not.toHaveBeenCalled()
 	})
 
+	it('does not treat the initial pageshow of a background tab as an exit', () => {
+		setVisibility('hidden')
+		window.dispatchEvent(new Event('pageshow'))
+		expect(traceExporter.setUnloading).not.toHaveBeenCalled()
+		expect(metricExporter.setUnloading).not.toHaveBeenCalled()
+		expect(spanProcessor.setSkipPendingOnFlush).not.toHaveBeenCalled()
+		expect(tracerProvider.forceFlush).not.toHaveBeenCalled()
+		expect(meterProvider.forceFlush).not.toHaveBeenCalled()
+	})
+
 	it('stops listening after cleanup', () => {
 		cleanup()
 		cleanup = () => {}
