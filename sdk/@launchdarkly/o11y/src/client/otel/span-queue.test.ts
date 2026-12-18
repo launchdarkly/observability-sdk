@@ -139,10 +139,11 @@ describe('BrowserSpanQueue', () => {
 		)
 		expect(first.length).toBeGreaterThan(10)
 		expect(first.length).toBeLessThan(60)
-		// Records not yet offered go before ones an exit body left out.
+		// Kept records and the next never-offered records are both offered,
+		// each within its own bound, in queue order.
 		expect(second).toEqual(
-			Array.from({ length: first.length }, (_, i) =>
-				String(first.length + i),
+			Array.from({ length: 2 * first.length - 1 }, (_, i) =>
+				String(i + 1),
 			),
 		)
 	})
@@ -172,12 +173,44 @@ describe('BrowserSpanQueue', () => {
 			exportExit.mock.calls.map(([items]) =>
 				items.map(({ name }) => name),
 			),
-		).toEqual([['large', 'small', 'tail'], ['medium'], ['large-oversized']])
+		).toEqual([
+			['large', 'small', 'tail'],
+			['large', 'medium'],
+			['large', 'large-oversized'],
+		])
 		queue.setHidden(false)
 		await vi.advanceTimersByTimeAsync(5000)
 		expect(send.mock.calls[0][0].map(({ name }) => name)).toEqual([
 			'large',
 			'large-oversized',
 		])
+	})
+
+	it('still offers kept records when never-offered records fill their bound', () => {
+		let first = true
+		const exportExit = vi.fn((spans: ReadableSpan[], done) => {
+			done(success)
+			const unsent = first ? spans : []
+			first = false
+			return unsent
+		})
+		queue = new BrowserSpanQueue({
+			export: send,
+			exportExit,
+			shutdown: async () => {},
+		} as SpanExporter)
+		queue.setHidden(true)
+		// About 6 KiB estimated, more than the room new records leave.
+		queue.add(span('kept', 2000))
+		queue.flushHidden()
+		// About 300 KiB estimated, more than one bound.
+		for (let i = 0; i < 100; i++) {
+			queue.add(span(`new-${i}`, 1000))
+		}
+		queue.flushHidden()
+		const offered = exportExit.mock.calls[1][0].map(({ name }) => name)
+		expect(offered[0]).toBe('kept')
+		expect(offered.length).toBeGreaterThan(10)
+		expect(offered.length).toBeLessThan(60)
 	})
 })

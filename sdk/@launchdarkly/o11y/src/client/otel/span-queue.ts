@@ -223,17 +223,18 @@ export class BrowserSpanQueue {
 		return this.active
 	}
 
-	// Choose records for one exit handoff, up to the prefix bound. Records
-	// never offered in this hidden period come first and records an earlier
-	// exit body left out fill the remaining room, so a large record that
-	// keeps missing cannot keep later records out of every hidden flush. A
-	// record that does not fit is skipped, not the end of the scan. A record
-	// larger than the whole bound is offered once, alone. The handoff keeps
-	// queue order.
+	// Choose records for one exit handoff. Records never offered in this
+	// hidden period and records an earlier exit body left out each get their
+	// own prefix bound, so neither group can crowd the other out and a
+	// handoff serializes at most twice the bound. A record that does not fit
+	// is skipped, not the end of the scan. A record larger than the whole
+	// bound is offered once, alone in its group. The handoff keeps queue
+	// order.
 	private pickExit() {
 		const picked = new Set<Entry>()
-		let bytes = 0
 		for (const deferred of [false, true]) {
+			let bytes = 0
+			let any = false
 			for (const entry of this.queue) {
 				if (!!entry.deferred !== deferred) {
 					continue
@@ -241,9 +242,10 @@ export class BrowserSpanQueue {
 				if (bytes + entry.bytes <= EXIT_PREFIX_BYTES) {
 					picked.add(entry)
 					bytes += entry.bytes
-				} else if (!picked.size && !deferred) {
+					any = true
+				} else if (!any && !deferred) {
 					picked.add(entry)
-					return picked
+					break
 				}
 			}
 		}
