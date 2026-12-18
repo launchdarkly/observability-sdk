@@ -123,6 +123,27 @@ export class RecordSDK implements Record {
 	#graphqlSDK!: Sdk
 	events!: eventWithTime[]
 	sessionData!: SessionData
+	/**
+	 * The externally-set session-level properties, merged by key so each write
+	 * adds to (rather than replaces) the previous ones. When a session is
+	 * continued across a reset (not forceNew), these are replayed onto the new
+	 * session so it stays searchable by the same attributes, mirroring the
+	 * user identify replay in `_reset`. Properties the SDK writes itself
+	 * (referrer, sessionKey, reload) are excluded: they are re-derived per
+	 * session and must not clobber what was set from the outside.
+	 */
+	private _lastSessionProperties?: { [key: string]: any }
+	/**
+	 * Identifies the lifetime of `_lastSessionProperties`. A forced
+	 * (anonymous) reset discards the replay state and advances this epoch;
+	 * a continued reset keeps it so the properties are replayed onto the new
+	 * session. Callers that mirror the replay state can use this to tell
+	 * whether properties from a previous session are still present.
+	 */
+	private _sessionPropertiesReplayEpoch = 0
+	get sessionPropertiesReplayEpoch(): number {
+		return this._sessionPropertiesReplayEpoch
+	}
 	ready!: boolean
 	manualStopped!: boolean
 	state!: 'NotRecording' | 'Recording'
@@ -291,10 +312,44 @@ export class RecordSDK implements Record {
 		this.sessionData.sessionStartTime = Date.now()
 		this.options.sessionSecureID = this.sessionData.sessionSecureID
 		this.stop()
+
+		// A forced reset starts an anonymous session: the previous user's
+		// session properties must not carry over. A continued session replays
+		// them below, alongside the user identify replay. The snapshot is a
+		// copy taken right before the worker reset, so a session-properties
+		// write that lands while the new session is starting merges into the
+		// live set and is diffed against the snapshot instead of mutating it.
+		const lastSessionProperties = forceNew
+			? undefined
+			: { ...(this._lastSessionProperties ?? {}) }
+		if (forceNew) {
+			this._lastSessionProperties = undefined
+			this._sessionPropertiesReplayEpoch++
+		}
 		this._worker.postMessage({ message: { type: MessageType.Reset } })
 		await this.start()
 		if (user_identifier && user_object) {
 			this.identify(user_identifier, user_object)
+		}
+		if (
+			lastSessionProperties &&
+			Object.keys(lastSessionProperties).length
+		) {
+			// A session-properties write that ran while the new session was
+			// starting (e.g. an identify hook calling `addSessionProperties`
+			// during `start()`) already landed on the new session: the worker
+			// queues messages posted between Reset and Initialize. Replay only
+			// the keys that write did not update, so the stale snapshot never
+			// overwrites newer values.
+			const replay: { [key: string]: any } = {}
+			for (const [key, value] of Object.entries(lastSessionProperties)) {
+				if (this._lastSessionProperties?.[key] === value) {
+					replay[key] = value
+				}
+			}
+			if (Object.keys(replay).length) {
+				this.addSessionProperties(replay)
+			}
 		}
 	}
 
@@ -421,6 +476,16 @@ export class RecordSDK implements Record {
 				delete obj[key]
 			}
 		})
+		if (typeArg?.type === 'session') {
+			// Merge by key rather than replacing the whole object, so
+			// properties set by earlier writes (e.g. allowlisted context
+			// attributes from an identify) survive later ones and are all
+			// replayed onto a continued session.
+			this._lastSessionProperties = {
+				...(this._lastSessionProperties ?? {}),
+				...obj,
+			}
+		}
 		this._worker.postMessage({
 			message: {
 				type: MessageType.Properties,
@@ -432,10 +497,52 @@ export class RecordSDK implements Record {
 
 	/**
 	 * Add custom session-level properties. These are attached to the current session
-	 * and are searchable, but do not create timeline Track events.
+	 * and are searchable, but do not create timeline Track events. When the session
+	 * is continued across a reset, they are replayed onto the new session.
 	 */
 	addSessionProperties(properties: { [key: string]: any }) {
 		this.addProperties(properties, { type: 'session' })
+	}
+
+	/**
+	 * Remove previously-set session-level properties so they are no longer
+	 * replayed onto continued sessions. Values already attached to the current
+	 * session cannot be unsent; this only stops their replay.
+	 */
+	removeSessionProperties(properties: string[]) {
+		if (!this._lastSessionProperties) {
+			return
+		}
+		const next = { ...this._lastSessionProperties }
+		let removed = false
+		for (const key of properties) {
+			if (key in next) {
+				delete next[key]
+				removed = true
+			}
+		}
+		if (removed) {
+			this._lastSessionProperties = Object.keys(next).length
+				? next
+				: undefined
+		}
+	}
+
+	/**
+	 * Add session properties written by the SDK itself (referrer, sessionKey,
+	 * reload). These are re-derived per session, so unlike externally-set
+	 * session properties they are not stored for replay: that both keeps them
+	 * from being replayed redundantly onto a continued session and keeps them
+	 * from clobbering properties set from the outside.
+	 */
+	private _addSdkSessionProperties(properties: { [key: string]: any }) {
+		this._worker.postMessage({
+			message: {
+				type: MessageType.Properties,
+				propertiesObject: properties,
+				propertyType: { type: 'session' },
+			},
+		})
 	}
 
 	async start(options?: StartOptions) {
@@ -709,20 +816,16 @@ SessionSecureID: ${this.sessionData.sessionSecureID}`,
 					)
 				) {
 					this.addCustomEvent<string>('Referrer', document.referrer)
-					this.addProperties(
-						{ referrer: document.referrer },
-						{ type: 'session' },
-					)
+					this._addSdkSessionProperties({
+						referrer: document.referrer,
+					})
 				}
 			}
 
 			if (this.sessionData.sessionKey) {
-				this.addProperties(
-					{
-						sessionKey: this.sessionData.sessionKey,
-					},
-					{ type: 'session' },
-				)
+				this._addSdkSessionProperties({
+					sessionKey: this.sessionData.sessionKey,
+				})
 			}
 
 			this._setupWindowListeners()
@@ -847,10 +950,9 @@ SessionSecureID: ${this.sessionData.sessionSecureID}`,
 					if (this.reloaded) {
 						this.addCustomEvent<string>('Reload', url)
 						this.reloaded = false
-						highlightThis.addProperties(
-							{ reload: true },
-							{ type: 'session' },
-						)
+						highlightThis._addSdkSessionProperties({
+							reload: true,
+						})
 					} else {
 						this.addCustomEvent<string>('Navigate', url)
 					}
