@@ -421,7 +421,11 @@ export class ObserveSDK implements Observe {
 		const previousTracer = getTracer()
 		try {
 			const pipeline = this._setupTracing()
-			const tracer = pipeline ? getTracer() : undefined
+			// The tracer to attribute manual spans to. With no pipeline of our
+			// own (an earlier SDK's tracing is still installed) that is the
+			// existing global tracer: it stays usable, so the manual-start gate
+			// must not hold spans back forever.
+			const tracer = getTracer()
 			const samplingReady = await this.configureSampling()
 			if (!this._started || (tracer && tracer !== getTracer())) {
 				this.discardStartupSpans()
@@ -760,8 +764,13 @@ export class ObserveSDK implements Observe {
 	}
 
 	get isWaitingForManualSpanStart() {
+		// Only the opt-in startup-capture window holds spans back: once a
+		// start has completed (or startup capture was never armed), spans go
+		// to the attached SDK so they reach the installed tracer — including
+		// while a later start() waits for its sampling configuration.
 		return (
 			this._options.manualStart === true &&
+			this._captureStartupSpans &&
 			(!this._manualSpanTracer || this._manualSpanTracer !== getTracer())
 		)
 	}

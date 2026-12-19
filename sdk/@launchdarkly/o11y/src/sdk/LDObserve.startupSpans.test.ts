@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Observe } from '../plugins/observe'
 import type { ObserveOptions } from '../client/types/observe'
 import { PublicGraphError } from '../client/graph/generated/schemas'
+import { CONTEXT_SCOPE_CONTEXT_KEYS_ATTR } from '../integrations/launchdarkly'
 import { LDObserve } from './LDObserve'
 
 const exported: ReadableSpan[] = []
@@ -97,7 +98,9 @@ async function flush() {
 	// (api.trace.setGlobalTracerProvider) rather than
 	// WebTracerProvider.prototype.register, so capture it there.
 	const register = vi.mocked(api.trace.setGlobalTracerProvider)
-	await register.mock.calls.at(-1)?.[0]?.forceFlush()
+	await (
+		register.mock.calls.at(-1)?.[0] as WebTracerProvider | undefined
+	)?.forceFlush()
 }
 
 describe('configured browser manual-start spans', () => {
@@ -303,6 +306,53 @@ describe('configured browser manual-start spans', () => {
 		expect(exported[0].resource.attributes['highlight.project_id']).toBe(
 			'new-synthetic-project',
 		)
+	})
+
+	it('records spans on the existing tracer when a later SDK start gets no new pipeline', async () => {
+		configure({ recordSpansBeforeStart: false })
+		await LDObserve.start()
+		await flush()
+		exported.length = 0
+		// A replacement plugin attaches a second SDK while the first SDK's
+		// tracing is still installed, so setupBrowserTracing returns no
+		// pipeline. Spans must still reach the existing tracer.
+		configure({ recordSpansBeforeStart: false })
+		await LDObserve.start()
+		openSpan('second-generation').end()
+		await flush()
+		expect(exported.map(({ name }) => name)).toEqual(['second-generation'])
+	})
+
+	it('records spans made while a restarted start waits for sampling configuration', async () => {
+		configure({ recordSpansBeforeStart: false })
+		await LDObserve.start()
+		await LDObserve.stop()
+		const sampling = holdSampling()
+		const restarted = LDObserve.start()
+		openSpan('restart-window').end()
+		sampling.finish()
+		await restarted
+		await flush()
+		expect(exported.map(({ name }) => name)).toEqual(['restart-window'])
+	})
+
+	it('applies buffered identity changes before startup spans are promoted', async () => {
+		configure()
+		const stale = openSpan('stale-identity')
+		LDObserve.setLDContextKeyAttributes({ user: 'reidentified-user' })
+		// The identity change must cancel the startup generation right away,
+		// before start() promotes those spans into the live pipeline.
+		expect(stale.isRecording()).toBe(false)
+		stale.end()
+		await LDObserve.start()
+		await flush()
+		expect(exported.map(({ name }) => name)).toEqual([])
+		openSpan('reidentified').end()
+		await flush()
+		expect(exported.map(({ name }) => name)).toEqual(['reidentified'])
+		expect(
+			exported[0].attributes[`${CONTEXT_SCOPE_CONTEXT_KEYS_ATTR}.user`],
+		).toBe('reidentified-user')
 	})
 
 	it('caps admission before allocation and expires open handles', () => {

@@ -41,15 +41,22 @@ function resolveSpanCallback(
 // Calls that only update SDK state used to tag telemetry. Buffered ones are
 // applied as soon as an SDK is attached, before it starts, so they reach
 // telemetry recorded during start-up (e.g. the document load span).
-const ATTRIBUTE_METHODS = new Set(['setAttributes', 'removeAttributes'])
+// `setLDContextKeyAttributes` is included so a buffered identity change
+// cancels the startup-span generation before those spans are promoted.
+const ATTRIBUTE_METHODS = new Set([
+	'setAttributes',
+	'removeAttributes',
+	'setLDContextKeyAttributes',
+])
 
 class _LDObserve extends BufferedClass<Observe> implements Observe {
 	private _attachedObserve?: ObserveSDK
 	/**
-	 * Applies buffered `setAttributes`/`removeAttributes` calls to `sdk`
-	 * without attaching it. Call it before `sdk.start()` so attributes set
-	 * before init reach spans recorded synchronously during start (e.g. the
-	 * document load span). `load` also does this, so calling it is optional.
+	 * Applies buffered attribute and identity calls to `sdk` without
+	 * attaching it. Call it before `sdk.start()` so they reach spans
+	 * recorded synchronously during start (e.g. the document load span) and
+	 * so an identity change cancels the startup-span generation in time.
+	 * `load` also does this, so calling it is optional.
 	 */
 	applyBufferedAttributes(sdk: Observe) {
 		const attributeCalls = this._callBuffer.filter(({ method }) =>
@@ -208,7 +215,13 @@ class _LDObserve extends BufferedClass<Observe> implements Observe {
 		])
 	}
 
+	// Applied directly once an SDK is attached, even before it starts: an
+	// identity change must cancel the startup-span generation before those
+	// spans are promoted, which happens inside `start()`.
 	setLDContextKeyAttributes(contextKeys: Attributes) {
+		if (this._isLoaded) {
+			return this._callSdk('setLDContextKeyAttributes', [contextKeys])
+		}
 		return this._bufferCall('setLDContextKeyAttributes', [contextKeys])
 	}
 
