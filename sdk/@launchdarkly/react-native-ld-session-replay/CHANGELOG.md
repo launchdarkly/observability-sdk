@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.26.1](https://github.com/launchdarkly/observability-sdk/compare/session-replay-react-native-0.26.0...session-replay-react-native-0.26.1) (2026-12-18)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @launchdarkly/session-replay bumped to 1.2.13
+  * devDependencies
+    * @launchdarkly/observability-react-native bumped to 0.23.1
+  * peerDependencies
+    * @launchdarkly/observability-react-native bumped from >=0.23.0 to >=0.23.1
+
 ## [0.26.0](https://github.com/launchdarkly/observability-sdk/compare/session-replay-react-native-0.25.6...session-replay-react-native-0.26.0) (2026-12-17)
 
 
