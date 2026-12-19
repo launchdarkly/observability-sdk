@@ -664,9 +664,11 @@ export const setupBrowserTracing = (
 	const contextManager = new StackContextManager()
 	contextManager.enable()
 
-	providers.tracerProvider.register({
-		contextManager,
-		propagator: new CompositePropagator({
+	// Not `tracerProvider.register()`: it would set the global tracer provider a second time,
+	// which @opentelemetry/api rejects with "Attempted duplicate registration of API: trace".
+	api.context.setGlobalContextManager(contextManager)
+	api.propagation.setGlobalPropagator(
+		new CompositePropagator({
 			propagators: [
 				new W3CBaggagePropagator(),
 				new CustomTraceContextPropagator({
@@ -677,7 +679,7 @@ export const setupBrowserTracing = (
 				}),
 			],
 		}),
-	})
+	)
 
 	unloadListenerCleanup = registerFlushOnUnload(
 		exporter,
@@ -688,6 +690,7 @@ export const setupBrowserTracing = (
 
 	const tracerProvider = providers.tracerProvider
 	return {
+		...providers,
 		acceptStartupSpan(span: ReadableSpan) {
 			// A span that ends after startup belongs only to this pipeline.
 			if (providers.tracerProvider === tracerProvider) {
@@ -967,6 +970,21 @@ export const getActiveSpan = () => {
 
 export const getActiveSpanContext = () => {
 	return api.context.active()
+}
+
+/**
+ * Exports pending spans (including logs) and metrics; resolves once those exports finish.
+ * Never rejects: a failed or timed-out export is logged.
+ */
+export const flush = async () => {
+	const flushProvider = (provider?: { forceFlush(): Promise<void> }) =>
+		provider?.forceFlush().catch((error) => {
+			sdkLog('warn', 'OTEL flush failed', error)
+		})
+	await Promise.all([
+		flushProvider(providers.tracerProvider),
+		flushProvider(providers.meterProvider),
+	])
 }
 
 export const shutdown = async () => {

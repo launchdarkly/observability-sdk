@@ -49,6 +49,58 @@ export default function TabLayout() {
 					),
 				}}
 			/>
+			<Tabs.Screen
+				name="masking"
+				options={{
+					title: 'Masking',
+					tabBarIcon: ({ color }) => (
+						<IconSymbol
+							size={28}
+							name="eye.slash.fill"
+							color={color}
+						/>
+					),
+				}}
+			/>
+			<Tabs.Screen
+				name="dialogs"
+				options={{
+					title: 'Dialogs',
+					tabBarIcon: ({ color }) => (
+						<IconSymbol
+							size={28}
+							name="rectangle.stack.fill"
+							color={color}
+						/>
+					),
+				}}
+			/>
+			<Tabs.Screen
+				name="api"
+				options={{
+					title: 'API',
+					tabBarIcon: ({ color }) => (
+						<IconSymbol
+							size={28}
+							name="chevron.left.forwardslash.chevron.right"
+							color={color}
+						/>
+					),
+				}}
+			/>
+			<Tabs.Screen
+				name="tracing"
+				options={{
+					title: 'Tracing',
+					tabBarIcon: ({ color }) => (
+						<IconSymbol
+							size={28}
+							name="point.3.connected.trianglepath.dotted"
+							color={color}
+						/>
+					),
+				}}
+			/>
 		</Tabs>
 	)
 }

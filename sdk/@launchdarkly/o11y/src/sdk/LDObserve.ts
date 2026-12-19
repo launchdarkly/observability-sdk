@@ -15,6 +15,7 @@ import { getNoopSpan } from '../client/otel/utils'
 import { ConsoleMethods } from '../client/types/client'
 import { internalLogOnce } from './util'
 import type { ObserveSDK } from './observe'
+import { getPersistentSessionSecureID } from '../client/utils/sessionStorage/highlightSession'
 
 /**
  * Resolves the span callback from whichever argument position it was passed in,
@@ -92,6 +93,13 @@ class _LDObserve extends BufferedClass<Observe> implements Observe {
 	async stop() {
 		this._attachedObserve?.discardStartupSpans()
 		await this._stop(() => this._sdk.stop())
+	}
+
+	// Not buffered: before an SDK is attached nothing has been exported yet, and
+	// a buffered flush would resolve before it ran.
+	async flush() {
+		if (!this._isLoaded) return
+		await this._callSdk('flush', [])
 	}
 
 	recordGauge(metric: Metric) {
@@ -227,6 +235,16 @@ class _LDObserve extends BufferedClass<Observe> implements Observe {
 		return this._isLoaded
 			? this._callSdk('getLDContextKeyAttributes', [])
 			: undefined
+	}
+
+	/**
+	 * The current session id, the `highlight.session_id` attached to telemetry.
+	 * Undefined until the observability plugin has initialized: before that,
+	 * storage may still hold the previous page's session.
+	 */
+	getSessionId(): string | undefined {
+		if (!this._isLoaded) return undefined
+		return getPersistentSessionSecureID() || undefined
 	}
 }
 

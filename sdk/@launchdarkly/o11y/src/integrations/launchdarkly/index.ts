@@ -126,6 +126,118 @@ export function getContextKeys(context: LDContextStrict) {
 	}
 }
 
+function getPrivateTopLevelAttributes(context: LDContextCommon): Set<string> {
+	const privateAttributes = context._meta?.privateAttributes
+	const topLevelAttributes = new Set<string>()
+	if (!Array.isArray(privateAttributes)) {
+		return topLevelAttributes
+	}
+
+	for (const attribute of privateAttributes) {
+		if (typeof attribute !== 'string' || attribute.length === 0) {
+			continue
+		}
+
+		if (attribute.startsWith('/')) {
+			// Slash-delimited attribute references point at a nested value.
+			// Conservatively exclude the whole top-level attribute.
+			const [topLevel] = attribute.slice(1).split('/')
+			if (topLevel) {
+				topLevelAttributes.add(
+					topLevel.replace(/~1/g, '/').replace(/~0/g, '~'),
+				)
+			}
+		} else {
+			topLevelAttributes.add(attribute)
+		}
+	}
+
+	return topLevelAttributes
+}
+
+function stringifyContextAttribute(value: unknown): string | undefined {
+	if (value === null || value === undefined) {
+		return undefined
+	}
+	if (typeof value === 'string') {
+		return value
+	}
+	if (typeof value === 'object') {
+		try {
+			return JSON.stringify(value)
+		} catch {
+			return undefined
+		}
+	}
+	return String(value)
+}
+
+/**
+ * Get the allowlisted attributes from a context, keyed by
+ * `<kind>.<attribute>`. Attribute values are stringified. Private attributes
+ * and the `_meta` property are never included.
+ *
+ * @param context The context to read attributes from.
+ * @param allowlist The `<kind>.<attribute>` names to include.
+ * @returns The allowlisted attributes that are present on the context.
+ */
+export function getContextAttributes(
+	context: LDContextStrict,
+	allowlist: string[],
+): Record<string, string> {
+	const allowed = new Set(allowlist)
+	const attributes: Record<string, string> = {}
+	if (allowed.size === 0) {
+		return attributes
+	}
+
+	const addContextAttributes = (
+		kind: string,
+		contextForKind: LDContextCommon,
+	) => {
+		const privateAttributes = getPrivateTopLevelAttributes(contextForKind)
+
+		for (const [attribute, value] of Object.entries(contextForKind)) {
+			if (attribute === 'kind' || attribute === '_meta') {
+				continue
+			}
+			if (privateAttributes.has(attribute)) {
+				continue
+			}
+
+			const key = `${kind}.${attribute}`
+			if (!allowed.has(key)) {
+				continue
+			}
+
+			const stringified = stringifyContextAttribute(value)
+			if (stringified !== undefined) {
+				attributes[key] = stringified
+			}
+		}
+	}
+
+	if (isMultiContext(context)) {
+		for (const [kind, contextForKind] of Object.entries(context)) {
+			if (
+				kind === 'kind' ||
+				!contextForKind ||
+				typeof contextForKind !== 'object'
+			) {
+				continue
+			}
+			addContextAttributes(kind, contextForKind as LDContextCommon)
+		}
+	} else if ('kind' in context) {
+		addContextAttributes(context.kind, context)
+	} else {
+		// Legacy user.
+		addContextAttributes('user', context)
+	}
+
+	return attributes
+}
+
 export function setupLaunchDarklyIntegration(
 	hClient: HighlightPublicInterface,
 	ldClient: LDClient,

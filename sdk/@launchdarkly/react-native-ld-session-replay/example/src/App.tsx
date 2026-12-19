@@ -100,6 +100,8 @@ const observability = new Observability({
     'js.load_id': JS_LOAD_ID,
   },
   flagExposureDedupeWindowMillis: 1000 * 60 * 5, // 5 minutes
+  // Off by default in the SDK; on here to exercise it.
+  persistence: { maxBytes: 5_000_000 },
 });
 
 // Set the values in example/.env (see .env.example) to record real sessions

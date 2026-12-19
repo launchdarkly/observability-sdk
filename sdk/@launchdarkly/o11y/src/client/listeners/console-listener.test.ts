@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConsoleListener, isLaunchDarklySdkLogLine } from './console-listener'
 import type { ConsoleMessage } from '../types/shared-types'
 import { sdkLog, setSdkDebugLogging } from '../utils/sdkLogger'
@@ -180,5 +180,44 @@ describe('ConsoleListener and the LaunchDarkly SDK logger', () => {
 		setSdkDebugLogging(false)
 		sdkLog('error', '[@launchdarkly/observability] failed to export')
 		expect(errorSpy).not.toHaveBeenCalled()
+	})
+})
+
+describe('ConsoleListener and uncaught errors', () => {
+	let cleanup: (() => void) | undefined
+	// Stands in for the app's own handler; with none, Vitest reports the event as uncaught.
+	const appHandler = () => {}
+	beforeEach(() => window.addEventListener('error', appHandler))
+	afterEach(() => {
+		cleanup?.()
+		cleanup = undefined
+		window.removeEventListener('error', appHandler)
+	})
+
+	const listen = (recordUncaughtErrors?: boolean) => {
+		const recorded: ConsoleMessage[] = []
+		cleanup = ConsoleListener((c) => recorded.push(c), {
+			level: ['error'],
+			logger: makeFakeConsole(),
+			stringifyOptions,
+			recordUncaughtErrors,
+		})
+		window.dispatchEvent(
+			new ErrorEvent('error', {
+				message: 'uncaught boom',
+				error: new Error('uncaught boom'),
+			}),
+		)
+		return recorded
+	}
+
+	it('logs uncaught errors by default', () => {
+		const recorded = listen()
+		expect(recorded).toHaveLength(1)
+		expect(recorded[0].type).toBe('Error')
+	})
+
+	it('does not log uncaught errors when recordUncaughtErrors is false', () => {
+		expect(listen(false)).toHaveLength(0)
 	})
 })

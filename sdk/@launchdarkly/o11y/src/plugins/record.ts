@@ -6,6 +6,7 @@ import {
 	FEATURE_FLAG_ENV_ATTR,
 	FEATURE_FLAG_PROVIDER_ATTR,
 	getCanonicalKey,
+	getContextAttributes,
 	getContextKeys,
 	Hook,
 	LDClient,
@@ -27,6 +28,13 @@ import {
 export class Record extends Plugin<RecordOptions> implements LDPlugin {
 	record: RecordSDK | undefined
 	options: RecordOptions | undefined
+	private lastContextAttributes:
+		| {
+				sessionId: string | undefined
+				replayEpoch: number | undefined
+				payload: string
+		  }
+		| undefined
 
 	constructor(options?: RecordOptions) {
 		super(options)
@@ -174,6 +182,97 @@ export class Record extends Plugin<RecordOptions> implements LDPlugin {
 							},
 							'LaunchDarkly',
 						)
+
+						const contextAttributes =
+							this.options?.contextAttributes
+						if (contextAttributes?.length) {
+							const attributes = getContextAttributes(
+								hookContext.context,
+								contextAttributes,
+							)
+							const payload = JSON.stringify(attributes)
+							const sessionId =
+								this.record?.sessionData?.sessionSecureID
+							const replayEpoch =
+								this.record?.sessionPropertiesReplayEpoch
+							const last = this.lastContextAttributes
+							if (
+								!last ||
+								last.sessionId !== sessionId ||
+								last.payload !== payload
+							) {
+								// Keys the context no longer provides
+								// (removed, nulled, or marked private) must not
+								// survive in the replay state: drop them so a
+								// continued reset does not reattach attributes
+								// the latest context withheld. Only do this when
+								// the replay state still holds the previous
+								// payload: after a forced reset it was cleared,
+								// and removing keys then could delete matching
+								// properties the app set on the new session.
+								const replayStateSurvived =
+									last?.replayEpoch === replayEpoch
+								let previous: { [key: string]: string } = {}
+								if (replayStateSurvived) {
+									try {
+										previous = last
+											? JSON.parse(last.payload)
+											: {}
+									} catch {
+										previous = {}
+									}
+								}
+								const removed = Object.keys(previous).filter(
+									(key) => !(key in attributes),
+								)
+								if (removed.length) {
+									try {
+										this.record?.removeSessionProperties(
+											removed,
+										)
+									} catch (error) {
+										internalLog(
+											`Error removing session context attributes`,
+											'error',
+											error,
+										)
+									}
+								}
+								if (Object.keys(attributes).length > 0) {
+									try {
+										this.record?.addSessionProperties(
+											attributes,
+										)
+										// Only mark the attributes as sent once
+										// the send itself succeeded, so a
+										// failed send is retried on the next
+										// identify instead of being skipped as
+										// a duplicate.
+										this.lastContextAttributes = {
+											sessionId,
+											replayEpoch,
+											payload,
+										}
+									} catch (error) {
+										internalLog(
+											`Error adding session context attributes`,
+											'error',
+											error,
+										)
+									}
+								} else {
+									// An empty allowlisted set sends nothing,
+									// but it is still the current state:
+									// record it so later identical
+									// identifies are no-ops.
+									this.lastContextAttributes = {
+										sessionId,
+										replayEpoch,
+										payload,
+									}
+								}
+							}
+						}
 					}
 					return data
 				},

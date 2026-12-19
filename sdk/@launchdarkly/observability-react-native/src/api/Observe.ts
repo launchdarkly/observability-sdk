@@ -11,6 +11,30 @@ import { SessionInfo } from '../client/SessionManager'
 import { LDTracer } from './LDTracer'
 import { SpanScope, WithSpanOptions } from './SpanScope'
 import { TrackProperties } from './TrackProperties'
+import type { ClickEvent, ScreenViewOptions } from './Interactions'
+import type { LogSeverity } from './ObservabilityOptions'
+import type { ReactNativeOptions } from './Options'
+import type { SessionReplayOptions } from './SessionReplayOptions'
+
+export interface RecordLogOptions {
+	/** Defaults to {@link LogSeverity.info}. */
+	severity?: LogSeverity
+	/** Recorded as `exception.stacktrace`. */
+	stackTrace?: string
+	properties?: TrackProperties
+}
+
+export interface StandaloneOptions {
+	observability?: ReactNativeOptions
+	/** Session replay requires the native module (iOS/Android) or the web build. */
+	replay?: SessionReplayOptions
+}
+
+export interface RecordExceptionOptions {
+	/** Overrides the error's own `stack`. */
+	stackTrace?: string
+	properties?: TrackProperties
+}
 
 export interface Observe {
 	/**
@@ -56,17 +80,86 @@ export interface Observe {
 	recordUpDownCounter(metric: Metric): void
 
 	/**
-	 * Flush all pending telemetry data.
+	 * Export pending telemetry now instead of at the next export interval.
+	 *
+	 * When telemetry is exported from JavaScript (on web, and when the native
+	 * module is unavailable), the promise resolves once the export requests
+	 * finish, whether or not they succeed. On iOS and Android the telemetry is
+	 * handed to the native SDK, which is asked to send it right away; the promise
+	 * resolves without waiting for that upload. On iOS the native SDK can only send
+	 * early when session replay is enabled; otherwise it sends on its own schedule.
+	 *
+	 * Called while the SDK is starting, it waits for the start to finish and then
+	 * flushes. It resolves immediately when nothing is registered or the SDK is
+	 * stopped.
 	 */
 	flush(): Promise<void>
 
 	/**
 	 * Record a log message.
 	 * @param message The log message
-	 * @param level The log level
+	 * @param level The log level name (`'info'`, `'warn'`, ...) or a {@link LogSeverity}
 	 * @param attributes Optional additional attributes
 	 */
-	recordLog(message: any, level: string, attributes?: Attributes): void
+	recordLog(
+		message: any,
+		level: string | LogSeverity,
+		attributes?: Attributes,
+	): void
+
+	/**
+	 * Record a log message; mirrors Flutter's `LDObserve.recordLog`.
+	 * @param message The log message
+	 * @param options Severity (default {@link LogSeverity.info}), an optional stack trace, and
+	 * properties; nested properties are flattened.
+	 */
+	recordLog(message: string, options?: RecordLogOptions): void
+
+	/**
+	 * Record an exception as an error span; mirrors Flutter's `LDObserve.recordException`.
+	 * Non-`Error` values are converted with `String(value)`.
+	 * @param exception The thrown value
+	 * @param options An optional stack trace (defaults to the error's own) and properties
+	 */
+	recordException(exception: unknown, options?: RecordExceptionOptions): void
+
+	/**
+	 * Record a screen view as a `screen_view` span; mirrors Flutter's `LDObserve.trackScreenView`.
+	 * Call it from your navigation container's state-change listener.
+	 * @param name Screen name, recorded as `event.name`
+	 * @param options Screen class, id, category and extra properties
+	 */
+	trackScreenView(name: string, options?: ScreenViewOptions): void
+
+	/**
+	 * Record a click or tap as a `click` span; mirrors Flutter's `LDObserve.trackClick`.
+	 * Coordinates are in React Native points; on Android they are converted to physical pixels
+	 * to match native taps.
+	 */
+	trackClick(click: ClickEvent): void
+
+	/**
+	 * Flush and stop observability, including native session replay. Terminal: observability
+	 * cannot be restarted in this process. Mirrors Flutter's `LDObserve.shutdown`.
+	 */
+	shutdown(): Promise<void>
+
+	/**
+	 * The native observability SDK version reported at startup, or an empty string before
+	 * initialization, on web, or when the native module is unavailable.
+	 */
+	readonly nativeVersion: string
+
+	/**
+	 * Start observability (and optionally session replay) without a LaunchDarkly client; mirrors
+	 * Flutter's `LDObserve.initStandalone`. Use the `Observability` plugin instead when the app
+	 * has a LaunchDarkly client. Resolves `true` once started, `false` if observability was
+	 * already initialized or failed to start.
+	 */
+	initStandalone(
+		mobileKey: string,
+		options?: StandaloneOptions,
+	): Promise<boolean>
 
 	/**
 	 * Add attributes to every span, log, error and metric recorded from now on,

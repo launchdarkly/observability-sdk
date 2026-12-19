@@ -1,11 +1,14 @@
+import type { LDContext } from '@launchdarkly/js-sdk-common'
+import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http'
+import type { ResourceMetrics } from '@opentelemetry/sdk-metrics'
 import type { ReadableLogRecord } from '@opentelemetry/sdk-logs'
 import type { ReadableSpan } from '@opentelemetry/sdk-trace-base'
-import { ObservabilityClient } from './ObservabilityClient'
 import { InstrumentationManager } from './InstrumentationManager'
 import { CustomLogExporter } from '../otel/CustomLogExporter'
 import { CustomTraceExporter } from '../otel/CustomTraceExporter'
 import { Observability } from '../plugin/observability'
 import { _LDObserve } from '../sdk/LDObserve'
+import { readContextKeys } from './contextAttribution'
 import {
 	afterAll,
 	beforeAll,
@@ -28,10 +31,11 @@ const localOptions = {
 	customHeaders: {},
 	sessionTimeout: 15 * 60 * 1000,
 	debug: false,
+	isEnabled: true,
 	disableErrorTracking: false,
 	disableLogs: false,
 	disableTraces: false,
-	disableMetrics: true,
+	disableMetrics: false,
 	tracingOrigins: false as const,
 	urlBlocklist: [],
 	networkRecording: {},
@@ -45,10 +49,17 @@ const localOptions = {
 const USER_KEY = 'context.contextKeys.user'
 const DEVICE_KEY = 'context.contextKeys.device'
 
+const exportedMetrics: ResourceMetrics[] = []
 const exportedLogs: ReadableLogRecord[] = []
 const exportedSpans: ReadableSpan[] = []
 
 beforeAll(() => {
+	vi.spyOn(OTLPMetricExporter.prototype, 'export').mockImplementation(
+		(items, resultCallback) => {
+			exportedMetrics.push(items)
+			resultCallback({ code: 0 })
+		},
+	)
 	vi.spyOn(CustomLogExporter.prototype, 'export').mockImplementation(
 		(items, resultCallback) => {
 			exportedLogs.push(...items)
@@ -64,6 +75,7 @@ beforeAll(() => {
 })
 
 beforeEach(() => {
+	exportedMetrics.length = 0
 	exportedLogs.length = 0
 	exportedSpans.length = 0
 })
@@ -81,30 +93,35 @@ const findLog = (body: string) => {
 }
 
 describe('InstrumentationManager context keys', () => {
-	describe('store', () => {
-		it('prefixes each context kind', () => {
-			const manager = new InstrumentationManager(localOptions)
+	describe('capture snapshots', () => {
+		it('snapshots only kind and key, replacing removed kinds', () => {
+			let active: LDContext | undefined
+			const manager = new InstrumentationManager(
+				localOptions,
+				() => active,
+			)
 			expect(manager.getContextKeyAttributes()).toEqual({})
 
-			manager.setContextKeyAttributes({ user: 'u1', device: 'd1' })
-			expect(manager.getContextKeyAttributes()).toEqual({
-				[USER_KEY]: 'u1',
-				[DEVICE_KEY]: 'd1',
-			})
-			expect(Object.isFrozen(manager.getContextKeyAttributes())).toBe(
-				true,
-			)
-		})
+			active = {
+				kind: 'multi',
+				user: { key: 'u1', name: 'ignored' },
+				device: { key: 'd1' },
+			}
+			const snapshot = manager.getContextKeyAttributes()
+			expect(snapshot).toEqual({ [USER_KEY]: 'u1', [DEVICE_KEY]: 'd1' })
+			expect(Object.isFrozen(snapshot)).toBe(true)
 
-		it('replaces the keys on each call', () => {
-			const manager = new InstrumentationManager(localOptions)
-			manager.setContextKeyAttributes({ user: 'u1', device: 'd1' })
-			manager.setContextKeyAttributes({ device: 'd2' })
+			active = { kind: 'device', key: 'd2', anonymous: true }
 			expect(manager.getContextKeyAttributes()).toEqual({
 				[DEVICE_KEY]: 'd2',
 			})
-			manager.setContextKeyAttributes({})
+			active = { key: 'legacy-user' }
+			expect(manager.getContextKeyAttributes()).toEqual({
+				[USER_KEY]: 'legacy-user',
+			})
+			active = undefined
 			expect(manager.getContextKeyAttributes()).toEqual({})
+			expect(snapshot).toEqual({ [USER_KEY]: 'u1', [DEVICE_KEY]: 'd1' })
 		})
 
 		it('adds context keys to metrics alongside global attributes', () => {
@@ -115,13 +132,18 @@ describe('InstrumentationManager context keys', () => {
 				createHistogram: vi.fn(() => instrument),
 				createUpDownCounter: vi.fn(() => instrument),
 			}
-			const manager = new InstrumentationManager(localOptions)
+			const manager = new InstrumentationManager(localOptions, () => ({
+				key: 'current',
+			}))
 			;(manager as any).getMeter = () => meter
 			manager.setAttributes({ campaign: 'spring' })
-			manager.setContextKeyAttributes({ user: 'u1' })
 
 			const metric = { name: 'm', value: 2, attributes: { own: 'v' } }
-			const expected = { campaign: 'spring', [USER_KEY]: 'u1', own: 'v' }
+			const expected = {
+				campaign: 'spring',
+				[USER_KEY]: 'current',
+				own: 'v',
+			}
 			manager.recordMetric(metric)
 			manager.recordHistogram(metric)
 			manager.recordCount(metric)
@@ -132,33 +154,51 @@ describe('InstrumentationManager context keys', () => {
 			expect(instrument.add).toHaveBeenNthCalledWith(1, 2, expected)
 			expect(instrument.add).toHaveBeenNthCalledWith(2, 1, expected)
 			expect(instrument.add).toHaveBeenNthCalledWith(3, 2, expected)
+			manager.recordMetric(metric, {})
+			manager.recordMetric(metric, { [USER_KEY]: 'earlier' })
+			expect(instrument.record).toHaveBeenNthCalledWith(3, 2, {
+				campaign: 'spring',
+				own: 'v',
+			})
+			expect(instrument.record).toHaveBeenNthCalledWith(4, 2, {
+				...expected,
+				[USER_KEY]: 'earlier',
+			})
 		})
 	})
 
-	describe('identify through the plugin', () => {
-		let client: ObservabilityClient
-		const [hook] = new Observability(localOptions).getHooks!({
+	describe('plugin attribution', () => {
+		let active: LDContext | undefined
+		const plugin = new Observability(localOptions)
+		const metadata = {
 			sdk: { name: 'test-sdk', version: '1.0.0' },
 			mobileKey: 'mob-key',
-		} as any)
+		}
+		const [hook] = plugin.getHooks!(metadata)
 
-		const identify = (context: any, status = 'completed') =>
+		const identify = (context: LDContext, status = 'completed') =>
 			hook.afterIdentify!({ context, timeout: 5 } as any, {}, {
 				status,
 			} as any)
 
 		beforeAll(async () => {
 			_LDObserve._resetForTesting()
-			// Identify before the SDK is initialized: the keys are buffered and
-			// applied, in order, once it loads.
-			identify({ kind: 'device', key: 'device-1' })
-			const buffered = _LDObserve
-				._getBufferStatus()
-				.buffer.map((e) => e.method)
-			expect(buffered).toEqual(['setContextKeys', 'recordLog'])
-
-			client = new ObservabilityClient('test-project-id', localOptions)
-			_LDObserve._init(client)
+			_LDObserve.recordLog('unbound', 'info')
+			_LDObserve.recordMetric({ name: 'startup', value: 1 })
+			_LDObserve.recordError(new Error('unbound-error'))
+			plugin.register({ getContext: () => active }, metadata)
+			_LDObserve.recordLog('before-activation', 'info')
+			active = {
+				kind: 'multi',
+				user: { key: 'user-1' },
+				device: { key: 'device-1' },
+			}
+			_LDObserve.recordLog('during-identify', 'info')
+			_LDObserve.recordMetric({ name: 'startup', value: 2 })
+			_LDObserve.recordError(new Error('during-identify-error'))
+			_LDObserve.track('during-identify-track')
+			identify(active)
+			active = { key: 'user-2' }
 			await vi.waitFor(
 				() => expect(_LDObserve.isInitialized()).toBe(true),
 				{ timeout: 2000 },
@@ -166,40 +206,77 @@ describe('InstrumentationManager context keys', () => {
 		})
 
 		afterAll(async () => {
-			;(client as any).errorInstrumentation?.destroy?.()
-			await client.stop()
+			await _LDObserve.stop()
 			_LDObserve._resetForTesting()
 		})
 
-		it('applies keys from an identify made before init', async () => {
-			await client.flush()
+		it('preserves buffered absence and identity through export over an account change', async () => {
+			_LDObserve.recordMetric({ name: 'startup', value: 3 })
+			await _LDObserve.flush()
 			expect(findLog('LD.identify')).toMatchObject({
 				[DEVICE_KEY]: 'device-1',
 				// The bare keys on the identify log are kept for back-compat.
 				device: 'device-1',
 			})
 
-			_LDObserve.recordLog('pre-login', 'info')
-			await client.flush()
-			const log = findLog('pre-login')
-			expect(log).toMatchObject({ [DEVICE_KEY]: 'device-1' })
-			expect(log).not.toHaveProperty(USER_KEY)
+			for (const body of ['unbound', 'before-activation']) {
+				const log = findLog(body)
+				expect(log[DEVICE_KEY]).toBeUndefined()
+				expect(log[USER_KEY]).toBeUndefined()
+			}
+			expect(findLog('during-identify')).toMatchObject({
+				[DEVICE_KEY]: 'device-1',
+				[USER_KEY]: 'user-1',
+			})
+			expect(
+				findSpan(
+					(s) =>
+						s.attributes['exception.message'] === 'unbound-error',
+				)[USER_KEY],
+			).toBeUndefined()
+			expect(
+				findSpan(
+					(s) =>
+						s.attributes['exception.message'] ===
+						'during-identify-error',
+				),
+			).toMatchObject({ [DEVICE_KEY]: 'device-1', [USER_KEY]: 'user-1' })
+			expect(
+				findSpan((s) => s.attributes.key === 'during-identify-track'),
+			).toMatchObject({ [DEVICE_KEY]: 'device-1', [USER_KEY]: 'user-1' })
+			const points = exportedMetrics
+				.flatMap((resource) => resource.scopeMetrics)
+				.flatMap((scope) => scope.metrics)
+				.filter((metric) => metric.descriptor.name === 'startup')
+				.flatMap((metric) =>
+					metric.dataPoints.map(({ value, attributes }) => [
+						value,
+						attributes[USER_KEY],
+						attributes[DEVICE_KEY],
+					]),
+				)
+			expect(points).toEqual([
+				[1, undefined, undefined],
+				[2, 'user-1', 'device-1'],
+				[3, 'user-2', undefined],
+			])
 		})
 
 		describe('after a multi-context identify', () => {
 			beforeAll(() => {
-				identify({
+				active = {
 					kind: 'multi',
 					user: { key: 'user-1' },
 					device: { key: 'device-1' },
-				})
+				}
+				identify(active)
 			})
 
 			const expected = { [USER_KEY]: 'user-1', [DEVICE_KEY]: 'device-1' }
 
 			it('adds keys to recordLog', async () => {
 				_LDObserve.recordLog('post-login', 'info', { own: 'v' })
-				await client.flush()
+				await _LDObserve.flush()
 				expect(findLog('post-login')).toMatchObject({
 					...expected,
 					own: 'v',
@@ -208,7 +285,7 @@ describe('InstrumentationManager context keys', () => {
 
 			it('adds keys to recordError spans', async () => {
 				_LDObserve.recordError(new Error('boom-context'))
-				await client.flush()
+				await _LDObserve.flush()
 				expect(
 					findSpan(
 						(s) =>
@@ -220,7 +297,7 @@ describe('InstrumentationManager context keys', () => {
 
 			it('adds keys to console.error spans', async () => {
 				console.error('boom-console-context')
-				await client.flush()
+				await _LDObserve.flush()
 				expect(
 					findSpan((s) =>
 						String(s.attributes['exception.message']).includes(
@@ -233,7 +310,7 @@ describe('InstrumentationManager context keys', () => {
 			it('adds keys to manual and track spans', async () => {
 				_LDObserve.startSpan('manual-context').end()
 				_LDObserve.track('signup-context')
-				await client.flush()
+				await _LDObserve.flush()
 				expect(
 					findSpan((s) => s.name === 'manual-context'),
 				).toMatchObject(expected)
@@ -252,7 +329,7 @@ describe('InstrumentationManager context keys', () => {
 					{},
 					{ value: true, variationIndex: 0, reason: null },
 				)
-				await client.flush()
+				await _LDObserve.flush()
 				expect(
 					findSpan(
 						(s) =>
@@ -272,7 +349,7 @@ describe('InstrumentationManager context keys', () => {
 				const isXhrSpan = (s: ReadableSpan) =>
 					Object.values(s.attributes).some((v) => v === url)
 				await vi.waitFor(async () => {
-					await client.flush()
+					await _LDObserve.flush()
 					expect(exportedSpans.some(isXhrSpan)).toBe(true)
 				})
 				expect(findSpan(isXhrSpan)).toMatchObject(expected)
@@ -280,21 +357,84 @@ describe('InstrumentationManager context keys', () => {
 		})
 
 		it('replaces keys on re-identify', async () => {
-			identify({ kind: 'user', key: 'user-2' })
+			active = { kind: 'user', key: 'user-2' }
+			identify(active)
 			_LDObserve.recordLog('re-identified', 'info')
-			await client.flush()
+			await _LDObserve.flush()
 			const log = findLog('re-identified')
 			expect(log).toMatchObject({ [USER_KEY]: 'user-2' })
 			expect(log).not.toHaveProperty(DEVICE_KEY)
 		})
 
-		it('sets keys even when identify does not complete', async () => {
-			identify({ kind: 'user', key: 'user-3' }, 'error')
-			_LDObserve.recordLog('identify-error', 'info')
-			await client.flush()
-			expect(findLog('identify-error')).toMatchObject({
-				[USER_KEY]: 'user-3',
-			})
+		it('keeps facade attribution with the first registered client', async () => {
+			active = { key: 'primary' }
+			const getContext = vi.fn(() => ({ key: 'secondary' }))
+			new Observability(localOptions).register({ getContext }, metadata)
+			_LDObserve.recordLog('primary-owner', 'info')
+			await _LDObserve.flush()
+
+			expect(findLog('primary-owner')[USER_KEY]).toBe('primary')
+			expect(getContext).not.toHaveBeenCalled()
 		})
+
+		it('follows activation before completion and after transport failure, despite shed and late hooks', async () => {
+			active = { kind: 'user', key: 'user-3' }
+			const span = _LDObserve.startSpan('spans-keep-start-identity')
+			identify(active, 'error')
+			identify({ key: 'never-active' }, 'shed')
+			_LDObserve.recordLog('after-transport-failure', 'info')
+
+			active = {
+				kind: 'device',
+				key: 'anonymous-device',
+				anonymous: true,
+			}
+			identify({ key: 'user-3' })
+			_LDObserve.recordLog('after-logout', 'info')
+			_LDObserve.recordError(new Error('after-logout-error'), undefined, {
+				span,
+			})
+			span.end()
+			await _LDObserve.flush()
+
+			expect(findLog('after-transport-failure')[USER_KEY]).toBe('user-3')
+			expect(findLog('after-logout')[USER_KEY]).toBeUndefined()
+			expect(findLog('after-logout')[DEVICE_KEY]).toBe('anonymous-device')
+			expect(findLog('LD.identify')).toMatchObject({
+				user: 'user-3',
+				canonicalKey: 'user-3',
+				[DEVICE_KEY]: 'anonymous-device',
+			})
+
+			const exported = exportedSpans.find(
+				(s) => s.name === 'spans-keep-start-identity',
+			)!
+			expect(exported.attributes[USER_KEY]).toBe('user-3')
+			expect(exported.attributes[DEVICE_KEY]).toBeUndefined()
+			expect(exported.events[0].attributes?.[DEVICE_KEY]).toBe(
+				'anonymous-device',
+			)
+			expect(exported.events[0].attributes?.[USER_KEY]).toBeUndefined()
+		})
+	})
+
+	it('registers a minimal client without getContext as unattributed', () => {
+		const register = vi
+			.spyOn(_LDObserve, '_register')
+			.mockImplementation(() => {})
+		try {
+			new Observability(localOptions).register(
+				{},
+				{
+					sdk: { name: 'test-sdk', version: '1.0.0' },
+					mobileKey: 'mob-key',
+				},
+			)
+			const getContext = register.mock.calls[0]![2]
+			expect(getContext()).toBeUndefined()
+			expect(readContextKeys(getContext)).toEqual({})
+		} finally {
+			register.mockRestore()
+		}
 	})
 })

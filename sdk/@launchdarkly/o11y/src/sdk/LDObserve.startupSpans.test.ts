@@ -6,6 +6,7 @@ import {
 	TraceFlags,
 	type Span,
 } from '@opentelemetry/api'
+import * as api from '@opentelemetry/api'
 import { ExportResultCode } from '@opentelemetry/core'
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http'
 import {
@@ -92,16 +93,18 @@ function openSpan(name: string): Span {
 }
 
 async function flush() {
-	const register = vi.mocked(WebTracerProvider.prototype.register)
-	await (
-		register.mock.contexts.at(-1) as WebTracerProvider | undefined
-	)?.forceFlush()
+	// setupBrowserTracing registers the provider through the global API
+	// (api.trace.setGlobalTracerProvider) rather than
+	// WebTracerProvider.prototype.register, so capture it there.
+	const register = vi.mocked(api.trace.setGlobalTracerProvider)
+	await register.mock.calls.at(-1)?.[0]?.forceFlush()
 }
 
 describe('configured browser manual-start spans', () => {
 	beforeEach(() => {
 		exported.length = 0
 		vi.spyOn(WebTracerProvider.prototype, 'register')
+		vi.spyOn(api.trace, 'setGlobalTracerProvider')
 		vi.spyOn(OTLPTraceExporter.prototype, 'export').mockImplementation(
 			(spans, done) => {
 				exported.push(...spans)

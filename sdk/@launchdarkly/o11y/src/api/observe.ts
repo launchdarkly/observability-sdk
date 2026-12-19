@@ -26,6 +26,13 @@ export interface Observe {
 	 */
 	stop: () => Promise<void>
 	/**
+	 * Export pending traces, logs and metrics now instead of at the next export
+	 * interval. Resolves once those exports finish (successfully or not).
+	 * Before the SDK has started there is nothing to export, so it resolves
+	 * immediately.
+	 */
+	flush: () => Promise<void>
+	/**
 	 * Record arbitrary metric values via as a Gauge.
 	 * A Gauge records any point-in-time measurement, such as the current CPU utilization %.
 	 * Values with the same metric name and attributes are aggregated via the OTel SDK.
