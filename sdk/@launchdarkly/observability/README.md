@@ -46,6 +46,33 @@ const client = init3(
 
 Refer to the [SDK documentation](https://docs.launchdarkly.com/sdk/client-side/javascript#getting-started) for instructions on getting started with using the SDK.
 
+## Recording browser spans before a manual start
+
+If your application already authorizes telemetry collection and uses
+`manualStart` to delay SDK startup, configure the browser plugin with
+`new Observability({ manualStart: true, recordSpansBeforeStart: true })`.
+Leave the option off when `start()` marks the point at which collection is
+authorized.
+
+After the plugin attaches, `LDObserve.startSpan` and
+`LDObserve.startManualSpan` run their callbacks immediately with recording
+spans. Spans created before the plugin attaches are no-ops and cannot be
+recovered. IDs, timestamps, and parent links are assigned at capture. For
+parentage across an async boundary, pass an explicit OpenTelemetry context
+such as `trace.setSpan(context.active(), span)` to the next span call.
+
+The SDK keeps a bounded in-memory set of startup spans for up to 60 seconds
+and hands them to its normal batching and sampling pipeline after successful
+startup. An open startup span joins the pipeline when it ends within that
+window. Stop, startup failure, or a change in identity, session, or plugin
+configuration can discard deferred spans. Reloading or leaving the page can
+lose any startup spans still in memory.
+
+The pre-start context provides parentage for span calls. It does not connect
+outgoing requests on its own. The option does not patch fetch or XHR early or
+inject request headers. The sampled flag on a recording span does not
+guarantee export.
+
 ## Adding attributes to all telemetry
 
 Use `LDObserve.setAttributes` to tag everything recorded afterwards with values known only after start-up, such as the campaign that brought the user in. The attributes are added to every span (including document load, fetch/XHR, click and page view spans), log, error and metric.

@@ -7,6 +7,27 @@ import type { CommonOptions } from './types'
 
 export type ObserveOptions = CommonOptions & {
 	/**
+	 * Record spans from LDObserve.startSpan and LDObserve.startManualSpan
+	 * before a manual start completes. Set only if your application already
+	 * authorizes telemetry collection. Requires manualStart and a configured
+	 * browser plugin. Calls before the plugin attaches still use no-op spans.
+	 *
+	 * Startup spans have real IDs and synchronous parent scope for the SDK's
+	 * span callbacks. Pass an explicit OpenTelemetry context to parent spans
+	 * across async boundaries. IDs and active context alone do not annotate
+	 * outgoing requests. This option installs no early fetch or XHR
+	 * instrumentation and injects no headers.
+	 *
+	 * Startup capture is best effort and in memory. Up to 64 spans per capture
+	 * generation are admitted with bounded fields and a 60-second lifetime,
+	 * including spans still open after start. A successful start hands them
+	 * to normal batching and sampling. Page teardown, stop, initialization
+	 * failure, and changes to the configured identity or session can discard
+	 * startup spans.
+	 * @default false
+	 */
+	recordSpansBeforeStart?: boolean
+	/**
 	 * Specifies where the backend of the app lives. If specified, the SDK will attach the
 	 * traceparent header to outgoing requests whose destination URLs match a substring
 	 * or regexp from this list, so that backend errors can be linked back to the session.

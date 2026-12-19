@@ -146,7 +146,8 @@ export type CommonOptions = {
 	 * `start()` runs. `start()` and `stop()` can safely be called before the
 	 * SDK has initialized: a start made too early resolves once the SDK is
 	 * attached. Calls that cannot be deferred (synchronous span callbacks) run
-	 * their callback on a no-op span while the SDK is not started.
+	 * their callback on a no-op span by default while the SDK is not started.
+	 * Browser Observability can opt into early spans with `recordSpansBeforeStart`.
 	 * @default false
 	 */
 	manualStart?: boolean
