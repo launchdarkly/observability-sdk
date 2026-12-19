@@ -28,18 +28,38 @@ public final class TileSignatureManager {
         return UniqueCounts(uniqueImages: imageSet.count, uniqueTiles: tileSet.count)
     }
 
+    func compute(frame: RawFrame) -> ImageSignature? {
+        guard let frameBuffer = frame.frameBuffer else {
+            return compute(image: frame.image)
+        }
+        return compute(pixels: frameBuffer.baseAddress,
+                       width: frameBuffer.width,
+                       height: frameBuffer.height,
+                       bytesPerRow: frameBuffer.bytesPerRow)
+    }
+
     func compute(image: UIImage) -> ImageSignature? {
         guard let cgImage = image.cgImage else { return nil }
         return compute(cgImage: cgImage)
     }
 
     func compute(cgImage: CGImage) -> ImageSignature? {
-        let width = cgImage.width
-        let height = cgImage.height
-        guard width > 0, height > 0 else { return nil }
+        guard cgImage.width > 0, cgImage.height > 0 else { return nil }
 
+        // `CGDataProvider.data` returns a copy of the pixels.
         guard let data = cgImage.dataProvider?.data,
               let ptr = CFDataGetBytePtr(data) else { return nil }
+
+        return withExtendedLifetime(data) {
+            compute(pixels: UnsafeRawPointer(ptr),
+                    width: cgImage.width,
+                    height: cgImage.height,
+                    bytesPerRow: cgImage.bytesPerRow)
+        }
+    }
+
+    private func compute(pixels: UnsafeRawPointer, width: Int, height: Int, bytesPerRow: Int) -> ImageSignature? {
+        guard width > 0, height > 0 else { return nil }
 
         let layout = tile_compute_layout(Int32(width), Int32(height))
         let rows = Int(layout.rows)
@@ -53,9 +73,9 @@ public final class TileSignatureManager {
         }
         let buf = cBuffer!
 
-        tile_compute_all(UnsafeRawPointer(ptr),
+        tile_compute_all(pixels,
                          Int32(width), Int32(height),
-                         Int32(cgImage.bytesPerRow),
+                         Int32(bytesPerRow),
                          layout,
                          buf)
 
