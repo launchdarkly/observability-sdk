@@ -376,6 +376,7 @@ class SessionReplayService(
     private suspend fun doPauseCapture() {
         captureJob?.cancelAndJoin()
         captureJob = null
+        captureManager?.releaseCachedBitmaps()
         logger.debug("Session replay capture paused")
     }
 
