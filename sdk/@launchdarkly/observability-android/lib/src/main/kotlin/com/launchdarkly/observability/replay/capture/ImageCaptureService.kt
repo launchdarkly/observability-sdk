@@ -418,6 +418,12 @@ class ImageCaptureService(
         val canvas = Canvas(bitmap)
         canvas.save()
         canvas.scale(scaleFactor.toFloat(), scaleFactor.toFloat())
+        // With adjustPan the window is shifted by ViewRootImpl's scroll, which view.draw() doesn't
+        // apply but PixelCopy, getLocationInWindow() and so every mask do. For a root view its
+        // window location is exactly that shift, so draw the content where the masks expect it.
+        val windowOffset = IntArray(2)
+        view.getLocationInWindow(windowOffset)
+        canvas.translate(windowOffset[0].toFloat(), windowOffset[1].toFloat())
 
         try {
             view.draw(canvas)

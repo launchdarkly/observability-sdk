@@ -89,6 +89,20 @@ class MaskCollectorTweenTest {
     }
 
     @Test
+    fun `masks under a tween carry the window pan`() {
+        val leaf = maskedLeaf(left = 10, top = 30)
+        val screen = group(leaf, tweening = true)
+        val root = group(screen)
+        // adjustPan: ViewRootImpl scrolls the window, which getLocationInWindow reports on the root.
+        every { root.getLocationInWindow(any()) } answers { firstArg<IntArray>()[1] = -200 }
+
+        val masks = collect(root, mapOf(screen to translation(dx = 600f)))
+
+        assertEquals(610f, masks.single().rect.left)
+        assertEquals(-170f, masks.single().rect.top)
+    }
+
+    @Test
     fun `nested tweens compound`() {
         val leaf = maskedLeaf(left = 0, top = 0)
         val inner = group(leaf, tweening = true)

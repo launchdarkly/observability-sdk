@@ -9,7 +9,7 @@ import android.view.ViewGroup
 import android.view.animation.AnimationUtils
 import com.launchdarkly.observability.context.ObserveLogger
 import kotlin.collections.plusAssign
-import com.launchdarkly.observability.replay.utils.locationOnScreen
+import com.launchdarkly.observability.replay.utils.windowOriginOnScreen
 import java.util.Collections
 import java.util.IdentityHashMap
 
@@ -29,9 +29,9 @@ private val abstractComposeViewClass: Class<*>? by lazy {
  * Per-call constants for a single [MaskCollector.collectMasks] traversal.
  *
  * @param matrix scratch matrix reused while computing per-view transformations.
- * @param rootX x-coordinate of the root view in screen space; used to translate window-relative
- *     points back into root-relative coordinates.
- * @param rootY y-coordinate of the root view in screen space.
+ * @param windowX x-coordinate of the window's origin in screen space; used to translate screen
+ *     points into window coordinates.
+ * @param windowY y-coordinate of the window's origin in screen space.
  * @param explicitMaskMatchers matchers whose match counts as an explicit mask signal that
  *     propagates to descendants (e.g. `PrivacyProfile.explicitMaskMatchers`).
  * @param explicitUnmaskMatchers matchers whose match counts as an explicit unmask signal that
@@ -43,8 +43,8 @@ private val abstractComposeViewClass: Class<*>? by lazy {
  */
 data class MaskContext(
     val matrix: Matrix,
-    val rootX: Float,
-    val rootY: Float,
+    val windowX: Float,
+    val windowY: Float,
     val explicitMaskMatchers: List<MaskMatcher>,
     val explicitUnmaskMatchers: List<MaskMatcher>,
     val globalMaskMatchers: List<MaskMatcher>,
@@ -103,11 +103,11 @@ class MaskCollector internal constructor(
     ): List<Mask> {
         val resultMasks = mutableListOf<Mask>()
 
-        val (rootX, rootY) = root.locationOnScreen()
+        val (windowX, windowY) = root.windowOriginOnScreen()
         val context = MaskContext(
             matrix = Matrix(),
-            rootX = rootX,
-            rootY = rootY,
+            windowX = windowX,
+            windowY = windowY,
             explicitMaskMatchers = explicitMaskMatchers,
             explicitUnmaskMatchers = explicitUnmaskMatchers,
             globalMaskMatchers = globalMaskMatchers,
