@@ -7,7 +7,6 @@ import {
 	StyleSheet,
 	Text,
 	TextInput,
-	useAnimatedValue,
 	View,
 } from 'react-native'
 import WebView from 'react-native-webview'
@@ -28,8 +27,8 @@ import { Btn, ExampleScreen, IS_WEB, USE_NATIVE_DRIVER, WebNote } from './ui'
 export default function MaskingScreen() {
 	const [overlayVisible, setOverlayVisible] = useState(false)
 	const [windowVisible, setWindowVisible] = useState(false)
-	const overlayOpacity = useAnimatedValue(0)
-	const windowOpacity = useAnimatedValue(0)
+	const [overlayOpacity] = useState(() => new Animated.Value(0))
+	const [windowOpacity] = useState(() => new Animated.Value(0))
 
 	const fadeIn = (
 		opacity: Animated.Value,
