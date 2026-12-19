@@ -22,10 +22,12 @@ class CaptureManager(
 ) {
     private val _captureEventFlow = MutableSharedFlow<ExportFrame>()
     val captureFlow: SharedFlow<ExportFrame> = _captureEventFlow.asSharedFlow()
+    private val bitmapPool = imageCaptureService.bitmapPool ?: BitmapPool()
     private val exportDiffManager = ExportDiffManager(
         compression = options.compression,
         scale = options.scale ?: 1.0,
         imageQuality = options.imageQuality,
+        bitmapPool = bitmapPool,
     )
     val captureDelayMillis: Long = if (options.frameRate > 0) {
         (1000.0 / options.frameRate).toLong().coerceAtLeast(1L)
@@ -42,5 +44,13 @@ class CaptureManager(
         val session = sessionManager.getSessionId()
         val exportFrame = exportDiffManager.createCaptureEvent(rawFrame, session) ?: return
         _captureEventFlow.emit(exportFrame)
+    }
+
+    /**
+     * Frees the bitmaps kept for reuse between captures. Call while capture is paused; the next
+     * capture allocates them again.
+     */
+    fun releaseCachedBitmaps() {
+        bitmapPool.clear()
     }
 }

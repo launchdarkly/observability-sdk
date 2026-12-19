@@ -17,11 +17,7 @@ data class TiledFrame(
         val rect: IntRect,
     )
 
-    fun recycleBitmaps() {
-        tiles.forEach { tile ->
-            if (!tile.bitmap.isRecycled) {
-                tile.bitmap.recycle()
-            }
-        }
+    fun releaseBitmaps(bitmapPool: BitmapPool) {
+        tiles.forEach { tile -> bitmapPool.release(tile.bitmap) }
     }
 }
