@@ -11,6 +11,7 @@ public class ObservabilityOptions
     public const string DefaultServiceVersion = "0.1.0";
     public const string DefaultOtlpEndpoint = "https://otel.observability.app.launchdarkly.com:4318";
     public const string DefaultBackendUrl = "https://pub.observability.app.launchdarkly.com";
+    public static readonly TimeSpan DefaultFlagExposureDedupeWindow = TimeSpan.FromMinutes(10);
 
     public bool IsEnabled { get; set; } = true;
     public string ServiceName { get; set; } = DefaultServiceName;
@@ -38,6 +39,16 @@ public class ObservabilityOptions
     /// </summary>
     public ObservabilityLogLevel LogsApiLevel { get; set; } = ObservabilityLogLevel.Info;
 
+    /// <summary>
+    /// How long an identical flag evaluation — the same flag key, value, variation, reason and
+    /// context — is suppressed before it is recorded again, so that a flag read on every redraw
+    /// does not record an exposure each time. The window is cleared by <c>Identify</c>, so the
+    /// first evaluation of each flag for a new context is always recorded.
+    /// <see cref="TimeSpan.Zero"/> records every evaluation. Defaults to 10 minutes, matching the
+    /// Android and iOS SDKs.
+    /// </summary>
+    public TimeSpan FlagExposureDedupeWindow { get; set; } = DefaultFlagExposureDedupeWindow;
+
     public InstrumentationOptions Instrumentation { get; set; } = new();
 
     public ObservabilityOptions() { }
@@ -52,7 +63,8 @@ public class ObservabilityOptions
         IDictionary<string, object?>? attributes = null,
         InstrumentationOptions? instrumentation = null,
         IDictionary<string, string>? customHeaders = null,
-        ObservabilityLogLevel logsApiLevel = ObservabilityLogLevel.Info)
+        ObservabilityLogLevel logsApiLevel = ObservabilityLogLevel.Info,
+        TimeSpan? flagExposureDedupeWindow = null)
     {
         IsEnabled = isEnabled;
         ServiceName = serviceName;
@@ -64,6 +76,7 @@ public class ObservabilityOptions
         Instrumentation = instrumentation ?? new InstrumentationOptions();
         CustomHeaders = customHeaders;
         LogsApiLevel = logsApiLevel;
+        FlagExposureDedupeWindow = flagExposureDedupeWindow ?? DefaultFlagExposureDedupeWindow;
     }
 
     internal string ResolvedServiceVersion
