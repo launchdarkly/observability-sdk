@@ -7,6 +7,18 @@ import OpenTelemetryApi
 let bridgeTraceIdAttributeKey = "__bridge.trace_id"
 let bridgeSpanIdAttributeKey = "__bridge.span_id"
 
+/// The remote parent named by bridge-supplied hex IDs, or `nil` when either is missing or invalid.
+func bridgeParentContext(traceId: String?, parentSpanId: String?) -> SpanContext? {
+    guard let traceId, let parentSpanId, !traceId.isEmpty, !parentSpanId.isEmpty else { return nil }
+    let context = SpanContext.createFromRemoteParent(
+        traceId: TraceId(fromHexString: traceId),
+        spanId: SpanId(fromHexString: parentSpanId),
+        traceFlags: TraceFlags().settingIsSampled(true),
+        traceState: TraceState()
+    )
+    return context.isValid ? context : nil
+}
+
 /// @objc adapter that wraps the SDK's ``Tracer`` for the C# / MAUI bridge.
 ///
 /// Returns ``ObjcSpanBuilder`` instances that hold a live span.

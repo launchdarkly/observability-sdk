@@ -58,6 +58,11 @@ export type LogRecordOptions = {
 	 * (lines prefixed `[LaunchDarkly]`). Off by default.
 	 */
 	recordLaunchDarklySdkLogs?: boolean
+	/**
+	 * With `error` in `level`, also log uncaught errors (window `error` events).
+	 * @default true
+	 */
+	recordUncaughtErrors?: boolean
 }
 
 export type Logger = {
@@ -109,7 +114,10 @@ export function ConsoleListener(
 	const cancelHandlers: (() => void)[] = []
 
 	// add listener to thrown errors
-	if (logOptions.level.includes('error')) {
+	if (
+		logOptions.level.includes('error') &&
+		logOptions.recordUncaughtErrors !== false
+	) {
 		if (window) {
 			const errorHandler = (event: ErrorEvent) => {
 				const { message, error } = event

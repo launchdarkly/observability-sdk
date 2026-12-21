@@ -1,4 +1,7 @@
 export * from './Options'
+export * from './ObservabilityOptions'
+export * from './SessionReplayOptions'
+export type { ClickEvent, ScreenView, ScreenViewOptions } from './Interactions'
 export * from './Metric'
 export * from './RequestContext'
 export type { LDTracer } from './LDTracer'

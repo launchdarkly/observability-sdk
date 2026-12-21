@@ -307,6 +307,9 @@ public struct ObservabilityOptions {
     public var instrumentation: Instrumentation
     public var analytics: Analytics
     public var persistence: Persistence
+    /// How often queued logs, traces, metrics and session replay data are sent, in seconds. Zero or less means the
+    /// default, 1.5 seconds.
+    public var uploadInterval: TimeInterval
     
     /// Creates a configuration for the Observability plugin.
     ///
@@ -360,6 +363,8 @@ public struct ObservabilityOptions {
     ///     Defaults to taps enabled and track events enabled.
     ///   - persistence: Whether logs, traces and metrics not yet delivered are kept on disk for a
     ///     later launch to deliver. Defaults to ``Persistence/disabled``.
+    ///   - uploadInterval: How often queued logs, traces, metrics and session replay data are sent, in
+    ///     seconds. Defaults to 1.5 seconds.
     public init(
         isEnabled: Bool = true,
         serviceName: String = "observability-swift",
@@ -381,7 +386,8 @@ public struct ObservabilityOptions {
         crashReporting: CrashReporting = .disabled,
         instrumentation: Instrumentation = .init(),
         analytics: Analytics = .init(),
-        persistence: Persistence = .disabled
+        persistence: Persistence = .disabled,
+        uploadInterval: TimeInterval = BatchWorker.defaultInterval
     ) {
         self.serviceName = serviceName
         self.serviceVersion = serviceVersion
@@ -403,6 +409,7 @@ public struct ObservabilityOptions {
         self.instrumentation = instrumentation
         self.analytics = analytics
         self.persistence = persistence
+        self.uploadInterval = uploadInterval
         self.isEnabled = isEnabled
     }
 }
