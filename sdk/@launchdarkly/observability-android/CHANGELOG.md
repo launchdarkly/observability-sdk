@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.72.1](https://github.com/launchdarkly/observability-sdk/compare/launchdarkly-observability-android-0.72.0...launchdarkly-observability-android-0.72.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **android:** keep masks aligned with adjustPan keyboard shift on the Canvas capture path ([#967](https://github.com/launchdarkly/observability-sdk/issues/967)) ([5fb2547](https://github.com/launchdarkly/observability-sdk/commit/5fb2547a3d4625c2ba0f56b25fe07d70b7684e97))
+
 ## [0.72.0](https://github.com/launchdarkly/observability-sdk/compare/launchdarkly-observability-android-0.71.0...launchdarkly-observability-android-0.72.0) (2026-12-15)
 
 
