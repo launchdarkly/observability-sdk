@@ -13,6 +13,10 @@ const MAPPING = {
 	'paperplane.fill': 'send',
 	'chevron.left.forwardslash.chevron.right': 'code',
 	'chevron.right': 'chevron-right',
+	'exclamationmark.triangle.fill': 'warning',
+	'eye.slash.fill': 'visibility-off',
+	'rectangle.stack.fill': 'layers',
+	'point.3.connected.trianglepath.dotted': 'timeline',
 } as Partial<
 	Record<
 		import('expo-symbols').SymbolViewProps['name'],

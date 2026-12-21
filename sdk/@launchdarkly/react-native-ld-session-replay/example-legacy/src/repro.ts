@@ -1,4 +1,9 @@
 import {LDObserve} from '@launchdarkly/observability-react-native';
+import {
+  configureSessionReplay,
+  startSessionReplay,
+  type SessionReplayOptions,
+} from '@launchdarkly/session-replay-react-native';
 
 /**
  * Reproductions for the Self Financial observability feedback
@@ -60,4 +65,37 @@ export function recordEarlyTelemetry() {
       ? '[#2] BUG: startSpan(early-span) returned a no-op span, it is lost'
       : `[#2] startSpan(early-span) trace=${traceId.slice(0, 8)}`,
   );
+}
+
+/**
+ * #3 Session replay options sent after the native SDK started without them.
+ * With this on, App leaves the session replay plugin out, so the Observability
+ * plugin starts the native SDK alone, then calls `configureReplayLate()` once
+ * identify finishes. Expected: `configureSessionReplay` rejects with "already
+ * started". Before the fix it resolved, and only `startSessionReplay` failed,
+ * with "unavailable".
+ */
+export const REPRO_LATE_REPLAY_CONFIG = false;
+
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export async function configureReplayLate(
+  mobileKey: string,
+  options: SessionReplayOptions,
+): Promise<string[]> {
+  const lines: string[] = [];
+  try {
+    await configureSessionReplay(mobileKey, options);
+    lines.push('[#3] configureSessionReplay: resolved');
+  } catch (e) {
+    lines.push(`[#3] configureSessionReplay rejected: ${errorText(e)}`);
+  }
+  try {
+    await startSessionReplay();
+    lines.push('[#3] startSessionReplay: resolved');
+  } catch (e) {
+    lines.push(`[#3] startSessionReplay rejected: ${errorText(e)}`);
+  }
+  lines.forEach(line => console.log(line));
+  return lines;
 }

@@ -24,6 +24,7 @@ const localOptions = {
 	customHeaders: {},
 	sessionTimeout: 15 * 60 * 1000,
 	debug: false,
+	isEnabled: true,
 	disableErrorTracking: true,
 	disableLogs: true,
 	disableTraces: true,

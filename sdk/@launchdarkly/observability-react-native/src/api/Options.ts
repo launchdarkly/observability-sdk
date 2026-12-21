@@ -1,5 +1,5 @@
 import { Attributes } from '@opentelemetry/api'
-import type { LDContext } from '@launchdarkly/js-sdk-common'
+import type { ObservabilityOptions } from './ObservabilityOptions'
 
 export type NetworkRecordingOptions = {
 	/**
@@ -41,40 +41,16 @@ export type NetworkRecordingOptions = {
 	bodyKeysToRecord?: string[]
 }
 
-export interface ReactNativeOptions {
-	/**
-	 * The service name for the application.
-	 * @default 'react-native-app'
-	 */
-	serviceName?: string
-
-	/**
-	 * The backend URL for the application.
-	 * @default 'https://pub.observability.app.launchdarkly.com'
-	 */
-	backendUrl?: string
-
-	/**
-	 * The endpoint URL for the OTLP exporter.
-	 * @default 'https://otel.observability.app.launchdarkly.com:4318'
-	 */
-	otlpEndpoint?: string
-
-	/**
-	 * The service version for the application.
-	 * @default '1.0.0'
-	 */
-	serviceVersion?: string
-
+/**
+ * Options for the React Native observability plugin: the {@link ObservabilityOptions} shared with
+ * the Flutter SDK, plus React Native specific settings.
+ */
+export interface ReactNativeOptions extends ObservabilityOptions {
 	/**
 	 * Additional resource attributes to include in telemetry data.
+	 * @deprecated Use {@link ObservabilityOptions.attributes}.
 	 */
 	resourceAttributes?: Attributes
-
-	/**
-	 * Custom headers to include with OTLP exports.
-	 */
-	customHeaders?: Record<string, string>
 
 	/**
 	 * Specifies where the backend of the app lives. If specified, the SDK will attach tracing headers to outgoing requests whose destination URLs match a substring or regexp from this list, so that backend errors can be linked back to the session.
@@ -93,21 +69,10 @@ export interface ReactNativeOptions {
 	urlBlocklist?: string[]
 
 	/**
-	 * Maximum inactivity, in milliseconds, before a **surviving process**
-	 * (soft/OTA reload) starts a **new** session instead of continuing the
-	 * previous one. Measured from the last recorded activity to the next load.
-	 *
-	 * This only governs reloads within a still-running process. A cold start (the
-	 * app was terminated and relaunched) always starts a fresh session regardless
-	 * of this value, so the native session-replay recording never reuses (and
-	 * corrupts) a previous session id — see SessionManager.resolveSession.
-	 *
-	 * The session id is never rotated while the app is running (in-process): it is
-	 * decided once per JS load and held for that load's lifetime, mirroring the
-	 * native session replay / observability instance, which treats an externally
-	 * supplied id as a custom session and never auto-rotates it.
-	 *
-	 * @default 15 * 60 * 1000 (15 minutes)
+	 * Maximum inactivity, in milliseconds, before a JS reload starts a new session.
+	 * @deprecated Use {@link ObservabilityOptions.sessionBackgroundTimeout}. On iOS and
+	 * Android the native SDK owns the session, and this value is used as
+	 * `sessionBackgroundTimeout` when that is unset.
 	 */
 	sessionTimeout?: number
 
@@ -119,51 +84,23 @@ export interface ReactNativeOptions {
 
 	/**
 	 * Whether errors tracking is disabled.
+	 * @deprecated Use `traces: { includeErrors: false }`.
 	 */
 	disableErrorTracking?: boolean
-
-	/**
-	 * Whether logs are disabled.
-	 */
-	disableLogs?: boolean
 
 	/**
 	 * Disables public custom tracing APIs (`startSpan`, `startActiveSpan`,
 	 * `withSpan`, `getTracer()`, `track`, `runWithHeaders`, `startWithHeaders`).
 	 * SDK auto-instrumentation (network requests, internal telemetry) is unaffected.
+	 * @deprecated Use `traces: { includeSpans: false }`.
 	 */
 	disableTraces?: boolean
-
-	/**
-	 * Whether metrics are disabled.
-	 */
-	disableMetrics?: boolean
 
 	/**
 	 * Options for recording network request and response headers and bodies,
 	 * with controls for redacting sensitive data.
 	 */
 	networkRecording?: NetworkRecordingOptions
-
-	/**
-	 * A function that returns a friendly name for a given context.
-	 * This name will be used to identify the session in the observability UI.
-	 * ```ts
-	 * contextFriendlyName: (context: LDContext) => {
-	 *   if(context.kind === 'multi' && context.user?.email) {
-	 *     return context.user.email;
-	 *   } else if(context.kind === 'user') {
-	 *     return context.key;
-	 *   }
-	 *   // Use the default identifier for contexts which don't contain a user.
-	 *   return undefined;
-	 * }
-	 * ```
-	 * @param context The context to get a friendly name for.
-	 * @returns The friendly name for the context, or undefined to use the
-	 * default identifier.
-	 */
-	contextFriendlyName?: (context: LDContext) => string | undefined
 
 	/**
 	 * The time window, in milliseconds, during which repeated feature flag
@@ -192,24 +129,22 @@ export interface ReactNativeOptions {
 
 	/**
 	 * The maximum number of spans and log records held in the in-memory export
-	 * buffer before the oldest are dropped. Applied to both traces and logs.
+	 * buffer before the oldest are dropped.
 	 *
-	 * Telemetry is buffered in memory only (there is no on-disk persistence), so
-	 * this value bounds how much can be retained while the device is offline or
-	 * between uploads. When the buffer is full, newly recorded items are dropped
-	 * until space frees up (the already-buffered items are kept and exported).
-	 * Larger values retain more data across short outages at the cost of memory;
-	 * anything still buffered is lost if the app is terminated.
+	 * On iOS and Android this bounds the queue of spans waiting to be handed to
+	 * the native SDK, which then buffers and delivers them. In the JavaScript
+	 * fallback (no native module) it bounds the OTLP upload buffer, which is
+	 * memory only.
 	 *
 	 * @default 2048
 	 */
 	maxBufferSize?: number
 
 	/**
-	 * The delay, in milliseconds, between scheduled uploads of buffered spans
-	 * and log records. Applied to both traces and logs. Lower values upload more
-	 * frequently in smaller batches; higher values upload less frequently in
-	 * larger batches.
+	 * The delay, in milliseconds, between scheduled uploads of buffered
+	 * telemetry. On iOS and Android it sets the native SDK's upload interval,
+	 * which also covers metrics and Session Replay; on the JavaScript fallback
+	 * it applies to spans and log records.
 	 *
 	 * @default 5000
 	 */

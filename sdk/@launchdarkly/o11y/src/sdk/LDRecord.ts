@@ -39,6 +39,10 @@ class _LDRecord extends BufferedClass<Record> implements Record {
 		return this._bufferCall('addSessionProperties', [properties])
 	}
 
+	removeSessionProperties(properties: string[]) {
+		return this._bufferCall('removeSessionProperties', [properties])
+	}
+
 	getRecordingState() {
 		return this._isLoaded
 			? this._callSdk('getRecordingState', [])
