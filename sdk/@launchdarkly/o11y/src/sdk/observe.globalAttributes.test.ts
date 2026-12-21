@@ -13,6 +13,11 @@ import * as otel from '../client/otel'
 import { CustomBatchSpanProcessor } from '../client/otel'
 import { LocationChangeInstrumentation } from '../client/otel/location-change'
 import { UserInteractionInstrumentation } from '../client/otel/user-interaction'
+import * as jankListenerModule from '../client/listeners/jank-listener/jank-listener'
+import * as longtaskListenerModule from '../client/listeners/longtask-listener'
+import * as performanceListenerModule from '../client/listeners/performance-listener/performance-listener'
+import type { JankPayload } from '../client/listeners/jank-listener/jank-listener'
+import type { LongtaskEntry } from '../client/listeners/longtask-listener'
 import { LD_PAGE_VIEW_SPAN_NAME } from '../integrations/launchdarkly'
 
 const newObserveSDK = () =>
@@ -368,11 +373,20 @@ describe('ObserveSDK.start', () => {
 		vi.restoreAllMocks()
 	})
 
-	it('gives setupBrowserTracing the global attributes getter', async () => {
+	it('passes global attributes and the text predicate to tracing', async () => {
 		const setupBrowserTracing = vi
 			.spyOn(otel, 'setupBrowserTracing')
 			.mockImplementation(() => undefined as any)
-		const observe = newObserveSDK()
+		const isRecordableText = (text: string) => text === 'Save'
+		const observe = new ObserveSDK({
+			backendUrl: 'https://pub.example.com',
+			otel: { otlpEndpoint: 'https://otel.example.com' },
+			projectId: '1',
+			sessionSecureId: 'test-session',
+			environment: 'test',
+			isRecordableText,
+			recordElementIdentifiers: false,
+		})
 		vi.spyOn(observe as any, 'configureSampling').mockResolvedValue(
 			undefined,
 		)
@@ -388,6 +402,93 @@ describe('ObserveSDK.start', () => {
 		expect(config.getGlobalAttributes?.()).toEqual({
 			utm_campaign: 'spring',
 		})
+		expect(config.isRecordableText).toBe(isRecordableText)
+		expect(config.recordElementIdentifiers).toBe(false)
+	})
+})
+
+describe('ObserveSDK.recordElementIdentifiers', () => {
+	afterEach(() => {
+		vi.restoreAllMocks()
+	})
+
+	it('omits long-task container IDs and names when disabled', () => {
+		let callback: ((entry: LongtaskEntry) => void) | undefined
+		vi.spyOn(longtaskListenerModule, 'LongtaskListener').mockImplementation(
+			(onLongtask) => {
+				callback = onLongtask
+				return () => {}
+			},
+		)
+		const observe = new ObserveSDK({
+			backendUrl: 'https://pub.example.com',
+			otel: { otlpEndpoint: 'https://otel.example.com' },
+			projectId: '1',
+			sessionSecureId: 'test-session',
+			environment: 'test',
+			disableConsoleRecording: true,
+			enablePerformanceRecording: false,
+			enableReportingObserver: false,
+			recordElementIdentifiers: false,
+		})
+		const recordHistogram = vi
+			.spyOn(observe, 'recordHistogram')
+			.mockImplementation(() => {})
+
+		;(observe as any).setupListeners()
+		callback?.({
+			duration: 70,
+			name: 'self',
+			startTime: 0,
+			containerId: 'private-id',
+			containerName: 'private-name',
+		})
+
+		const metric = recordHistogram.mock.calls[0]?.[0]
+		expect(metric?.name).toBe('long_task.duration')
+		expect(metric?.attributes).not.toHaveProperty('container_id')
+		expect(metric?.attributes).not.toHaveProperty('container_name')
+	})
+
+	it('groups jank by the lowercase tag name when identifiers are disabled', () => {
+		let callback: ((payload: JankPayload) => void) | undefined
+		vi.spyOn(
+			performanceListenerModule,
+			'PerformanceListener',
+		).mockImplementation(() => () => {})
+		vi.spyOn(jankListenerModule, 'JankListener').mockImplementation(
+			(onJank) => {
+				callback = onJank
+				return () => {}
+			},
+		)
+		const observe = new ObserveSDK({
+			backendUrl: 'https://pub.example.com',
+			otel: { otlpEndpoint: 'https://otel.example.com' },
+			projectId: '1',
+			sessionSecureId: 'test-session',
+			environment: 'test',
+			disableConsoleRecording: true,
+			enableLongtaskRecording: false,
+			enableReportingObserver: false,
+			recordElementIdentifiers: false,
+		})
+		const recordGauge = vi
+			.spyOn(observe, 'recordGauge')
+			.mockImplementation(() => {})
+
+		;(observe as any).setupListeners()
+		callback?.({
+			relativeTimestamp: 0,
+			jankAmount: 1,
+			querySelector: '#private-id',
+			tagName: 'button',
+		})
+
+		const metric = recordGauge.mock.calls.find(
+			([candidate]) => candidate.name === 'Jank',
+		)?.[0]
+		expect(metric?.attributes?.group).toBe('button')
 	})
 })
 
