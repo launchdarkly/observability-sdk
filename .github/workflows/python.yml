@@ -39,7 +39,8 @@ jobs:
             - name: Test
               run: poetry run pytest --cov=highlight_io --cov-branch --cov-report xml
             - name: Get Cover
-              if: github.event_name == 'pull_request'
+              # Posting the coverage report needs a writable PR token.
+              if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
               uses: orgoro/coverage@d77626a5fa35d39123e86d6c62907fabe2491496 # v3
               with:
                   coverageFile: ./sdk/highlight-py/coverage.xml

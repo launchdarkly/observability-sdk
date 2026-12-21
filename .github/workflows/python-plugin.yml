@@ -41,7 +41,8 @@ jobs:
             - name: Test
               run: make test
             - name: Get Cover
-              if: github.event_name == 'pull_request'
+              # Posting the coverage report needs a writable PR token.
+              if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
               uses: orgoro/coverage@d77626a5fa35d39123e86d6c62907fabe2491496 # v3
               with:
                   coverageFile: ./sdk/@launchdarkly/observability-python/coverage.xml
