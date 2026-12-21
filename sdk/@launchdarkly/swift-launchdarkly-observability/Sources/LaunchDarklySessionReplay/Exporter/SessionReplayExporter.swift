@@ -5,6 +5,39 @@ import OSLog
 import Common
 
 actor SessionReplayExporter: EventExporting {
+    /// A payload the backend has not confirmed. It is sent again unchanged and under the same id: the backend keeps one
+    /// payload per id, so an upload that did arrive, but whose response was lost, is replaced rather than repeated.
+    private struct UnconfirmedPayload {
+        enum Content {
+            case items(count: Int, includesImages: Bool)
+            case wakeUp(includesInitialForeground: Bool)
+            case initialForeground
+        }
+
+        let id: String
+        let events: [Event]
+        let content: Content
+    }
+
+    /// How far one session's delivery has got. Replaced as a whole when the session changes, so an export still running
+    /// for the previous session cannot alter the new one.
+    private final class Delivery {
+        let eventGenerator: RRWebEventGenerator
+        var unconfirmed: UnconfirmedPayload?
+        /// Items at the front of the queue that were delivered already. They stay queued when a later payload of the
+        /// same export fails, or when a retry takes fewer items than the attempt before it.
+        var deliveredItemCount = 0
+
+        init(eventGenerator: RRWebEventGenerator) {
+            self.eventGenerator = eventGenerator
+        }
+
+        /// The worker removed these items from the queue.
+        func itemsLeftQueue(_ count: Int) {
+            deliveredItemCount = max(0, deliveredItemCount - count)
+        }
+    }
+
     private let replayApiService: SessionReplayAPIService
     private let context: SessionReplayContext
     private let sessionManager: SessionManaging
@@ -12,7 +45,7 @@ actor SessionReplayExporter: EventExporting {
     /// without a session: the startup probe and the first export batch do overlap, and an export that
     /// returns without pushing is treated as a success, which drops its items from the queue.
     private var initializationTask: Task<Void, Error>?
-    private var eventGenerator: RRWebEventGenerator
+    private var delivery: Delivery
     private var log: OSLog
     private var initializedSession: InitializeSessionResponse?
     private(set) var sessionInfo: SessionInfo?
@@ -54,7 +87,7 @@ actor SessionReplayExporter: EventExporting {
         self.sessionManager = context.observabilityContext.sessionManager
         self.title = title
         self.appLaunchSignal = appLaunchSignal
-        self.eventGenerator = RRWebEventGenerator(log: context.log, title: title, method: context.compression)
+        self.delivery = Delivery(eventGenerator: RRWebEventGenerator(log: context.log, title: title, method: context.compression))
         self.log = context.log
         self.sessionInfo = sessionManager.sessionInfo
         
@@ -80,7 +113,7 @@ actor SessionReplayExporter: EventExporting {
     
     private func updateSessionInfo(_ sessionInfo: SessionInfo) {
         self.sessionInfo = sessionInfo
-        self.eventGenerator = RRWebEventGenerator(log: log, title: title, method: context.compression)
+        self.delivery = Delivery(eventGenerator: RRWebEventGenerator(log: log, title: title, method: context.compression))
         self.initializedSession = nil
     }
 
@@ -191,16 +224,51 @@ actor SessionReplayExporter: EventExporting {
             // would have the worker back off (up to a minute) still holding a batch nothing accepts
             // any more, so the drain above would only start once that backoff expires.
             guard !hasFailedUnrecoverably else { return }
+            if ErrorRecoverability.isPermanentRejection(error) {
+                await handleDroppedBatch(items)
+            }
             throw error
         }
+    }
+
+    /// `BatchWorker` drops the batch after a permanent rejection, so what it carried never reaches the player.
+    private func handleDroppedBatch(_ items: [EventQueueItem]) async {
+        let delivery = self.delivery
+        var lostImages = Self.includeImages(items.dropFirst(delivery.deliveredItemCount))
+        if case .items(_, includesImages: true) = delivery.unconfirmed?.content {
+            lostImages = true
+        }
+
+        delivery.unconfirmed = nil
+        delivery.itemsLeftQueue(items.count)
+        if lostImages {
+            await delivery.eventGenerator.restartFromNextKeyframe()
+        }
+    }
+
+    private static func includeImages(_ items: ArraySlice<EventQueueItem>) -> Bool {
+        items.contains { $0.payload is ImageItemPayload }
     }
 
     private func performExport(items: [EventQueueItem]) async throws {
         try await initializeSessionIfNeeded()
         guard let initializedSession else { return }
 
-        let events = await eventGenerator.generateEvents(items: items)
-        try await pushPayload(initializedSession: initializedSession, events: events)
+        let delivery = self.delivery
+        let eventGenerator = delivery.eventGenerator
+
+        if let unconfirmed = delivery.unconfirmed {
+            try await push(unconfirmed, initializedSession: initializedSession, delivery: delivery)
+        }
+
+        let newItems = items.dropFirst(delivery.deliveredItemCount)
+        if !newItems.isEmpty {
+            let events = await eventGenerator.generateEvents(items: Array(newItems))
+            try await push(events,
+                           content: .items(count: newItems.count, includesImages: Self.includeImages(newItems)),
+                           initializedSession: initializedSession,
+                           delivery: delivery)
+        }
         
         if shouldWakeUpSession {
             let cachedForeground = initialForegroundSignal
@@ -215,13 +283,10 @@ actor SessionReplayExporter: EventExporting {
             // breadcrumbs permanently.
             if events.isNotEmpty {
                 // we need a separate payload to wake up player
-                try await pushPayload(initializedSession: initializedSession, events: events)
-                shouldWakeUpSession = false
-                // The wake-up batch carries the cached foreground only when it was already
-                // available at this point; mark it emitted so the late path below can't duplicate it.
-                if cachedForeground != nil {
-                    hasEmittedInitialForeground = true
-                }
+                try await push(events,
+                               content: .wakeUp(includesInitialForeground: cachedForeground != nil),
+                               initializedSession: initializedSession,
+                               delivery: delivery)
             }
         } else if !hasEmittedInitialForeground,
                   let cachedForeground = initialForegroundSignal {
@@ -231,20 +296,57 @@ actor SessionReplayExporter: EventExporting {
             // it isn't dropped.
             let events = await eventGenerator.generateInitialForegroundEvents(appLifecycleSignal: cachedForeground)
             if events.isNotEmpty {
-                try await pushPayload(initializedSession: initializedSession, events: events)
+                try await push(events,
+                               content: .initialForeground,
+                               initializedSession: initializedSession,
+                               delivery: delivery)
+            }
+        }
+
+        // Returning without an error is what takes the items off the queue.
+        delivery.itemsLeftQueue(items.count)
+    }
+
+    private func push(_ events: [Event],
+                      content: UnconfirmedPayload.Content,
+                      initializedSession: InitializeSessionResponse,
+                      delivery: Delivery) async throws {
+        guard events.isNotEmpty else {
+            confirm(content, delivery: delivery)
+            return
+        }
+
+        let payload = UnconfirmedPayload(id: "\(nextPayloadId)", events: events, content: content)
+        delivery.unconfirmed = payload
+        try await push(payload, initializedSession: initializedSession, delivery: delivery)
+    }
+
+    private func confirm(_ content: UnconfirmedPayload.Content, delivery: Delivery) {
+        delivery.unconfirmed = nil
+        switch content {
+        case .items(let count, _):
+            delivery.deliveredItemCount += count
+        case .wakeUp(let includesInitialForeground):
+            shouldWakeUpSession = false
+            // The wake-up batch carries the cached foreground only when it was already available when
+            // the batch was made; mark it emitted so the late path can't duplicate it.
+            if includesInitialForeground {
                 hasEmittedInitialForeground = true
             }
+        case .initialForeground:
+            hasEmittedInitialForeground = true
         }
     }
     
-    private func pushPayload(initializedSession: InitializeSessionResponse, events: [Event]) async throws {
-        guard events.isNotEmpty else { return }
+    private func push(_ payload: UnconfirmedPayload,
+                      initializedSession: InitializeSessionResponse,
+                      delivery: Delivery) async throws {
         // Every `await` in `export` releases the actor, so a refusal can land between generating a
         // payload and pushing it — from the startup probe, or from an identify. A refused session
         // accepts no payloads, and the batch is dropped rather than retried, like any after a refusal.
         guard !hasFailedUnrecoverably else { return }
         
-        let input = PushPayloadVariables(sessionSecureId: initializedSession.secureId, payloadId: "\(nextPayloadId)", events: events)
+        let input = PushPayloadVariables(sessionSecureId: initializedSession.secureId, payloadId: payload.id, events: payload.events)
 
         do {
             try await replayApiService.pushPayload(input)
@@ -254,7 +356,8 @@ actor SessionReplayExporter: EventExporting {
         }
         
         // flushes generating canvas size into pushedCanvasSize
-        await eventGenerator.updatePushedCanvasSize()
+        await delivery.eventGenerator.updatePushedCanvasSize()
+        confirm(payload.content, delivery: delivery)
     }
     
     private func initializeSession(sessionSecureId: String) async throws -> InitializeSessionResponse {

@@ -37,6 +37,16 @@ public enum ErrorRecoverability {
         }
     }
 
+    /// Whether sending the same request again would be rejected again: a client error other than a timeout or too many
+    /// requests. `BatchWorker` drops the batch behind such a request instead of retrying it.
+    ///
+    /// Narrower than ``isErrorRecoverable(_:)``: a 400 condemns one request, but not the feature that sent it.
+    public static func isPermanentRejection(_ error: Error) -> Bool {
+        guard case NetworkError.httpStatus(let status, _) = error
+        else { return false }
+        return (400...499).contains(status) && status != 408 && status != 429
+    }
+
     private static func isRecoverable(_ error: NetworkError) -> Bool {
         switch error {
         case .httpStatus(let statusCode, let data):
