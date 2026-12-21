@@ -65,7 +65,8 @@ observe.remove_attributes(["deployment.region"])
 The plugin automatically instruments common LLM libraries (OpenAI, Anthropic, Amazon Bedrock,
 Cohere, LangChain, LlamaIndex, Haystack, Replicate, Vertex AI, and watsonx). By default, these
 spans include prompt and response content. Set `capture_content=False` to leave content out.
-Model names, token usage, and timing are still recorded.
+Span timing is preserved. Model names and token usage remain subject to OpenTelemetry's span
+attribute limit.
 
 ```python
 ObservabilityPlugin(
@@ -91,6 +92,9 @@ ObservabilityPlugin(
   these instrumentations before the spans reach your `span_processors` and the exporter. The same
   applies to the Hugging Face Transformers instrumentation, which the plugin does not load; it is
   covered only if you instrument Transformers yourself.
+- The filter runs when the span ends. Until then, prompt and completion attributes count toward
+  the span attribute limit. If OpenTelemetry drops earlier attributes such as the model name or
+  token usage to make room, filtering cannot restore them.
 - That filter matches spans by instrumentation scope name and attribute prefix. It does not cover
   instrumentations you add yourself (other than Transformers), spans started under a different
   scope name, or content outside `gen_ai.prompt.*` and `gen_ai.completion.*`, such as span events.

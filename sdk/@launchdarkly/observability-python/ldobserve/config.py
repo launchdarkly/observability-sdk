@@ -153,7 +153,8 @@ class ObservabilityConfig:
     Replicate, Vertex AI, and watsonx).
 
     When True or not set, prompts, completions, and tool call arguments are recorded.
-    When False, content is omitted. Model names, token usage, and timing are still recorded.
+    When False, content is omitted. Span timing is preserved. Model and token usage attributes
+    remain subject to OpenTelemetry's span attribute limit.
 
     These instrumentations read the TRACELOOP_TRACE_CONTENT environment variable. When this option
     is False and that variable is not set, the plugin sets it to "false". If the variable is
@@ -166,6 +167,8 @@ class ObservabilityConfig:
     yourself. When content capture is off, the plugin removes `gen_ai.prompt.*` and
     `gen_ai.completion.*` attributes from their spans before they reach `span_processors` and the
     exporter. Content outside those attributes, such as span events, is not removed.
+    Filtering runs at span end, so content attributes count toward the limit and can cause
+    OpenTelemetry to drop earlier metadata before filtering.
 
     This setting is separate from the `capture_content` option of the LaunchDarkly AI SDK, which
     only controls spans that the AI SDK creates. To keep content out of all spans, set both.
