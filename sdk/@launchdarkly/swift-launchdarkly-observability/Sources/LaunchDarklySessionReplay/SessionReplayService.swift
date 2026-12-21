@@ -121,14 +121,12 @@ final class SessionReplayService: SessionReplayServicing {
         self.initializationStore = initializationStore
         self.recordingGate = SessionReplayRecordingGate(hasCachedFailure: cachedFailure != nil)
         let graphQLClient = GraphQLClient(endpoint: url, defaultHeaders: ["User-Agent": ObservabilitySDKInfo.userAgent()])
-        let captureService = imageCaptureService
-            ?? ImageCaptureService(options: sessonReplayOptions)
+        let frameSource = Self.makeFrameSource(options: sessonReplayOptions,
+                                               imageCaptureService: imageCaptureService,
+                                               log: observabilityContext.options.log)
         self.transportService = observabilityContext.transportService
-        self.captureManager = CaptureManager(captureService: captureService,
-                                             compression: sessonReplayOptions.compression,
+        self.captureManager = CaptureManager(frameSource: frameSource,
                                              frameRate: sessonReplayOptions.frameRate,
-                                             scale: sessonReplayOptions.scale,
-                                             imageQuality: sessonReplayOptions.imageQuality,
                                              appLifecycleManager: observabilityContext.appLifecycleManager,
                                              eventQueue: transportService.eventQueue,
                                              sessionIdProvider: observabilityContext.sessionManager.sessionIdProvider)
@@ -178,6 +176,23 @@ final class SessionReplayService: SessionReplayServicing {
                 self?.handleAppLifecycleSignal(signal)
             }
         os_log("LaunchDarkly Session Replay started, version: %{public}@", log: log, type: .info, sdkVersion)
+    }
+
+    private static func makeFrameSource(options: SessionReplayOptions,
+                                        imageCaptureService: ImageCaptureServicing?,
+                                        log: OSLog) -> FrameSource {
+        if case .viewHierarchy = options.captureMode {
+            if imageCaptureService == nil {
+                return HierarchyFrameSource(options: options)
+            }
+            os_log("Session Replay uses image capture mode: a custom image capture service cannot record the view hierarchy.",
+                   log: log,
+                   type: .error)
+        }
+        return ImageFrameSource(captureService: imageCaptureService ?? ImageCaptureService(options: options),
+                                compression: options.compression,
+                                scale: options.scale,
+                                imageQuality: options.imageQuality)
     }
 
     /// Routes app-lifecycle signals (delivered on the main thread). The first foreground is the

@@ -220,6 +220,10 @@ struct EventNode: Codable {
     var name: String?
     var tagName: String?
     var attributes: [String: NodeAttributeValue]?
+    /// Set on `NodeType.Text` nodes only.
+    var textContent: String?
+    /// Set on SVG elements, which the player has to create in their own namespace.
+    var isSVG: Bool?
     var childNodes: [EventNode]
     var rootId: Int?
     var id: Int?
@@ -230,6 +234,8 @@ struct EventNode: Codable {
          name: String? = nil,
          tagName: String? = nil,
          attributes: [String: NodeAttributeValue]? = nil,
+         textContent: String? = nil,
+         isSVG: Bool? = nil,
          childNodes: [EventNode] = []) {
         self.id = id
         self.rootId = rootId
@@ -237,6 +243,8 @@ struct EventNode: Codable {
         self.name = name
         self.tagName = tagName
         self.attributes = attributes
+        self.textContent = textContent
+        self.isSVG = isSVG
         self.childNodes = childNodes
     }
 }
@@ -255,6 +263,11 @@ extension EventNode: JSONStreamWritable {
                 value.writeJSON(to: writer)
             }
             writer.endObject()
+        }
+        writer.writeIfPresent("textContent", textContent)
+        if let isSVG {
+            writer.key("isSVG")
+            writer.write(isSVG)
         }
         writer.write("childNodes", childNodes)
         writer.writeIfPresent("rootId", rootId)

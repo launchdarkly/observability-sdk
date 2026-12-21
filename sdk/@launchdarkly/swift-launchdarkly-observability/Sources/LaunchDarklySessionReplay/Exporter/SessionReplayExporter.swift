@@ -9,7 +9,7 @@ actor SessionReplayExporter: EventExporting {
     /// payload per id, so an upload that did arrive, but whose response was lost, is replaced rather than repeated.
     private struct UnconfirmedPayload {
         enum Content {
-            case items(count: Int, includesImages: Bool)
+            case items(count: Int, includesFrames: Bool)
             case wakeUp(includesInitialForeground: Bool)
             case initialForeground
         }
@@ -234,20 +234,20 @@ actor SessionReplayExporter: EventExporting {
     /// `BatchWorker` drops the batch after a permanent rejection, so what it carried never reaches the player.
     private func handleDroppedBatch(_ items: [EventQueueItem]) async {
         let delivery = self.delivery
-        var lostImages = Self.includeImages(items.dropFirst(delivery.deliveredItemCount))
-        if case .items(_, includesImages: true) = delivery.unconfirmed?.content {
-            lostImages = true
+        var lostFrames = Self.includeFrames(items.dropFirst(delivery.deliveredItemCount))
+        if case .items(_, includesFrames: true) = delivery.unconfirmed?.content {
+            lostFrames = true
         }
 
         delivery.unconfirmed = nil
         delivery.itemsLeftQueue(items.count)
-        if lostImages {
+        if lostFrames {
             await delivery.eventGenerator.restartFromNextKeyframe()
         }
     }
 
-    private static func includeImages(_ items: ArraySlice<EventQueueItem>) -> Bool {
-        items.contains { $0.payload is ImageItemPayload }
+    private static func includeFrames(_ items: ArraySlice<EventQueueItem>) -> Bool {
+        items.contains { $0.payload is ImageItemPayload || $0.payload is HierarchyItemPayload }
     }
 
     private func performExport(items: [EventQueueItem]) async throws {
@@ -265,7 +265,7 @@ actor SessionReplayExporter: EventExporting {
         if !newItems.isEmpty {
             let events = await eventGenerator.generateEvents(items: Array(newItems))
             try await push(events,
-                           content: .items(count: newItems.count, includesImages: Self.includeImages(newItems)),
+                           content: .items(count: newItems.count, includesFrames: Self.includeFrames(newItems)),
                            initializedSession: initializedSession,
                            delivery: delivery)
         }

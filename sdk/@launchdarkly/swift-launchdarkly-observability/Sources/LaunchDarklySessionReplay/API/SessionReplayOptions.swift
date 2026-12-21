@@ -44,6 +44,23 @@ public struct SessionReplayOptions {
         }
     }
     
+    /// How the screen is recorded.
+    public enum CaptureMode {
+        /// Screenshots, with masks drawn over them.
+        case image
+        /// The views themselves: their shapes, text and images, sent once and then updated as they change. Text the
+        /// privacy settings leave visible is stored as readable text rather than as pixels.
+        ///
+        /// Content that only exists as pixels, such as SwiftUI text, custom drawing, video and web pages, shows as a
+        /// placeholder.
+        case viewHierarchy(ViewHierarchyOptions = .init())
+    }
+
+    /// Settings for ``CaptureMode/viewHierarchy(_:)``.
+    public struct ViewHierarchyOptions {
+        public init() {}
+    }
+    
     public enum CompressionMethod {
         case screenImage
         case overlayTiles(layers: Int = 10, backtracking: Bool = true)
@@ -58,6 +75,9 @@ public struct SessionReplayOptions {
     /// Probability from `0.0` to `1.0` that Session Replay starts when enabled.
     /// Values less than or equal to zero never start; values greater than or equal to one always start.
     public var sampleRate: Double
+    /// How the screen is recorded. Defaults to ``CaptureMode/image``.
+    public var captureMode: CaptureMode
+    /// How screenshots are sent. Only used by ``CaptureMode/image``.
     public var compression: CompressionMethod = .overlayTiles()
     /// Target capture rate in frames per second.
     public var frameRate: Double
@@ -82,6 +102,7 @@ public struct SessionReplayOptions {
                 scale: CGFloat = 1.0,
                 imageQuality: CGFloat = 0.3,
                 renderStrategy: RenderStrategy = .drawHierarchy,
+                captureMode: CaptureMode = .image,
                 log: OSLog = OSLog(subsystem: "com.launchdarkly", category: "LaunchDarklySessionReplayPlugin")) {
         self.isEnabled = isEnabled
         self.sampleRate = sampleRate
@@ -92,6 +113,7 @@ public struct SessionReplayOptions {
         self.scale = scale
         self.imageQuality = imageQuality
         self.renderStrategy = renderStrategy
+        self.captureMode = captureMode
         self.log = log
     }
 }
