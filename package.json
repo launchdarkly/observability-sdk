@@ -161,7 +161,7 @@
 		"@babel/runtime": "^7.26.10",
 		"cookie": "^0.7.0",
 		"image-size@^1.0.2": "^1.2.1",
-		"image-size": "^2.0.3",
+		"image-size": "2.0.3",
 		"multer": "^2.5.0",
 		"tar-fs": "^3.1.1",
 		"minimatch@^10": "^10.2.3",
@@ -337,8 +337,7 @@
 		"body-parser@^2.0.1": "^2.4.0",
 		"body-parser@^2.2.0": "^2.4.0",
 		"body-parser@^2.2.2": "^2.4.0",
-		"undici@^6.25.0": "^6.29.1",
-		"image-size@^1.2.1": "2.0.3"
+		"undici@^6.25.0": "^6.29.1"
 	},
 	"dependenciesMeta": {
 		"@apollo/protobufjs": {
