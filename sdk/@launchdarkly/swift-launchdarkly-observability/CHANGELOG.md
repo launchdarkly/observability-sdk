@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.61.0](https://github.com/launchdarkly/observability-sdk/compare/swift-launchdarkly-observability-0.60.0...swift-launchdarkly-observability-0.61.0) (2026-12-22)
+
+
+### Features
+
+* **ios:** reuse session replay frame buffers across captures ([#969](https://github.com/launchdarkly/observability-sdk/issues/969)) ([76dd165](https://github.com/launchdarkly/observability-sdk/commit/76dd1653f507171ac9f2e6848be02d3a8e22ab43))
+
 ## [0.60.0](https://github.com/launchdarkly/observability-sdk/compare/swift-launchdarkly-observability-0.59.0...swift-launchdarkly-observability-0.60.0) (2026-12-15)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.73.0](https://github.com/launchdarkly/observability-sdk/compare/launchdarkly-observability-android-0.72.1...launchdarkly-observability-android-0.73.0) (2026-12-22)
+
+
+### Features
+
+* **android:** reuse session replay bitmaps across captures ([#968](https://github.com/launchdarkly/observability-sdk/issues/968)) ([15cb15e](https://github.com/launchdarkly/observability-sdk/commit/15cb15e22fec3c2b85529a2d57a8f7542c19fa0a))
+
 ## [0.72.1](https://github.com/launchdarkly/observability-sdk/compare/launchdarkly-observability-android-0.72.0...launchdarkly-observability-android-0.72.1) (2026-12-21)
 
 
