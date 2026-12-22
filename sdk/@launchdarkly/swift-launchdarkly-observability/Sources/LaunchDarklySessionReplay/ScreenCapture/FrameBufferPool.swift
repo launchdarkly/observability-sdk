@@ -29,18 +29,31 @@ final class FrameBufferPool: @unchecked Sendable {
             memset(storage.data, 0, byteCount)
             storage.needsClear = false
         }
+        // The context owns the lease, so the memory can't be freed or reused while anything still
+        // holds the context.
+        let lease = StorageLease(storage: storage, pool: self)
+        let leaseInfo = Unmanaged.passRetained(lease)
         guard let context = CGContext(data: storage.data,
                                       width: width,
                                       height: height,
                                       bitsPerComponent: 8,
                                       bytesPerRow: bytesPerRow,
                                       space: FrameBuffer.colorSpace,
-                                      bitmapInfo: FrameBuffer.bitmapInfo.rawValue) else {
-            recycle(storage)
+                                      bitmapInfo: FrameBuffer.bitmapInfo.rawValue,
+                                      releaseCallback: { info, _ in
+                                          guard let info else { return }
+                                          let lease = Unmanaged<StorageLease>.fromOpaque(info).takeRetainedValue()
+                                          lease.end()
+                                      },
+                                      releaseInfo: leaseInfo.toOpaque()) else {
+            // It's undocumented whether a failed init runs the callback; only clean up if it didn't.
+            if !lease.hasEnded {
+                lease.end()
+                leaseInfo.release()
+            }
             return nil
         }
-        return FrameBuffer(storage: storage,
-                           pool: self,
+        return FrameBuffer(data: storage.data,
                            context: context,
                            width: width,
                            height: height,
@@ -89,20 +102,18 @@ final class FrameBuffer {
     let bytesPerRow: Int
     let scale: CGFloat
     private let context: CGContext
-    private let storage: PixelStorage
-    private let pool: FrameBufferPool
+    /// Valid for as long as `context` is alive, which returns the memory to the pool when destroyed.
+    private let data: UnsafeMutableRawPointer
 
-    var baseAddress: UnsafeRawPointer { UnsafeRawPointer(storage.data) }
+    var baseAddress: UnsafeRawPointer { UnsafeRawPointer(data) }
 
-    fileprivate init(storage: PixelStorage,
-                     pool: FrameBufferPool,
+    fileprivate init(data: UnsafeMutableRawPointer,
                      context: CGContext,
                      width: Int,
                      height: Int,
                      bytesPerRow: Int,
                      scale: CGFloat) {
-        self.storage = storage
-        self.pool = pool
+        self.data = data
         self.context = context
         self.width = width
         self.height = height
@@ -110,10 +121,6 @@ final class FrameBuffer {
         self.scale = scale
         context.translateBy(x: 0, y: CGFloat(height))
         context.scaleBy(x: scale, y: -scale)
-    }
-
-    deinit {
-        pool.recycle(storage)
     }
 
     /// Runs `body` with the buffer's context also pushed as the current UIKit context, which is where
@@ -132,7 +139,7 @@ final class FrameBuffer {
         // The provider keeps this buffer alive until CoreGraphics drops the last image using it.
         let info = Unmanaged.passRetained(self).toOpaque()
         guard let provider = CGDataProvider(dataInfo: info,
-                                            data: storage.data,
+                                            data: data,
                                             size: bytesPerRow * height,
                                             releaseData: { info, _, _ in
                                                 guard let info else { return }
@@ -152,6 +159,23 @@ final class FrameBuffer {
             return nil
         }
         return UIImage(cgImage: cgImage, scale: scale, orientation: .up)
+    }
+}
+
+/// A context's hold on pooled memory, ended when CoreGraphics destroys that context.
+private final class StorageLease {
+    private let storage: PixelStorage
+    private let pool: FrameBufferPool
+    private(set) var hasEnded = false
+
+    init(storage: PixelStorage, pool: FrameBufferPool) {
+        self.storage = storage
+        self.pool = pool
+    }
+
+    func end() {
+        hasEnded = true
+        pool.recycle(storage)
     }
 }
 

@@ -68,6 +68,27 @@ struct FrameBufferPoolTests {
         #expect(other.baseAddress != firstAddress)
     }
 
+    @Test("Memory is not handed out again while its context is alive")
+    func keepsMemoryWhileContextIsAlive() throws {
+        let pool = FrameBufferPool()
+        var context: CGContext?
+        var firstAddress: UnsafeRawPointer?
+        try autoreleasepool {
+            let buffer = try #require(pool.acquire(size: size, scale: 1))
+            firstAddress = buffer.baseAddress
+            buffer.draw { context = $0 }
+        }
+
+        let other = try #require(pool.acquire(size: size, scale: 1))
+        #expect(other.baseAddress != firstAddress)
+
+        withExtendedLifetime(context) {}
+        autoreleasepool { context = nil }
+
+        let reused = try #require(pool.acquire(size: size, scale: 1))
+        #expect(reused.baseAddress == firstAddress)
+    }
+
     private func drawSample(into context: CGContext) {
         UIColor.blue.setFill()
         UIRectFill(CGRect(x: 0, y: 0, width: size.width, height: 20))
