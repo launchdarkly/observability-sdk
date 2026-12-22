@@ -112,6 +112,17 @@ final class BridgeOptionsTests: XCTestCase {
     XCTAssertEqual(options.privacy.unmaskAccessibilityIdentifiers, ["public"])
   }
 
+  func testReplayCaptureModeIsScreenshotsUnlessViewHierarchyIsAskedFor() {
+    if case .viewHierarchy = BridgeOptions.replayOptions(["captureMode": "viewHierarchy"]).captureMode {} else {
+      XCTFail("captureMode: 'viewHierarchy' should record the view hierarchy")
+    }
+    for map in [[:], ["captureMode": "image"], ["captureMode": "unknown"]] {
+      if case .image = BridgeOptions.replayOptions(map).captureMode {} else {
+        XCTFail("\(map) should record screenshots")
+      }
+    }
+  }
+
   func testNormalizeKeepsBooleansAndConvertsWholeNumbersToIntegers() {
     let normalized = BridgeValues.normalize([
       "status": NSNumber(value: 200.0),

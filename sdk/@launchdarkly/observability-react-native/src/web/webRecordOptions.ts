@@ -23,8 +23,8 @@ function testIdSelector(ids: string[]): string[] {
 
 /**
  * Maps the React Native session replay options onto the web SDK's `RecordOptions`. Native-only
- * settings (`sampleRate`, `frameRate`, `scale`, `imageQuality`, `minimumAlpha`, `maskWebViews`,
- * `unmaskTestIDs`) have no web equivalent and are ignored.
+ * settings (`sampleRate`, `captureMode`, `frameRate`, `scale`, `imageQuality`, `minimumAlpha`,
+ * `maskWebViews`, `unmaskTestIDs`) have no web equivalent and are ignored.
  * @param backendUrl Where replay uploads; unset keeps the web SDK's default.
  */
 export function toWebRecordOptions(

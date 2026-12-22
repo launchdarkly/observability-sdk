@@ -101,8 +101,14 @@ enum BridgeOptions {
       ),
       frameRate: number(map["frameRate"])?.doubleValue ?? 1.0,
       scale: scale > 0 ? CGFloat(scale) : 1.0,
-      imageQuality: CGFloat(number(map["imageQuality"])?.doubleValue ?? 0.3)
+      imageQuality: CGFloat(number(map["imageQuality"])?.doubleValue ?? 0.3),
+      captureMode: captureMode(map["captureMode"])
     )
+  }
+
+  /// Anything but `'viewHierarchy'` keeps the native default, screenshots.
+  static func captureMode(_ value: Any?) -> SessionReplayOptions.CaptureMode {
+    value as? String == "viewHierarchy" ? .viewHierarchy() : .image
   }
 
   /// Maps an OpenTelemetry severity number onto `ObservabilityOptions.LogLevel`. `0x7fffffff`
