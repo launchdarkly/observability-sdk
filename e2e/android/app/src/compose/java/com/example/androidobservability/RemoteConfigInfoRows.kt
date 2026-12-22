@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -26,7 +25,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -34,7 +32,7 @@ import kotlinx.coroutines.withContext
 
 /** What is needed to target this app from Remote configurations, and what it received. */
 @Composable
-fun RemoteConfigSection(onIdentify: (email: String) -> Unit, onReload: () -> Unit) {
+fun RemoteConfigInfoRows(onIdentify: (email: String) -> Unit, onReload: () -> Unit) {
     val context = LocalContext.current
     var info by remember { mutableStateOf<RemoteConfigInfo?>(null) }
     var email by rememberSaveable { mutableStateOf("") }
@@ -47,13 +45,6 @@ fun RemoteConfigSection(onIdentify: (email: String) -> Unit, onReload: () -> Uni
             delay(1_000)
         }
     }
-
-    Text(
-        text = "Remote configuration",
-        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-        modifier = Modifier.padding(bottom = 8.dp)
-    )
-    HorizontalDivider(modifier = Modifier.padding(bottom = 8.dp))
 
     info?.let { current ->
         InfoRow("Device key", current.deviceKey, canCopy = true)

@@ -126,8 +126,6 @@ private fun MainScreen(viewModel: MainActivityViewModel, innerPadding: PaddingVa
         SessionReplayHeader()
         HorizontalDivider(modifier = Modifier.padding(bottom = 16.dp))
 
-        RemoteConfigSection(onIdentify = viewModel::identifyWithEmail, onReload = viewModel::reloadRemoteConfig)
-
         MaskingButtons()
 
         Text(
@@ -486,6 +484,8 @@ private fun IdentifyButtons(viewModel: MainActivityViewModel) {
             Text("Anon")
         }
     }
+
+    RemoteConfigInfoRows(onIdentify = viewModel::identifyWithEmail, onReload = viewModel::reloadRemoteConfig)
 }
 
 @Composable
