@@ -96,6 +96,7 @@ open class BaseApplication : Application() {
         // Use AutoEnvAttributes.Disabled as the argument to the Builder
         val ldConfig = LDConfig.Builder(LDConfig.Builder.AutoEnvAttributes.Enabled)
             .mobileKey(LAUNCHDARKLY_MOBILE_KEY)
+            .hooks(Components.hooks().setHooks(listOf(IdentifiedContextHook)))
             .plugins(
                 Components.plugins().setPlugins(
                     listOf(

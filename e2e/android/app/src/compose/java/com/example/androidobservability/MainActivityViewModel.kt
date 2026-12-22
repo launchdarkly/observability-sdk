@@ -312,6 +312,16 @@ class MainActivityViewModel(application: Application) : AndroidViewModel(applica
         LDClient.get().identify(userContext)
     }
 
+    /** For custom rules that check the email. The key follows the email, so each one is a separate user. */
+    fun identifyWithEmail(email: String) {
+        LDClient.get().identify(LDContext.builder(ContextKind.DEFAULT, email).set("email", email).build())
+    }
+
+    /** The SDK asks for its settings after every identify, so identifying the same contexts reloads them. */
+    fun reloadRemoteConfig() {
+        IdentifiedContextHook.last?.let { LDClient.get().identify(it.context) }
+    }
+
     fun identifyAnonymous() {
         val anonContext = LDContext.builder(ContextKind.DEFAULT, "anonymous-userkey")
             .anonymous(true)

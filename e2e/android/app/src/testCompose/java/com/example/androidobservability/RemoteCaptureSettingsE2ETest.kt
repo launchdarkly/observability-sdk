@@ -79,6 +79,38 @@ class RemoteCaptureSettingsE2ETest {
         assertTrue(application.captureSettingsRequests.none { "\"pro\"" in it })
     }
 
+    @Test
+    fun `the app shows the device key and the settings received for its contexts`() {
+        launch(application.captureSettings)
+        assertTrue(waitUntil { info().status == "Nothing published for Android in this environment" })
+        val deviceKey = info().deviceKey
+        assertTrue(!deviceKey.isNullOrBlank())
+        assertTrue(waitUntil { application.captureSettingsRequests.any { "\"$deviceKey\"" in it } })
+
+        application.captureSettings = published(
+            observability = """{"mode":"on","rate":20}""",
+            replay = """{"mode":"on","rate":100}""",
+            included = true,
+            advanced = """{"minimum_log_level":"warn","images":null}""",
+        )
+        LDClient.get().identify(LDContext.builder("ann").set("email", "ann@launchdarkly.com").build())
+
+        assertTrue(waitUntil { info().status == "Received version 1" })
+        assertEquals(deviceKey, info().deviceKey)
+        assertEquals("ann", info().userKey)
+        assertEquals("ann@launchdarkly.com", info().email)
+        assertEquals(
+            listOf(
+                "Observability" to "On, 20%",
+                "Session Replay" to "On, 100% (included by targeting)",
+                "Minimum log level" to "warn",
+            ),
+            info().settings,
+        )
+    }
+
+    private fun info() = RemoteConfigInfo.read(application, BaseApplication.LAUNCHDARKLY_MOBILE_KEY)
+
     private fun launch(settings: String) {
         application.observabilityOptions = ObservabilityOptions(debug = true)
         application.captureSettings = settings

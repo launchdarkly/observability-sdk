@@ -126,6 +126,8 @@ private fun MainScreen(viewModel: MainActivityViewModel, innerPadding: PaddingVa
         SessionReplayHeader()
         HorizontalDivider(modifier = Modifier.padding(bottom = 16.dp))
 
+        RemoteConfigSection(onIdentify = viewModel::identifyWithEmail, onReload = viewModel::reloadRemoteConfig)
+
         MaskingButtons()
 
         Text(
