@@ -381,6 +381,7 @@ describe('wire options', () => {
 		expect(toWireSessionReplayOptions({ scale: 0 })).toEqual({
 			isEnabled: true,
 			sampleRate: 1,
+			captureMode: 'image',
 			frameRate: 1,
 			scale: 1,
 			imageQuality: 0.3,
@@ -394,6 +395,13 @@ describe('wire options', () => {
 				unmaskTestIDs: ['__LD_INTERNAL_UNMASK__'],
 			},
 		})
+	})
+
+	it('passes the replay capture mode through', () => {
+		expect(
+			toWireSessionReplayOptions({ captureMode: 'viewHierarchy' })
+				.captureMode,
+		).toBe('viewHierarchy')
 	})
 
 	it('puts the LDMask / LDUnmask testIDs first in the replay lists, once', () => {

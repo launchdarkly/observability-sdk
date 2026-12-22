@@ -76,7 +76,7 @@ When working on mobile code:
 - A wrapper bug whose cause is in a native SDK gets fixed in the native SDK, not worked around in the bridge.
 - iOS and Android should behave the same; a behavior change in one usually needs the matching change in the other.
 - Published wrappers depend on released native versions, pinned in `LDObservabilityReactNative.podspec` (a Swift package requirement through React Native's `spm_dependency`, since CocoaPods trunk is read-only), Flutter's `ios/launchdarkly_flutter_observability/Package.swift`, and the Android Gradle files. Bump the pins after the native release ships.
-- To build a wrapper against the in-repo iOS SDK instead of the released one, set `LD_USE_LOCAL_NATIVE=1` (Flutter, and the React Native `example-legacy` Podfile). The .NET MAUI bridge always builds against the in-repo SDK.
+- To build a wrapper against the in-repo iOS SDK instead of the released one, set `LD_USE_LOCAL_NATIVE=1` (Flutter, and the Podfiles of both React Native example apps). The .NET MAUI bridge always builds against the in-repo SDK.
 
 ### iOS SDK
 

@@ -41,6 +41,16 @@ export interface PrivacyOptions {
 }
 
 /**
+ * How the screen is recorded.
+ *
+ * - `'image'`: screenshots, with masks drawn over them.
+ * - `'viewHierarchy'`: the native views themselves (their shapes, text and images), sent once and
+ *   then updated as they change. Text the privacy options leave visible is stored as readable text
+ *   rather than as pixels. Content that only exists as pixels shows as a placeholder.
+ */
+export type SessionReplayCaptureMode = 'image' | 'viewHierarchy'
+
+/**
  * Session replay options, matching Flutter's `SessionReplayOptions`. Applied by the native
  * session replay SDK on iOS and Android, and by `@launchdarkly/session-replay` on web, where the
  * screenshot capture settings don't apply.
@@ -63,6 +73,11 @@ export interface SessionReplayOptions {
 	 * @default 1.0
 	 */
 	sampleRate?: number
+	/**
+	 * How the screen is recorded. iOS and Android; ignored on web, which always records the page.
+	 * @default 'image'
+	 */
+	captureMode?: SessionReplayCaptureMode
 	/**
 	 * Target capture rate in frames per second. iOS and Android; ignored on web.
 	 * @default 1.0

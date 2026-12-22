@@ -69,6 +69,8 @@ const replayOptions: SessionReplayOptions = {
   // plugin below. serviceVersion only affects observability-emitted signals.
   serviceName: 'session-replay-rn-example',
   serviceVersion: SERVICE_VERSION,
+  // Record the native views instead of screenshots, which are the default.
+  captureMode: 'viewHierarchy',
   maskTextInputs: true,
   maskWebViews: true,
   maskLabels: false,

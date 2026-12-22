@@ -139,13 +139,14 @@ are deprecated. They apply only when no `Observability` plugin is registered.
 ## Capture and sampling options
 
 These options control how often frames are captured, at what resolution and JPEG
-quality, and whether this session is selected for recording. `frameRate`, `scale`,
+quality, and whether this session is selected for recording. `captureMode`, `frameRate`, `scale`,
 `imageQuality` and `sampleRate` apply on **iOS and Android** only. On web, see
 [Web (react-native-web)](#web-react-native-web).
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `isEnabled` | `boolean` | `true` | Whether recording starts as soon as session replay initializes. `false` still initializes native session replay and observability; call `startSessionReplay()` to begin recording later. See [Delaying recording](#delaying-recording). |
+| `captureMode` | `'image' \| 'viewHierarchy'` | `'image'` | `'image'` records screenshots. `'viewHierarchy'` records the native views themselves and sends only what changes; text your privacy options leave visible is stored as readable text, and content that only exists as pixels shows as a placeholder. |
 | `frameRate` | `number` | `1.0` | Target capture rate in frames per second. |
 | `scale` | `number` | `1.0` | Capture/export resolution multiplier (`1.0` = 1x / 160 DPI, `2.0` = 2x, etc.). Non-positive values are treated as `1.0`. |
 | `imageQuality` | `number` | `0.3` | JPEG encoding quality of exported frames (`0.0` = lowest quality / smallest payload, `1.0` = highest quality / largest payload). Values outside that range are clamped by the native SDK. |
@@ -174,7 +175,7 @@ to the `backendUrl` of the `Observability` plugin.
 - `isEnabled`, `startSessionReplay()` and `stopSessionReplay()` work as on iOS and Android.
 - `sampleRate` is ignored: every session is recorded while recording is on. To sample on web,
   decide in your app whether to call `startSessionReplay()`, with `isEnabled: false`.
-- `frameRate`, `scale` and `imageQuality` are ignored; they configure screenshot capture.
+- `captureMode`, `frameRate`, `scale` and `imageQuality` are ignored; they configure native capture.
 - Masking: `maskTextInputs`, `maskLabels`, `maskImages`, `maskTestIDs` and `<LDMask>` apply.
   `maskWebViews`, `minimumAlpha`, `unmaskTestIDs` and `<LDUnmask>` have no web equivalent and are
   ignored.

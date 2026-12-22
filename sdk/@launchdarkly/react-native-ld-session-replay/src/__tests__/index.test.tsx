@@ -69,6 +69,7 @@ describe('configureSessionReplay', () => {
       scale: 2.5,
       imageQuality: 0.75,
       sampleRate: 0.25,
+      captureMode: 'viewHierarchy',
     });
     expect(mocked.setMobileKey).toHaveBeenCalledWith('mob-key-123');
     expect(mocked.configureReplay).toHaveBeenCalledWith(
@@ -77,6 +78,7 @@ describe('configureSessionReplay', () => {
         scale: 2.5,
         imageQuality: 0.75,
         sampleRate: 0.25,
+        captureMode: 'viewHierarchy',
         privacy: expect.objectContaining({
           maskTestIDs: [],
           unmaskTestIDs: [],

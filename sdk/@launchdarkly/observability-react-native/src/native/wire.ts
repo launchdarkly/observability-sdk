@@ -5,6 +5,7 @@ import { LogSeverity } from '../api/ObservabilityOptions'
 import type { ReactNativeOptions } from '../api/Options'
 import type {
 	PrivacyOptions,
+	SessionReplayCaptureMode,
 	SessionReplayOptions,
 } from '../api/SessionReplayOptions'
 import type { InstrumentationManagerOptions } from '../client/resolveOptions'
@@ -35,6 +36,7 @@ export type WireSessionReplayOptions = {
 	isEnabled: boolean
 	serviceName?: string
 	sampleRate: number
+	captureMode: SessionReplayCaptureMode
 	frameRate: number
 	scale: number
 	imageQuality: number
@@ -135,6 +137,7 @@ export function toWireSessionReplayOptions(
 		isEnabled: options.isEnabled ?? true,
 		...(options.serviceName ? { serviceName: options.serviceName } : {}),
 		sampleRate: options.sampleRate ?? 1.0,
+		captureMode: options.captureMode ?? 'image',
 		frameRate: options.frameRate ?? 1.0,
 		scale:
 			options.scale !== undefined && options.scale > 0

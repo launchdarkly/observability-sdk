@@ -4,3 +4,13 @@ extensions.configure(com.facebook.react.ReactSettingsExtension){ ex -> ex.autoli
 rootProject.name = 'sessionreplayreactnative.example'
 include ':app'
 includeBuild('../node_modules/@react-native/gradle-plugin')
+
+// Set LD_USE_LOCAL_NATIVE to build the Android SDK in this repo instead of downloading the released one, as the iOS
+// example's Podfile does. Needed to try native changes that are not released yet.
+if (System.getenv('LD_USE_LOCAL_NATIVE')?.toLowerCase() in ['1', 'true', 'yes']) {
+  includeBuild('../../../observability-android') {
+    dependencySubstitution {
+      substitute(module('com.launchdarkly:launchdarkly-observability-android')).using(project(':lib'))
+    }
+  }
+}

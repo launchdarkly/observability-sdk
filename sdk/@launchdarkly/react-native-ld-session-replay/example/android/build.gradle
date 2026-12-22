@@ -12,7 +12,12 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        classpath("com.android.tools.build:gradle")
+        if (System.getenv("LD_USE_LOCAL_NATIVE")?.toLowerCase() in ["1", "true", "yes"]) {
+            // The local SDK's version. Gradle does not allow two in one build.
+            classpath("com.android.tools.build:gradle:8.13.2")
+        } else {
+            classpath("com.android.tools.build:gradle")
+        }
         classpath("com.facebook.react:react-native-gradle-plugin")
         classpath("org.jetbrains.kotlin:kotlin-gradle-plugin")
     }

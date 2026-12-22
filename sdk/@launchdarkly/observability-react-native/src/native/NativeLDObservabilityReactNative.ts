@@ -16,6 +16,7 @@ import { TurboModuleRegistry, type TurboModule } from 'react-native'
  *   analytics: { taps, views, trackEvents, appLifecycle, appLaunch },
  *   instrumentation: { launchTimes, crashReporting } }
  * - replay: { isEnabled, serviceName, sampleRate, frameRate, scale, imageQuality,
+ *   captureMode ('image' | 'viewHierarchy'),
  *   privacy: { maskTextInputs, maskWebViews, maskLabels, maskImages, minimumAlpha,
  *   maskTestIDs, unmaskTestIDs } }
  * - span: { name, traceId, spanId, parentSpanId, startTimeSeconds, endTimeSeconds,

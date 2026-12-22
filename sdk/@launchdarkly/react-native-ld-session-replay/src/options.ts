@@ -57,6 +57,7 @@ export function normalizeReplayOptions(
     isEnabled: options.isEnabled,
     serviceName: options.serviceName,
     sampleRate: options.sampleRate,
+    captureMode: options.captureMode,
     frameRate: options.frameRate,
     scale: options.scale,
     imageQuality: options.imageQuality,
