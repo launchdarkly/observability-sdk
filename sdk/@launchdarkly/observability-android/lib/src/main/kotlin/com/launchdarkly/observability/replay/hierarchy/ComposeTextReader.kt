@@ -5,7 +5,6 @@ import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsConfiguration
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -38,8 +37,8 @@ internal object ComposeTextReader {
      * @param x where the text is laid out.
      * @param y where the text is laid out.
      */
-    fun read(layout: TextLayoutResult, config: SemanticsConfiguration, x: Float, y: Float): List<TextRun> {
-        if (config.contains(SemanticsProperties.Password)) return readPassword(layout, x, y)
+    fun read(layout: TextLayoutResult, isPassword: Boolean, x: Float, y: Float): List<TextRun> {
+        if (isPassword) return readPassword(layout, x, y)
         return (0 until min(layout.lineCount, MAXIMUM_LINES)).flatMap { readLine(layout, it, x, y) }
     }
 

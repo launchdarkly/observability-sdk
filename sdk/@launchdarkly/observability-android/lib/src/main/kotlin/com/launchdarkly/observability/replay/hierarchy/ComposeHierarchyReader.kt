@@ -24,7 +24,9 @@ import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
@@ -73,7 +75,7 @@ internal class ComposeHierarchyReader(
         index(rootNode)
         val page = ViewSnapshot(0, Bounds(0f, 0f, host.width.toFloat(), host.height.toFloat()))
         val clip = Rect(0f, 0f, host.width.toFloat(), host.height.toFloat())
-        visit(rootNode.layoutInfo, Layer(page, root, parent = null, clip), Inherited(inheritedMask, inheritedMask, null))
+        visit(rootNode.layoutInfo, Layer(page, root, parent = null, clip), Inherited(inheritedMask, inheritedMask, null, isPassword = false))
         return page.children
     }
 
@@ -90,9 +92,14 @@ internal class ComposeHierarchyReader(
         /** As [mask], but only from views: what an embedded view inherits, as in image mode. */
         val viewMask: Boolean?,
         val textField: TextField?,
+        /**
+         * Whether it is anywhere inside a password. Only the password itself says that it is one, while an app can show what
+         * was typed with texts of its own, such as a box for each digit of a code.
+         */
+        val isPassword: Boolean,
     )
 
-    private class TextField(val node: SemanticsNode, val text: TextLayoutResult) {
+    private class TextField(val text: TextLayoutResult, val isPassword: Boolean) {
         var isPlaced = false
     }
 
@@ -138,10 +145,16 @@ internal class ComposeHierarchyReader(
         val children = ComposeInternals.childrenOf(info)
         val interopView = ComposeInternals.interopViewOf(info)
         val isTextField = node != null && target(node).isTextInput()
+        val isPassword = inherited.isPassword || node?.config?.contains(SemanticsProperties.Password) == true
         // Of a field, the text is drawn by a layout somewhere inside.
         val fieldText = if (isTextField) ComposeTextReader.layoutOf(node!!.config) else null
-        val textField = if (fieldText != null) TextField(node!!, fieldText) else inherited.textField
-        val ownText = if (node != null && !isTextField) texts.read(info, node.config) else null
+        val textField = if (fieldText != null) TextField(fieldText, isPassword) else inherited.textField
+        val ownText = when {
+            node == null || isTextField -> null
+            // Labels go as well: nothing tells them from what was typed.
+            inherited.isPassword -> if (node.config.contains(SemanticsActions.GetTextLayoutResult)) emptyList() else null
+            else -> texts.read(info, node.config)
+        }
         val showsFieldText = textField != null && !textField.isPlaced && children.isEmpty() &&
             info.coordinates.size.isAbout(textField.text.size)
 
@@ -174,15 +187,15 @@ internal class ComposeHierarchyReader(
         when {
             showsFieldText -> {
                 textField!!.isPlaced = true
-                addText(textField.text, textField.node, origin, layer)
+                addText(textField, origin, layer)
             }
             !ownText.isNullOrEmpty() ->
                 layer.snapshot.content += Content.Text(ownText.map { it.copy(x = it.x + origin.x, baseline = it.baseline + origin.y) })
         }
         if (interopView != null) {
-            addView(interopView, info, origin, layer, if (mask == true) true else inherited.viewMask)
+            addView(interopView, info, origin, layer, if (mask == true || isPassword) true else inherited.viewMask)
         } else {
-            val passedOn = Inherited(mask, inherited.viewMask, textField)
+            val passedOn = Inherited(mask, inherited.viewMask, textField, isPassword)
             children.forEach { visit(it, layer, passedOn) }
         }
         simplify(first)
@@ -273,8 +286,8 @@ internal class ComposeHierarchyReader(
 
     // MARK: Contents
 
-    private fun addText(text: TextLayoutResult, node: SemanticsNode, origin: Offset, layer: Layer) {
-        val runs = ComposeTextReader.read(text, node.config, origin.x, origin.y)
+    private fun addText(field: TextField, origin: Offset, layer: Layer) {
+        val runs = ComposeTextReader.read(field.text, field.isPassword, origin.x, origin.y)
         if (runs.isNotEmpty()) layer.snapshot.content += Content.Text(runs)
     }
 

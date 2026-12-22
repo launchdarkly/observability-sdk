@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.semantics.SemanticsConfiguration
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.IntSize
 import java.util.WeakHashMap
 
@@ -29,7 +30,7 @@ internal class ComposeTextCache {
         }
 
         val layout = ComposeTextReader.layoutOf(config) ?: return null
-        val runs = ComposeTextReader.read(layout, config, 0f, 0f)
+        val runs = ComposeTextReader.read(layout, config.contains(SemanticsProperties.Password), 0f, 0f)
         entries[info] = Entry(modifiers, size, runs, now)
         return runs
     }

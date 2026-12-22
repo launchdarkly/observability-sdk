@@ -12,6 +12,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
@@ -23,6 +25,7 @@ import androidx.startup.InitializationProvider
 import androidx.test.core.app.ApplicationProvider
 import com.launchdarkly.observability.api.ldMask
 import com.launchdarkly.observability.api.ldUnmask
+import junit.framework.TestCase.assertEquals
 import junit.framework.TestCase.assertFalse
 import junit.framework.TestCase.assertTrue
 import okhttp3.mockwebserver.Dispatcher
@@ -45,7 +48,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 /** Records a screen as a view hierarchy, and checks what of it leaves the device. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(application = TestApplication::class, sdk = [34])
+// Tall enough for everything to have its full size.
+@Config(application = TestApplication::class, sdk = [34], qualifiers = "w400dp-h2000dp")
 class ViewHierarchyE2ETest {
 
     private val application = ApplicationProvider.getApplicationContext<Application>() as TestApplication
@@ -91,6 +95,17 @@ class ViewHierarchyE2ETest {
                                 Modifier.ldUnmask().semantics { password() },
                                 visualTransformation = PasswordVisualTransformation(),
                             )
+                            // A code field: what was typed is drawn by texts of their own.
+                            BasicTextField(
+                                "compose-secret-code",
+                                onValueChange = {},
+                                Modifier.ldUnmask().semantics { password() },
+                                decorationBox = { Row { Text("compose-secret-code"); Text("compose-secret-digit") } },
+                            )
+                            Column(Modifier.ldUnmask().semantics { password() }) {
+                                Text("compose-secret-in-password")
+                                BasicTextField("compose-secret-field-in-password", onValueChange = {})
+                            }
                         }
                     }
                 })
@@ -100,7 +115,8 @@ class ViewHierarchyE2ETest {
         for (visible in listOf("view-label", "view-button", "view-open-input", "compose-label", "compose-open-input")) {
             assertTrue("$visible is missing", sent.contains(visible, ignoreCase = true))
         }
-        assertFalse("Something secret was sent", sent.contains("secret-", ignoreCase = true))
+        val secrets = Regex("[\\w-]*secret-[\\w-]*", RegexOption.IGNORE_CASE).findAll(sent).map { it.value }.toSet()
+        assertEquals("Something secret was sent", emptySet<String>(), secrets)
         val placeholder = "background-color:rgba(120,120,128,0.16)"
         assertTrue("A view that draws itself is left out", sent.contains("width:101px;height:20px;$placeholder"))
         assertTrue(sent.contains("width:102px;height:20px;"))
