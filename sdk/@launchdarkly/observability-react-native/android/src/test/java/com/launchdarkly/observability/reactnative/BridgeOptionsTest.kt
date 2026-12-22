@@ -2,6 +2,7 @@ package com.launchdarkly.observability.reactnative
 
 import com.launchdarkly.observability.api.DEFAULT_UPLOAD_INTERVAL
 import com.launchdarkly.observability.api.ObservabilityOptions
+import com.launchdarkly.observability.replay.ReplayOptions
 import io.opentelemetry.api.common.AttributeKey
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -178,6 +179,17 @@ class BridgeOptionsTest {
         assertFalse(options.privacyProfile.maskWebViews)
         assertFalse(options.privacyProfile.maskText)
         assertFalse(options.privacyProfile.maskImageViews)
+    }
+
+    @Test
+    fun `replay capture mode is screenshots unless the view hierarchy is asked for`() {
+        assertEquals(
+            ReplayOptions.CaptureMode.viewHierarchy(),
+            BridgeOptions.replayOptions(mapOf("captureMode" to "viewHierarchy")).captureMode,
+        )
+        for (map in listOf(emptyMap(), mapOf("captureMode" to "image"), mapOf("captureMode" to "unknown"))) {
+            assertEquals(ReplayOptions.CaptureMode.image(), BridgeOptions.replayOptions(map).captureMode)
+        }
     }
 
     @Test

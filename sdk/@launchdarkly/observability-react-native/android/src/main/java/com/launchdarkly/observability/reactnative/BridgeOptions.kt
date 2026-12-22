@@ -105,8 +105,17 @@ internal object BridgeOptions {
                 minimumAlpha = privacy.number("minimumAlpha")?.toFloat()
                     ?: PrivacyProfile.DEFAULT_MINIMUM_ALPHA,
             ),
+            captureMode = captureMode(map["captureMode"]),
         )
     }
+
+    /** Anything but `'viewHierarchy'` keeps the native default, screenshots. */
+    fun captureMode(value: Any?): ReplayOptions.CaptureMode =
+        if (value == "viewHierarchy") {
+            ReplayOptions.CaptureMode.viewHierarchy()
+        } else {
+            ReplayOptions.CaptureMode.image()
+        }
 
     /**
      * Maps an OpenTelemetry severity number onto [ObservabilityOptions.LogLevel]. `0x7fffffff`

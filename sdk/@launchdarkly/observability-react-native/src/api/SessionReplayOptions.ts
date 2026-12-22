@@ -74,8 +74,7 @@ export interface SessionReplayOptions {
 	 */
 	sampleRate?: number
 	/**
-	 * How the screen is recorded. iOS only; Android always records screenshots, and web always
-	 * records the page.
+	 * How the screen is recorded. iOS and Android; ignored on web, which always records the page.
 	 * @default 'image'
 	 */
 	captureMode?: SessionReplayCaptureMode
