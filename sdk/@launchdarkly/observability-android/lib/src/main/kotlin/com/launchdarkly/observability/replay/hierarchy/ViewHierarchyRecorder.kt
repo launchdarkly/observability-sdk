@@ -68,13 +68,24 @@ internal class ViewHierarchyRecorder(
         val snapshots = mutableListOf<ViewSnapshot>()
         for (window in windows) {
             dimming(window, base)?.let { snapshots += it }
-            val x = (window.screenLeft - base.screenLeft).toFloat()
-            val y = (window.screenTop - base.screenTop).toFloat()
+            val (panX, panY) = panOf(window.rootView)
+            val x = window.screenLeft - base.screenLeft + panX
+            val y = window.screenTop - base.screenTop + panY
             val visit = pass.visitWindow(window.rootView, x, y) ?: continue
             if (visit.coversViewport) snapshots.clear()
             snapshots += visit.snapshot
         }
         return snapshots
+    }
+
+    /** How far the window's content is moved to keep a focused field above the keyboard (`adjustPan`). */
+    private fun panOf(root: View): Pair<Float, Float> {
+        val location = IntArray(2)
+        root.getLocationInWindow(location)
+        // Where the root's own transform puts it is counted with its frame.
+        val origin = FloatArray(2)
+        if (!root.matrix.isIdentity) root.matrix.mapPoints(origin)
+        return location[0] - root.left - origin[0] to location[1] - root.top - origin[1]
     }
 
     /** The shade a dialog puts over what is behind it. */
