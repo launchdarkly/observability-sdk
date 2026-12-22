@@ -50,6 +50,28 @@ struct ViewHierarchyReplayTests {
         #expect(!json.contains(">Orders<") && !json.contains("\"Orders\""))
     }
 
+    @Test("React Native text is recorded as text, unless it is masked")
+    func reactNativeText() async throws {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+        for (index, text) in ["visible text", "masked by id"].enumerated() {
+            let paragraph = FakeReactParagraph(frame: CGRect(x: 10, y: CGFloat(index) * 40, width: 200, height: 20))
+            paragraph.attributedText = NSAttributedString(string: text)
+            paragraph.accessibilityIdentifier = text
+            window.addSubview(paragraph)
+        }
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        CATransaction.flush()
+
+        let byId = try await Recording(privacy: .init(maskAccessibilityIdentifiers: ["masked by id"])).capture(window)
+        #expect(byId.contains("visible text"))
+        #expect(!byId.contains("masked by id"))
+
+        // How the React Native bridge applies `maskLabels`.
+        let byClass = try await Recording(privacy: .init(maskUIViews: [FakeReactParagraph.self])).capture(window)
+        #expect(!byClass.contains("visible text") && !byClass.contains("masked by id"))
+    }
+
     // MARK: Updates
 
     @Test("Updating the page step by step gives the same page as recording it from scratch")
@@ -199,6 +221,22 @@ struct ViewHierarchyReplayTests {
         try JSONSerialization.data(withJSONObject: fixture).write(to: directory.appendingPathComponent("fixture.json"))
     }
 }
+
+/// Stand-ins with the names and shape of React Native's own views, which this package does not link.
+@objc(RCTParagraphComponentView)
+private final class FakeReactParagraph: UIView {
+    @objc dynamic var attributedText: NSAttributedString?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        addSubview(FakeReactTextView(frame: bounds))
+    }
+
+    required init?(coder: NSCoder) { nil }
+}
+
+@objc(RCTParagraphTextView)
+private final class FakeReactTextView: UIView {}
 
 struct MaskedCase: CustomTestStringConvertible {
     var testDescription: String

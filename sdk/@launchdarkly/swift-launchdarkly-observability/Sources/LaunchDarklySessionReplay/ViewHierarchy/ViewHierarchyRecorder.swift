@@ -30,6 +30,8 @@ final class ViewHierarchyRecorder {
     private let policy: MaskingPolicy
     private let maskCollector: MaskCollector
     private let markerScanner = MarkerScanner()
+    /// React Native's `<Text>`, in apps that have it.
+    private let reactParagraphClass: AnyClass? = NSClassFromString("RCTParagraphComponentView")
     private var remainingNodes = 0
 
     init(privacySettings: PrivacySettings) {
@@ -312,7 +314,29 @@ final class ViewHierarchyRecorder {
 #if canImport(WebKit)
         if view is WKWebView { return Description(content: placeholder(for: size), children: .none) }
 #endif
-        return nil
+        return describeReactText(view)
+    }
+
+    /// React Native draws `<Text>` itself, in a view inside its paragraph view, which exposes the text for inspection.
+    /// Only the drawing view is described, so views nested in the text are still walked.
+    ///
+    /// The text's padding is not exposed, so it is centered vertically and starts at the left edge.
+    private func describeReactText(_ view: UIView) -> Description? {
+        let textKey = "attributedText"
+        guard let reactParagraphClass, let paragraph = view.superview, paragraph.isKind(of: reactParagraphClass),
+              NSStringFromClass(type(of: view)) == "RCTParagraphTextView",
+              paragraph.responds(to: NSSelectorFromString(textKey)),
+              let string = paragraph.value(forKey: textKey) as? NSAttributedString, string.length > 0
+        else { return nil }
+
+        let style = string.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+        return Description(content: .text(.init(
+            string: string.limited(to: Constants.maximumTextLength),
+            area: view.bounds,
+            lineBreakMode: .byTruncatingTail,
+            alignment: (style?.alignment ?? .natural).resolved(for: view),
+            verticalAlignment: .center,
+            traits: view.traitCollection)), children: .none)
     }
 
     private func describe(_ label: UILabel) -> Description {
