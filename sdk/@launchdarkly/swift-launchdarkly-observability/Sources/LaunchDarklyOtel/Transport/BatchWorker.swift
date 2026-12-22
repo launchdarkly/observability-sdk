@@ -130,12 +130,8 @@ public final actor BatchWorker {
         costInFlight -= cost
     }
     
-    /// Whether sending the same request again would be rejected again: a client error other than a timeout or too many
-    /// requests.
     static func isPermanentRejection(_ error: Error) -> Bool {
-        guard case NetworkError.httpStatus(let status, _) = error
-        else { return false }
-        return (400...499).contains(status) && status != 408 && status != 429
+        ErrorRecoverability.isPermanentRejection(error)
     }
 
     public func stop() async {

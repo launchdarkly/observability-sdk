@@ -49,6 +49,8 @@ actor RRWebEventGenerator {
     private var stats: SessionReplayStats?
     private let isDebug = false
     private var nodeIds: [ImageSignature: Int] = [:]
+    /// Set while the page the player shows is behind the captured one, until a keyframe can redraw all of it.
+    private var isAwaitingKeyframe = false
     
     init(log: OSLog, title: String, method _: SessionReplayOptions.CompressionMethod) {
         if isDebug {
@@ -65,6 +67,16 @@ actor RRWebEventGenerator {
         }
         
         return events
+    }
+    
+    /// Called when images were lost for good. Later frames build on them, so nothing is drawn until the next keyframe,
+    /// which goes out as a full snapshot.
+    func restartFromNextKeyframe() {
+        isAwaitingKeyframe = true
+        bodyId = nil
+        imageId = nil
+        knownKeyFrameId = nil
+        nodeIds.removeAll()
     }
     
     func generateWakeUpEvents(items: [EventQueueItem], appLaunchSignal: AppLaunchSignal? = nil, appLifecycleSignal: AppLifecycleSignal? = nil) -> [Event] {
@@ -126,6 +138,8 @@ actor RRWebEventGenerator {
         switch item.payload {
         case let payload as ImageItemPayload:
             let exportFrame = payload.exportFrame
+            guard exportFrame.isKeyframe || !isAwaitingKeyframe else { return }
+            isAwaitingKeyframe = false
             defer {
                 lastImageSize = exportFrame.originalSize
             }
