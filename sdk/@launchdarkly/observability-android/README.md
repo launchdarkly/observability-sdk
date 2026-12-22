@@ -580,6 +580,26 @@ not available for the environment — the SDK stops capturing for the rest of th
 `LDReplay.isEnabled` reports `false`. The next launch withholds screenshots until the backend accepts a
 session again, so a refusal is not permanent.
 
+#### Capture mode
+
+By default the screen is recorded as screenshots. `ReplayOptions.captureMode` can record the views themselves instead:
+
+```kotlin
+val sessionReplay = SessionReplay(
+    ReplayOptions(captureMode = ReplayOptions.CaptureMode.viewHierarchy())
+)
+```
+
+This sends the shapes, text and images on the screen once, and after that only what changes. It works for XML Views and
+Jetpack Compose, and follows the same masking rules. Before turning it on, note that:
+
+- Text your masking rules leave visible is stored as readable text rather than as pixels.
+- Masked content is never read. Passwords are not recorded, even in a view marked with `ldUnmask()`.
+- Content that only exists as pixels shows as a gray placeholder: views with their own `onDraw`, web pages, maps and
+  video. So do Compose layouts whose text is drawn by hand.
+- What a Compose `drawWithContent` or `drawWithCache` modifier draws around other content is left out.
+- `compression` does not apply. `imageQuality` applies to the photos on the screen.
+
 #### Image quality
 
 Use `ReplayOptions.imageQuality` to control JPEG encoding quality. It accepts values from `0.0`

@@ -22,7 +22,7 @@ class ReplayEventEncodingTest {
         val data = EventData(
             source = IncrementalSource.INPUT,
             type = MouseInteractions.DBL_CLICK,
-            texts = listOf("a", ""),
+            texts = listOf(TextMutation(7, "a"), TextMutation(8, "")),
             attributes = listOf(Attributes(), Attributes(id = 1, attributes = linkedMapOf("k" to "v"))),
             href = "h",
             width = 1,
@@ -35,11 +35,26 @@ class ReplayEventEncodingTest {
             y = -0.0,
         )
         assertEquals(
-            """{"type":3,"data":{"source":5,"type":4,"texts":["a",""],"attributes":[{},{"id":1,"attributes":{"k":"v"}}],""" +
+            """{"type":3,"data":{"source":5,"type":4,"texts":[{"id":7,"value":"a"},{"id":8,"value":""}],"attributes":[{},{"id":1,"attributes":{"k":"v"}}],""" +
                 """"href":"h","width":1,"height":2,"node":{"type":3,"name":"n","childNodes":[],"rootId":9,"id":10},"removes":[],""" +
                 """"adds":[{"parentId":3,"node":{"type":2,"tagName":"img","childNodes":[]}}],"id":3,"x":1.5,"y":-0.0},""" +
                 """"timestamp":9223372036854775807,"_sid":99}""",
             encode(Event(EventType.INCREMENTAL_SNAPSHOT, EventDataUnion.StandardEventData(data), Long.MAX_VALUE, 99))
+        )
+    }
+
+    @Test
+    fun `text and svg nodes are marked, and a removed attribute is null`() {
+        val data = EventData(
+            attributes = listOf(Attributes(id = 1, attributes = linkedMapOf("k" to null))),
+            node = EventNode(type = NodeType.ELEMENT, tagName = "svg", isSVG = true, id = 2, childNodes = listOf(
+                EventNode(type = NodeType.TEXT, textContent = "a \"b\"", id = 3)
+            )),
+        )
+        assertEquals(
+            """{"type":3,"data":{"attributes":[{"id":1,"attributes":{"k":null}}],"node":{"type":2,"tagName":"svg",""" +
+                """"isSVG":true,"childNodes":[{"type":3,"textContent":"a \"b\"","childNodes":[],"id":3}],"id":2}},"timestamp":1,"_sid":1}""",
+            encode(Event(EventType.INCREMENTAL_SNAPSHOT, EventDataUnion.StandardEventData(data), 1L, 1))
         )
     }
 

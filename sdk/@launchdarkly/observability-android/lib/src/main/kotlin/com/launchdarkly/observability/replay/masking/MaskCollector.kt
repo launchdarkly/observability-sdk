@@ -50,7 +50,10 @@ data class MaskContext(
     val globalMaskMatchers: List<MaskMatcher>,
     val minimumAlpha: Float = 0.02f,
     val tweens: TweenTransforms = TweenTransforms.none(),
-)
+) {
+    internal val rules = MaskRules(explicitMaskMatchers, explicitUnmaskMatchers, globalMaskMatchers)
+}
+
 /**
  * Collects sensitive screen areas that should be masked in session replay.
  *
@@ -273,8 +276,8 @@ class MaskCollector internal constructor(
      */
     private fun traverseNative(view: View, inherited: Boolean?, context: MaskContext, masks: MutableList<Mask>) {
         val target = NativeMaskTarget(view)
-        val resolvedExplicit = resolveExplicit(target, inherited, context)
-        if (shouldMask(target, resolvedExplicit, context)) {
+        val resolvedExplicit = context.rules.resolveExplicit(target, inherited)
+        if (context.rules.shouldMask(target, resolvedExplicit)) {
             target.mask(context)?.let { masks += it }
         }
 
@@ -303,12 +306,12 @@ class MaskCollector internal constructor(
         context: MaskContext,
         masks: MutableList<Mask>
     ) {
-        val resolvedExplicit = resolveExplicit(target, inherited, context)
+        val resolvedExplicit = context.rules.resolveExplicit(target, inherited)
 
         // See the stretch handling in [traverse]: a Compose scrollable distorts its content the
         // same way, and its semantics bounds are just as blind to it.
         inflatingStretch(ComposeStretchOverscroll.displacementIn(target.rootNode), masks) {
-            if (shouldMask(target, resolvedExplicit, context)) {
+            if (context.rules.shouldMask(target, resolvedExplicit)) {
                 target.mask(context)?.let { masks += it }
             }
 
@@ -322,55 +325,6 @@ class MaskCollector internal constructor(
                 traverseComposeNodes(childTarget, resolvedExplicit, context, masks)
             }
         }
-    }
-
-    /**
-     * Combines the target's own explicit signal with [inherited] from ancestors and returns the
-     * resolved-explicit state for this target. The result is what gets propagated to descendants
-     * — global-matcher matches are deliberately not part of this state.
-     *
-     * @param target the target whose explicit state we're resolving.
-     * @param inherited resolved-explicit state from the nearest ancestor.
-     * @param context provides the [MaskContext.explicitMaskMatchers] consulted during resolution.
-     * @return `true` for resolved mask, `false` for resolved unmask, `null` when no explicit
-     *     signal applies.
-     */
-    private fun resolveExplicit(target: MaskTarget, inherited: Boolean?, context: MaskContext): Boolean? {
-        if (inherited == true) return true
-        val ownExplicit = explicitOf(target, context)
-        return ownExplicit ?: inherited
-    }
-
-    /**
-     * The target's *own* explicit signal, ignoring ancestors. Per-view markers
-     * ([MaskTarget.hasLDMask] / [MaskTarget.hasLDUnmask]) and any
-     * [MaskContext.explicitMaskMatchers] / [MaskContext.explicitUnmaskMatchers] entry that
-     * matches all count as explicit signals; mask wins over unmask if both are present on the
-     * same target.
-     *
-     * @param target the target to inspect.
-     * @param context provides the explicit-mask and explicit-unmask matcher lists.
-     * @return `true` for explicit mask, `false` for explicit unmask, `null` for no signal.
-     */
-    private fun explicitOf(target: MaskTarget, context: MaskContext): Boolean? = when {
-        target.hasLDMask() -> true
-        context.explicitMaskMatchers.any { it.isMatch(target) } -> true
-        target.hasLDUnmask() -> false
-        context.explicitUnmaskMatchers.any { it.isMatch(target) } -> false
-        else -> null
-    }
-
-    /**
-     * Decides whether to emit a mask for [target] given its [resolvedExplicit] state. Falls
-     * through to [MaskContext.globalMaskMatchers] only when no explicit signal applies to the
-     * target or any of its ancestors.
-     *
-     * @param target the target being evaluated.
-     * @param resolvedExplicit value returned by [resolveExplicit].
-     * @param context provides [MaskContext.globalMaskMatchers].
-     */
-    private fun shouldMask(target: MaskTarget, resolvedExplicit: Boolean?, context: MaskContext): Boolean {
-        return resolvedExplicit ?: context.globalMaskMatchers.any { it.isMatch(target) }
     }
 
     /**

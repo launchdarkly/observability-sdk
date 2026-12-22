@@ -18,6 +18,8 @@ import com.launchdarkly.observability.replay.RRWebIncrementalSource
 import com.launchdarkly.observability.replay.RRWebMouseInteraction
 import com.launchdarkly.observability.replay.capture.ExportFrame
 import com.launchdarkly.observability.replay.capture.ImageSignature
+import com.launchdarkly.observability.replay.hierarchy.HierarchyFrame
+import com.launchdarkly.observability.replay.hierarchy.ReplayPage
 import com.launchdarkly.observability.json.JsonByteWriter
 
 /**
@@ -30,7 +32,7 @@ class RRWebEventGenerator(
     private val title: String
 ) {
     companion object {
-        private const val RRWEB_DOCUMENT_PADDING = 11
+        internal const val RRWEB_DOCUMENT_PADDING = 11
         private const val RRWEB_INITIAL_NODE_ID = 16
         private const val DOM_HTML = "html"
         private const val DOM_HEAD = "head"
@@ -39,6 +41,7 @@ class RRWebEventGenerator(
         private const val DOM_LANG_EN = "en"
         private const val DOM_STYLE = "style"
         private const val DOM_BODY_STYLE = "position:relative;"
+        private const val DOM_HIERARCHY_BODY_STYLE = "position:relative;margin:0;"
         private const val CLICK_SELECTOR_FALLBACK = "view"
     }
 
@@ -54,8 +57,10 @@ class RRWebEventGenerator(
     private var bodyNodeId: Int? = null
     private var knownKeyFrameId: Int? = null
     private val nodeIds = mutableMapOf<ImageSignature, Int>()
+    /** What the player shows in view hierarchy mode; `null` in image mode. */
+    private var hierarchyPage: ReplayPage? = null
 
-    data class State(
+    data class State internal constructor(
         val lastSid: Int = 0,
         val generatingCanvasSize: Int = 0,
         val lastNodeId: Int = RRWEB_INITIAL_NODE_ID,
@@ -63,6 +68,7 @@ class RRWebEventGenerator(
         val bodyNodeId: Int? = null,
         val knownKeyFrameId: Int? = null,
         val nodeIds: Map<ImageSignature, Int> = emptyMap(),
+        internal val hierarchyPage: ReplayPage? = null,
     )
 
     private fun nextSid(): Int {
@@ -156,6 +162,7 @@ class RRWebEventGenerator(
         bodyNodeId = bodyNodeId,
         knownKeyFrameId = knownKeyFrameId,
         nodeIds = nodeIds.toMap(),
+        hierarchyPage = hierarchyPage,
     )
 
     fun restoreState(state: State) {
@@ -167,6 +174,7 @@ class RRWebEventGenerator(
         knownKeyFrameId = state.knownKeyFrameId
         nodeIds.clear()
         nodeIds.putAll(state.nodeIds)
+        hierarchyPage = state.hierarchyPage
     }
 
     /**
@@ -190,18 +198,9 @@ class RRWebEventGenerator(
         val eventBatch = mutableListOf<Event>()
         knownKeyFrameId = exportFrame.keyFrameId
 
-        val metaEvent = Event(
-            type = EventType.META,
-            timestamp = exportFrame.timestamp,
-            sid = nextSid(),
-            data = EventDataUnion.StandardEventData(
-                EventData(
-                    width = exportFrame.originalSize.width + RRWEB_DOCUMENT_PADDING * 2,
-                    height = exportFrame.originalSize.height + RRWEB_DOCUMENT_PADDING * 2,
-                    )
-            ),
+        eventBatch.add(
+            metaEvent(exportFrame.originalSize.width, exportFrame.originalSize.height, exportFrame.timestamp)
         )
-        eventBatch.add(metaEvent)
 
         lastNodeId = 0
         var totalCanvasSize = 0
@@ -215,72 +214,157 @@ class RRWebEventGenerator(
         }
         val htmlNodeId = nextNodeId()
 
-        val snapshotEvent = Event(
-            type = EventType.FULL_SNAPSHOT,
+        val snapshotEvent = snapshotEvent(
+            documentId = documentNodeId,
+            htmlId = htmlNodeId,
+            headId = headNodeId,
+            bodyId = currentBodyNodeId,
+            bodyStyle = DOM_BODY_STYLE,
+            bodyChildren = tileNodes,
             timestamp = exportFrame.timestamp,
-            sid = nextSid(),
-            data = EventDataUnion.StandardEventData(
-                EventData(
-                    node = EventNode(
-                        id = documentNodeId,
-                        type = NodeType.DOCUMENT,
-                        childNodes = listOf(
-                            EventNode(
-                                id = htmlNodeId,
-                                type = NodeType.ELEMENT,
-                                tagName = DOM_HTML,
-                                attributes = mapOf(DOM_LANG to DOM_LANG_EN),
-                                childNodes = listOf(
-                                    EventNode(
-                                        id = headNodeId,
-                                        type = NodeType.ELEMENT,
-                                        tagName = DOM_HEAD,
-                                        attributes = emptyMap(),
-                                    ),
-                                    EventNode(
-                                        id = currentBodyNodeId,
-                                        type = NodeType.ELEMENT,
-                                        tagName = DOM_BODY,
-                                        attributes = mapOf(DOM_STYLE to DOM_BODY_STYLE),
-                                        childNodes = tileNodes
-                                    )
-                                )
-                            )
-                        ),
-                    ),
-                )
-            ),
         )
 
         imageNodeId = tileNodes.firstOrNull()?.id
         bodyNodeId = currentBodyNodeId
+        hierarchyPage = null
         accumulatedCanvasSize = totalCanvasSize + canvasDrawEntourage
         eventBatch.add(snapshotEvent)
-
-        val viewportEvent = Event(
-            type = EventType.CUSTOM,
-            timestamp = exportFrame.timestamp,
-            sid = nextSid(),
-            data = EventDataUnion.CustomEventDataWrapper(
-                mapOf(
-                    "tag" to RRWebCustomDataTag.VIEWPORT.wireValue,
-                    "payload" to mapOf(
-                        "width" to exportFrame.originalSize.width,
-                        "height" to exportFrame.originalSize.height,
-                        "availWidth" to exportFrame.originalSize.width,
-                        "availHeight" to exportFrame.originalSize.height,
-                        "colorDepth" to 30,
-                        "pixelDepth" to 30,
-                        "orientation" to exportFrame.orientation,
-                    ),
-                )
+        eventBatch.add(
+            viewportEvent(
+                exportFrame.originalSize.width,
+                exportFrame.originalSize.height,
+                exportFrame.orientation,
+                exportFrame.timestamp,
             )
         )
-        eventBatch.add(viewportEvent)
 
         return eventBatch
     }
 
+    private fun metaEvent(width: Int, height: Int, timestamp: Long) = Event(
+        type = EventType.META,
+        timestamp = timestamp,
+        sid = nextSid(),
+        data = EventDataUnion.StandardEventData(
+            EventData(
+                width = width + RRWEB_DOCUMENT_PADDING * 2,
+                height = height + RRWEB_DOCUMENT_PADDING * 2,
+            )
+        ),
+    )
+
+    private fun snapshotEvent(
+        documentId: Int,
+        htmlId: Int,
+        headId: Int,
+        bodyId: Int,
+        bodyStyle: String,
+        bodyChildren: List<EventNode>,
+        timestamp: Long,
+    ): Event {
+        val head = EventNode(id = headId, type = NodeType.ELEMENT, tagName = DOM_HEAD, attributes = emptyMap())
+        val body = EventNode(
+            id = bodyId,
+            type = NodeType.ELEMENT,
+            tagName = DOM_BODY,
+            attributes = mapOf(DOM_STYLE to bodyStyle),
+            childNodes = bodyChildren,
+        )
+        val html = EventNode(
+            id = htmlId,
+            type = NodeType.ELEMENT,
+            tagName = DOM_HTML,
+            attributes = mapOf(DOM_LANG to DOM_LANG_EN),
+            childNodes = listOf(head, body),
+        )
+        val document = EventNode(id = documentId, type = NodeType.DOCUMENT, childNodes = listOf(html))
+        return Event(
+            type = EventType.FULL_SNAPSHOT,
+            timestamp = timestamp,
+            sid = nextSid(),
+            data = EventDataUnion.StandardEventData(EventData(node = document)),
+        )
+    }
+
+    private fun viewportEvent(width: Int, height: Int, orientation: Int, timestamp: Long) = Event(
+        type = EventType.CUSTOM,
+        timestamp = timestamp,
+        sid = nextSid(),
+        data = EventDataUnion.CustomEventDataWrapper(
+            mapOf(
+                "tag" to RRWebCustomDataTag.VIEWPORT.wireValue,
+                "payload" to mapOf(
+                    "width" to width,
+                    "height" to height,
+                    "availWidth" to width,
+                    "availHeight" to height,
+                    "colorDepth" to 30,
+                    "pixelDepth" to 30,
+                    "orientation" to orientation,
+                ),
+            )
+        )
+    )
+
+    /**
+     * Events that take the player to [frame]: only what changed since the last one, or `null` when that takes a full
+     * snapshot from [generateHierarchyFullEvents].
+     */
+    internal fun generateHierarchyIncrementalEvents(frame: HierarchyFrame): List<Event>? {
+        val update = hierarchyPage?.update(frame.root, ::nextNodeId) ?: return null
+        val changes = update.changes
+        hierarchyPage = update.page
+        if (changes.isEmpty) return emptyList()
+
+        accumulatedCanvasSize += changes.estimatedByteCount
+        return listOf(
+            Event(
+                type = EventType.INCREMENTAL_SNAPSHOT,
+                timestamp = frame.timestamp,
+                sid = nextSid(),
+                data = EventDataUnion.StandardEventData(
+                    EventData(
+                        source = IncrementalSource.MUTATION,
+                        texts = changes.texts,
+                        attributes = changes.attributes,
+                        removes = changes.removes,
+                        adds = changes.adds,
+                    )
+                ),
+            )
+        )
+    }
+
+    /** Events that draw [frame] from scratch. */
+    internal fun generateHierarchyFullEvents(frame: HierarchyFrame): List<Event> {
+        nodeIds.clear()
+        knownKeyFrameId = null
+        val metaEvent = metaEvent(frame.width, frame.height, frame.timestamp)
+
+        lastNodeId = 0
+        val documentId = nextNodeId()
+        val headId = nextNodeId()
+        val currentBodyId = nextNodeId()
+        val start = ReplayPage.start(frame.root, ::nextNodeId)
+        val snapshotEvent = snapshotEvent(
+            documentId = documentId,
+            htmlId = nextNodeId(),
+            headId = headId,
+            bodyId = currentBodyId,
+            bodyStyle = DOM_HIERARCHY_BODY_STYLE,
+            bodyChildren = listOf(start.node),
+            timestamp = frame.timestamp,
+        )
+        hierarchyPage = start.page
+        imageNodeId = start.page.rootId
+        bodyNodeId = currentBodyId
+        accumulatedCanvasSize = start.estimatedByteCount
+        return listOf(
+            metaEvent,
+            snapshotEvent,
+            viewportEvent(frame.width, frame.height, frame.orientation, frame.timestamp),
+        )
+    }
 
     /**
      * Generates events for a touch interaction.

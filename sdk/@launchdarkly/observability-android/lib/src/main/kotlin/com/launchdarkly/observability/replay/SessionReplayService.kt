@@ -12,12 +12,14 @@ import com.launchdarkly.observability.client.AppLifecycleSignal
 import com.launchdarkly.observability.client.ObservabilityContext
 import com.launchdarkly.observability.coroutines.DispatcherProviderHolder
 import com.launchdarkly.observability.replay.capture.CaptureManager
+import com.launchdarkly.observability.replay.capture.FrameSource
+import com.launchdarkly.observability.replay.capture.HierarchyFrameSource
 import com.launchdarkly.observability.replay.capture.ImageCaptureService
 import com.launchdarkly.observability.replay.capture.ImageCaptureServicing
+import com.launchdarkly.observability.replay.capture.ImageFrameSource
 import com.launchdarkly.observability.replay.exporter.AppLifecycleItemPayload
 import com.launchdarkly.observability.replay.exporter.AppLaunchItemPayload
 import com.launchdarkly.observability.replay.exporter.IdentifyItemPayload
-import com.launchdarkly.observability.replay.exporter.ImageItemPayload
 import com.launchdarkly.observability.replay.exporter.InteractionItemPayload
 import com.launchdarkly.observability.replay.exporter.ClickItemPayload
 import com.launchdarkly.observability.replay.exporter.NavigateItemPayload
@@ -47,7 +49,8 @@ import kotlin.coroutines.cancellation.CancellationException
  *
  * @param options Configuration options for replay behavior including privacy settings and capture interval
  * @param observabilityContext Shared context provided by the Observability plugin
- * @param imageCaptureService Optional capture implementation. Defaults to [ImageCaptureService].
+ * @param imageCaptureService Optional capture implementation. Defaults to [ImageCaptureService]. Providing one always records
+ *   images, whatever [ReplayOptions.captureMode] is.
  *
  * @sample
  * ```kotlin
@@ -135,9 +138,7 @@ class SessionReplayService(
         captureManager = CaptureManager(
             sessionManager = sm,
             options = options,
-            logger = observabilityContext.logger,
-            imageCaptureService = imageCaptureService
-                ?: ImageCaptureService(options, logger),
+            frameSource = makeFrameSource(),
         )
         val density = observabilityContext.application.resources.displayMetrics.density.toDouble()
         interactionSource = InteractionSource(sm, options.scale, density)
@@ -208,12 +209,20 @@ class SessionReplayService(
         return true
     }
 
+    private fun makeFrameSource(): FrameSource {
+        if (options.captureMode is ReplayOptions.CaptureMode.ViewHierarchy) {
+            if (imageCaptureService == null) return HierarchyFrameSource(options, logger)
+            logger.warn("The view hierarchy cannot be recorded with a custom image capture service. Recording images instead.")
+        }
+        return ImageFrameSource(options, imageCaptureService ?: ImageCaptureService(options, logger))
+    }
+
     private fun startCollectors() {
-        // Images collector
+        // Frames collector
         instrumentationScope.launch {
             captureManager?.captureFlow?.collect { capture ->
                 if (!_isRunning.value) return@collect
-                eventQueue.send(ImageItemPayload(capture))
+                eventQueue.send(capture)
             }
         }
 

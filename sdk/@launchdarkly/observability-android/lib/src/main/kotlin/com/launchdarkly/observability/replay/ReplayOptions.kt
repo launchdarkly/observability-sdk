@@ -11,9 +11,10 @@ package com.launchdarkly.observability.replay
  *   true. Values less than or equal to zero never start; values greater than or equal to one always
  *   start. The decision is made once per enable cycle and reset when replay is stopped.
  * @property enabled controls whether session replay starts capturing immediately on initialization
- * @property compression compression strategy for frame export
+ * @property compression compression strategy for frame export. Only used by [CaptureMode.Image].
  * @property imageQuality JPEG encoding quality from `0.0` (lowest quality) to `1.0` (highest
  *   quality). Values outside this range are clamped. Defaults to `0.3`.
+ * @property captureMode how the screen is recorded. Defaults to [CaptureMode.Image].
  */
 data class ReplayOptions(
     val enabled: Boolean = true,
@@ -25,8 +26,38 @@ data class ReplayOptions(
     val scale: Double? = 1.0,
     val compression: CompressionMethod = CompressionMethod.OverlayTiles(),
     val imageQuality: Double = 0.3,
+    val captureMode: CaptureMode = CaptureMode.Image,
     // TODO O11Y-623 - Add storage options
 ) {
+    /** How the screen is recorded. */
+    sealed class CaptureMode {
+        /** Screenshots, with masks drawn over them. */
+        data object Image : CaptureMode()
+
+        /**
+         * The views themselves: their shapes, text and images, sent once and then updated as they change. Works for
+         * Android Views and Jetpack Compose. Text the privacy settings leave visible is stored as readable text rather
+         * than as pixels.
+         *
+         * Content that only exists as pixels, such as custom drawing, video, maps and web pages, shows as a placeholder.
+         */
+        class ViewHierarchy : CaptureMode() {
+            override fun equals(other: Any?): Boolean = other is ViewHierarchy
+            override fun hashCode(): Int = javaClass.hashCode()
+            override fun toString(): String = "ViewHierarchy"
+        }
+
+        companion object {
+            /** Java-friendly accessor for [Image]. */
+            @JvmStatic
+            fun image(): CaptureMode = Image
+
+            /** Java-friendly factory for [ViewHierarchy]. */
+            @JvmStatic
+            fun viewHierarchy(): CaptureMode = ViewHierarchy()
+        }
+    }
+
     sealed class CompressionMethod {
         data object ScreenImage : CompressionMethod()
         data class OverlayTiles(
@@ -74,6 +105,7 @@ data class ReplayOptions(
         fun scale(scale: Double?) = apply { options = options.copy(scale = scale) }
         fun compression(compression: CompressionMethod) = apply { options = options.copy(compression = compression) }
         fun imageQuality(imageQuality: Double) = apply { options = options.copy(imageQuality = imageQuality) }
+        fun captureMode(captureMode: CaptureMode) = apply { options = options.copy(captureMode = captureMode) }
 
         fun build() = options
     }

@@ -160,6 +160,8 @@ internal object LegacyAnimationSampler {
  * geometry doesn't depend on `android.graphics.Matrix` beyond reading a view's own matrix.
  */
 internal class Transform3(private val v: FloatArray) {
+    /** In [Matrix.getValues] order. */
+    val values: FloatArray get() = v
 
     /** `this` followed, in local space, by [other]; the same as `Matrix.preConcat`. */
     operator fun times(other: Transform3): Transform3 {

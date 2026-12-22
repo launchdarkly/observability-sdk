@@ -140,6 +140,10 @@ class SessionReplayExporter(
                             handleCapture(payload.capture, eventsBySession, sessionsNeedingInit)
                         }
 
+                        is HierarchyItemPayload -> {
+                            handleHierarchy(payload, eventsBySession, sessionsNeedingInit)
+                        }
+
                         is InteractionItemPayload -> {
                             val interaction = payload.interaction
                             val events = eventGenerator.generateInteractionEvents(interaction)
@@ -378,5 +382,24 @@ class SessionReplayExporter(
             val events = eventGenerator.generateCaptureIncrementalEvents(capture)
             eventsBySession.getOrPut(capture.session) { mutableListOf() }.addAll(events)
         }
+    }
+
+    private fun handleHierarchy(
+        payload: HierarchyItemPayload,
+        eventsBySession: MutableMap<String, MutableList<Event>>,
+        sessionsNeedingInit: MutableSet<String>,
+    ) {
+        val frame = payload.frame
+        if (payload.sessionId != lastCaptureState.sessionId) {
+            sessionsNeedingInit.add(payload.sessionId)
+        }
+
+        val captureState = LastCaptureState(sessionId = payload.sessionId, height = frame.height, width = frame.width)
+        // The limit image mode has on how much the player accumulates between full snapshots.
+        val canUpdate = captureState == lastCaptureState && eventGenerator.accumulatedCanvasSize < canvasBufferLimit
+        val events = (if (canUpdate) eventGenerator.generateHierarchyIncrementalEvents(frame) else null)
+            ?: eventGenerator.generateHierarchyFullEvents(frame)
+        lastCaptureState = captureState
+        eventsBySession.getOrPut(payload.sessionId) { mutableListOf() }.addAll(events)
     }
 }

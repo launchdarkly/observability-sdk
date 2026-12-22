@@ -35,4 +35,13 @@ class ReplayOptionsTest {
         assertEquals(0.75, ReplayOptions(imageQuality = 0.75).imageQuality)
         assertEquals(0.75, ReplayOptions.builder().imageQuality(0.75).build().imageQuality)
     }
+
+    @Test
+    fun `images are recorded unless the view hierarchy is asked for`() {
+        assertEquals(ReplayOptions.CaptureMode.Image, ReplayOptions().captureMode)
+        assertEquals(ReplayOptions.CaptureMode.Image, ReplayOptions.builder().build().captureMode)
+
+        val mode = ReplayOptions.CaptureMode.viewHierarchy()
+        assertEquals(mode, ReplayOptions.builder().captureMode(mode).build().captureMode)
+    }
 }
