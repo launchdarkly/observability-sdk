@@ -2,6 +2,7 @@ package com.launchdarkly.observability.replay.capture
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
@@ -12,7 +13,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import androidx.annotation.RequiresApi
-import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withTranslation
 import com.launchdarkly.observability.context.ObserveLogger
 import com.launchdarkly.observability.coroutines.DispatcherProviderHolder
@@ -30,6 +30,7 @@ import kotlin.coroutines.resume
 class ImageCaptureService(
     private val options: ReplayOptions,
     private val logger: ObserveLogger,
+    override val bitmapPool: BitmapPool = BitmapPool(),
 ) : ImageCaptureServicing {
     data class RawFrame(
         val bitmap: Bitmap,
@@ -73,7 +74,6 @@ class ImageCaptureService(
                 return@withContext null
             }
 
-            // TODO: O11Y-625 - optimize memory allocations
             // TODO: O11Y-625 - see if holding bitmap is more efficient than base64 encoding immediately after compression
             // TODO: O11Y-628 - use captureQuality option for scaling and adjust this bitmap accordingly, may need to investigate power of 2 rounding for performance
 
@@ -137,7 +137,7 @@ class ImageCaptureService(
                     val mergedMasks = maskApplier.mergeMasksMap(beforeMasks, afterMasks)
                         ?: run {
                             // Mask instability is expected during animations/scrolling; ensure we always
-                            // recycle already-captured bitmaps before bailing out to avoid native OOM.
+                            // release already-captured bitmaps before bailing out to avoid native OOM.
                             return@withContext null
                         }
 
@@ -156,13 +156,11 @@ class ImageCaptureService(
                                 drawBitmap(res.bitmap, 0f, 0f, null)
                                 mergedMasks[i]?.let { maskApplier.drawMasks(canvas, it, scaleFactor = scaleFactor) }
                             }
-                            if (!res.bitmap.isRecycled) {
-                                res.bitmap.recycle()
-                            }
+                            bitmapPool.release(res.bitmap)
                         }
                     }
 
-                    // Keep base bitmap alive after leaving this scope; all others are recycled in finally.
+                    // Keep base bitmap alive after leaving this scope; all others are released in finally.
                     captureResults[0] = null
                     RawFrame(
                         bitmap = baseResult.bitmap,
@@ -171,16 +169,14 @@ class ImageCaptureService(
                     )
                 }
             } finally {
-                recycleCaptureResults(captureResults)
+                releaseCaptureResults(captureResults)
             }
         }
 
-    private fun recycleCaptureResults(captureResults: List<CaptureResult?>) {
+    private fun releaseCaptureResults(captureResults: List<CaptureResult?>) {
         for (res in captureResults) {
             val bitmap = res?.bitmap ?: continue
-            if (!bitmap.isRecycled) {
-                bitmap.recycle()
-            }
+            bitmapPool.release(bitmap)
         }
     }
 
@@ -253,7 +249,7 @@ class ImageCaptureService(
                     bitmap,
                     { copyResult ->
                         if (!continuation.isActive) {
-                            bitmap.recycle()
+                            bitmapPool.release(bitmap)
                             return@request
                         }
                         if (copyResult == PixelCopy.SUCCESS) {
@@ -271,9 +267,7 @@ class ImageCaptureService(
         }
 
         if (result == null) {
-            if (!bitmap.isRecycled) {
-                bitmap.recycle()
-            }
+            bitmapPool.release(bitmap)
             return null
         }
 
@@ -318,12 +312,10 @@ class ImageCaptureService(
             val height = scaleCoordinate(surfaceView.height.toFloat(), scaleFactor)
             if (width <= 0 || height <= 0) continue
 
-            val surfaceBitmap = createBitmap(width, height)
+            val surfaceBitmap = bitmapPool.acquire(width, height)
             val captured = pixelCopySurfaceView(surfaceView, surfaceBitmap)
             if (captured == null) {
-                if (!surfaceBitmap.isRecycled) {
-                    surfaceBitmap.recycle()
-                }
+                bitmapPool.release(surfaceBitmap)
                 continue
             }
 
@@ -337,9 +329,7 @@ class ImageCaptureService(
             try {
                 canvas.drawBitmap(captured, dx, dy, null)
             } finally {
-                if (!captured.isRecycled) {
-                    captured.recycle()
-                }
+                bitmapPool.release(captured)
             }
         }
     }
@@ -356,7 +346,7 @@ class ImageCaptureService(
                 bitmap,
                 { copyResult ->
                     if (!continuation.isActive) {
-                        if (!bitmap.isRecycled) bitmap.recycle()
+                        bitmapPool.release(bitmap)
                         return@request
                     }
                     if (copyResult == PixelCopy.SUCCESS) {
@@ -395,6 +385,7 @@ class ImageCaptureService(
         scaleFactor: Double
     ): Bitmap? {
         val bitmap = createBitmapForView(view, scaleFactor) ?: return null
+        bitmap.eraseColor(Color.TRANSPARENT)
 
         val canvas = Canvas(bitmap)
         canvas.save()
@@ -410,7 +401,7 @@ class ImageCaptureService(
             view.draw(canvas)
         } catch (t: Throwable) {
             logger.warn("Failed to draw Canvas. This view might be better processed by PixelCopy", t)
-            bitmap.recycle()
+            bitmapPool.release(bitmap)
             return null
         } finally {
             canvas.restore()
@@ -426,6 +417,6 @@ class ImageCaptureService(
             logger.warn("Cannot draw view with zero dimensions: ${view.width}x${view.height}")
             return null
         }
-        return createBitmap(width, height)
+        return bitmapPool.acquire(width, height)
     }
 }

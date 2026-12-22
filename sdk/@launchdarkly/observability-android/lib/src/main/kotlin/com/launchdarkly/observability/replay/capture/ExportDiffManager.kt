@@ -9,12 +9,18 @@ class ExportDiffManager(
     private val compression: ReplayOptions.CompressionMethod,
     private val scale: Double = 1.0,
     imageQuality: Double = 0.3,
-    private val tileDiffManager: TileDiffManager = TileDiffManager(compression = compression, scale = scale),
+    private val bitmapPool: BitmapPool = BitmapPool(),
+    private val tileDiffManager: TileDiffManager = TileDiffManager(
+        compression = compression,
+        scale = scale,
+        bitmapPool = bitmapPool,
+    ),
 ) {
     private val currentImages = mutableListOf<ExportFrame.RemoveImage>()
     private val currentImagesIndex = mutableMapOf<ImageSignature, Int>()
     private val lock = Any()
     private val format = ExportFrame.ExportFormat.Jpeg(quality = imageQuality.toFloat())
+    private val compressedImageStream = CompressedImageStream()
 
     private var keyFrameId = 0
 
@@ -57,8 +63,12 @@ class ExportDiffManager(
                 } else {
                     for (tile in tiledFrame.tiles) {
                         val addImage =
-                            tile.bitmap.asExportedImage(format = format, rect = tile.rect, imageSignature = signature)
-                                ?: return null
+                            tile.bitmap.asExportedImage(
+                                format = format,
+                                rect = tile.rect,
+                                imageSignature = signature,
+                                outputStream = compressedImageStream,
+                            ) ?: return null
                         adds.add(addImage)
                         currentImages.add(
                             ExportFrame.RemoveImage(
@@ -72,8 +82,12 @@ class ExportDiffManager(
             } else {
                 for (tile in tiledFrame.tiles) {
                     val imageSignature = tiledFrame.imageSignature
-                    val addImage = tile.bitmap.asExportedImage(format = format, rect = tile.rect, imageSignature = imageSignature)
-                        ?: return null
+                    val addImage = tile.bitmap.asExportedImage(
+                        format = format,
+                        rect = tile.rect,
+                        imageSignature = imageSignature,
+                        outputStream = compressedImageStream,
+                    ) ?: return null
                     adds.add(addImage)
                     if (imageSignature != null) {
                         currentImages.add(
@@ -106,7 +120,7 @@ class ExportDiffManager(
                 session = session,
             )
         } finally {
-            tiledFrame.recycleBitmaps()
+            tiledFrame.releaseBitmaps(bitmapPool)
         }
     }
 }
@@ -115,35 +129,33 @@ private fun Bitmap.asExportedImage(
     format: ExportFrame.ExportFormat,
     rect: IntRect,
     imageSignature: ImageSignature?,
+    outputStream: CompressedImageStream,
 ): ExportFrame.AddImage? {
-    val outputStream = CompressedImageStream()
-    return try {
-        val compressionOk = when (format) {
-            ExportFrame.ExportFormat.Png -> compress(Bitmap.CompressFormat.PNG, 100, outputStream)
-            is ExportFrame.ExportFormat.Jpeg -> compress(
-                Bitmap.CompressFormat.JPEG,
-                (format.quality * 100).toInt().coerceIn(0, 100),
-                outputStream
-            )
-            is ExportFrame.ExportFormat.Webp -> compress(
-                Bitmap.CompressFormat.WEBP,
-                format.quality.coerceIn(0, 100),
-                outputStream
-            )
-        }
-        if (!compressionOk) {
-            return null
-        }
-        ExportFrame.AddImage(
-            imageBase64 = outputStream.toBase64(),
-            rect = rect,
-            imageSignature = imageSignature,
+    outputStream.reset()
+    val compressionOk = when (format) {
+        ExportFrame.ExportFormat.Png -> compress(Bitmap.CompressFormat.PNG, 100, outputStream)
+        is ExportFrame.ExportFormat.Jpeg -> compress(
+            Bitmap.CompressFormat.JPEG,
+            (format.quality * 100).toInt().coerceIn(0, 100),
+            outputStream
         )
-    } finally {
-        outputStream.close()
+        is ExportFrame.ExportFormat.Webp -> compress(
+            Bitmap.CompressFormat.WEBP,
+            format.quality.coerceIn(0, 100),
+            outputStream
+        )
     }
+    if (!compressionOk) {
+        return null
+    }
+    return ExportFrame.AddImage(
+        imageBase64 = outputStream.toBase64(),
+        rect = rect,
+        imageSignature = imageSignature,
+    )
 }
 
+/** Reused across frames so its buffer, once grown to fit a frame, is not reallocated per tile. */
 private class CompressedImageStream : ByteArrayOutputStream() {
     /** The bytes written so far as base64 ASCII, encoded from the stream's own buffer rather than a copy of it. */
     fun toBase64(): ByteArray = Base64.encode(buf, 0, count, Base64.NO_WRAP)

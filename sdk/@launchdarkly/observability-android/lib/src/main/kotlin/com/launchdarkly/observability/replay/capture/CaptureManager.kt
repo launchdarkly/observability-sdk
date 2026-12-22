@@ -33,4 +33,12 @@ internal class CaptureManager(
         val payload = frameSource.captureFrame(sessionId = sessionManager::getSessionId) ?: return
         _captureEventFlow.emit(payload)
     }
+
+    /**
+     * Frees the bitmaps kept for reuse between captures. Call while capture is paused; the next
+     * capture allocates them again.
+     */
+    fun releaseCachedBitmaps() {
+        frameSource.releaseCachedBitmaps()
+    }
 }

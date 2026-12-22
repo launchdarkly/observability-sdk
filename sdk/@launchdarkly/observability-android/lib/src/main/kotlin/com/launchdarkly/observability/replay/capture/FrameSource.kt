@@ -18,17 +18,24 @@ internal interface FrameSource {
      * @return what to queue, or `null` when there is nothing new to send.
      */
     suspend fun captureFrame(sessionId: () -> String): EventQueueItemPayload?
+
+    /** Frees the bitmaps kept for reuse between captures, if there are any. */
+    fun releaseCachedBitmaps() = Unit
 }
 
 internal class ImageFrameSource(
     options: ReplayOptions,
     private val captureService: ImageCaptureServicing,
 ) : FrameSource {
+    private val bitmapPool = captureService.bitmapPool ?: BitmapPool()
     private val exportDiffManager = ExportDiffManager(
         compression = options.compression,
         scale = options.scale ?: 1.0,
         imageQuality = options.imageQuality,
+        bitmapPool = bitmapPool,
     )
+
+    override fun releaseCachedBitmaps() = bitmapPool.clear()
 
     override suspend fun captureFrame(sessionId: () -> String): EventQueueItemPayload? {
         val rawFrame = captureService.captureRawFrame() ?: return null

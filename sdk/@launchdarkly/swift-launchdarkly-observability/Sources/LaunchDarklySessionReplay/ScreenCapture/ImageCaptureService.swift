@@ -9,12 +9,19 @@ public struct RawFrame {
     public let timestamp: TimeInterval
     public let orientation: Int
     public let areas: [OffsettedArea]
+    /// The buffer `image` shares its pixels with, when it came from a `FrameBufferPool`.
+    let frameBuffer: FrameBuffer?
 
     public init(image: UIImage, timestamp: TimeInterval, orientation: Int, areas: [OffsettedArea]) {
+        self.init(image: image, timestamp: timestamp, orientation: orientation, areas: areas, frameBuffer: nil)
+    }
+
+    init(image: UIImage, timestamp: TimeInterval, orientation: Int, areas: [OffsettedArea], frameBuffer: FrameBuffer?) {
         self.image = image
         self.timestamp = timestamp
         self.orientation = orientation
         self.areas = areas
+        self.frameBuffer = frameBuffer
     }
 }
 
@@ -31,6 +38,7 @@ public final class ImageCaptureService: ImageCaptureServicing {
     private let maskCollector: MaskCollector
     private let maskStabilizer = MaskStabilizer()
     private let windowCaptureManager = WindowCaptureManager()
+    private let frameBufferPool = FrameBufferPool()
     private let renderStrategy: SessionReplayOptions.RenderStrategy
     @MainActor
     private var shouldCapture = false
@@ -63,11 +71,14 @@ public final class ImageCaptureService: ImageCaptureServicing {
         let timestamp = Date().timeIntervalSince1970
         let windows = windowCaptureManager.allWindowsInZOrder()
         let enclosingBounds = windowCaptureManager.minimalBoundsEnclosingWindows(windows)
-        let renderer = windowCaptureManager.makeRenderer(size: enclosingBounds.size, scale: scale)
+        guard let frameBuffer = frameBufferPool.acquire(size: enclosingBounds.size, scale: scale) else {
+            Task { await yield(nil) }
+            return
+        }
         
         let maskOperationsBefore = windows.map { maskCollector.collectViewMasks(in: $0, window: $0)  }
-        let image = renderer.image { ctx in
-            windowCaptureManager.drawWindows(windows, into: ctx.cgContext, bounds: enclosingBounds, afterScreenUpdates: false, renderStrategy: renderStrategy)
+        frameBuffer.draw { context in
+            windowCaptureManager.drawWindows(windows, into: context, bounds: enclosingBounds, afterScreenUpdates: false, renderStrategy: renderStrategy)
         }
       
         shouldCapture = true // can be set to false from external class to stop capturing work early
@@ -105,12 +116,15 @@ public final class ImageCaptureService: ImageCaptureServicing {
                     }
                 }
                 
-                let image = renderer.image { ctx in
-                    image.draw(at: .zero)
-                    self.maskingService.applyViewMasks(context: ctx.cgContext, operations: applyOperations.flatMap { $0 })
+                frameBuffer.draw { context in
+                    self.maskingService.applyViewMasks(context: context, operations: applyOperations.flatMap { $0 })
+                }
+                guard let image = frameBuffer.makeImage() else {
+                    await yield(nil)
+                    return
                 }
 
-                await yield(RawFrame(image: image, timestamp: timestamp, orientation: orientation, areas: areas))
+                await yield(RawFrame(image: image, timestamp: timestamp, orientation: orientation, areas: areas, frameBuffer: frameBuffer))
             }
         }
     }
@@ -118,6 +132,7 @@ public final class ImageCaptureService: ImageCaptureServicing {
     @MainActor
     public func interuptCapture() {
         shouldCapture = false
+        frameBufferPool.drain()
     }
 }
 
