@@ -1,6 +1,7 @@
 package com.launchdarkly.observability.client
 
 import android.app.Application
+import android.content.Context as AndroidContext
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import androidx.lifecycle.Lifecycle
@@ -23,6 +24,7 @@ import com.launchdarkly.observability.logs.GlobalAttributesLogRecordProcessor
 import com.launchdarkly.observability.logs.OtlpLogExporter
 import com.launchdarkly.observability.metrics.EventMetricExporter
 import com.launchdarkly.observability.metrics.OtlpMetricExporter
+import com.launchdarkly.observability.network.CaptureSettingsApiService
 import com.launchdarkly.observability.network.GraphQLClient
 import com.launchdarkly.observability.network.SamplingApiService
 import com.launchdarkly.observability.otlp.OtlpConfiguration
@@ -32,6 +34,12 @@ import com.launchdarkly.observability.plugin.TrackEmitting
 import com.launchdarkly.observability.replay.transport.BatchWorker
 import com.launchdarkly.observability.replay.transport.EventQueue
 import com.launchdarkly.observability.persistence.EventStore
+import com.launchdarkly.observability.remote.CaptureSettings
+import com.launchdarkly.observability.remote.CaptureSettingsStore
+import com.launchdarkly.observability.remote.RemoteCaptureSettings
+import com.launchdarkly.observability.remote.SessionCapture
+import com.launchdarkly.observability.remote.SessionCaptureMetricExporter
+import com.launchdarkly.observability.remote.SessionCaptureSampler
 import com.launchdarkly.observability.sampling.CustomSampler
 import com.launchdarkly.observability.sampling.SamplingConfig
 import com.launchdarkly.observability.sampling.SamplingLogProcessor
@@ -97,6 +105,7 @@ import kotlin.time.Duration.Companion.hours
  * @param resources The OpenTelemetry resource describing this service.
  * @param logger The logger for internal logging.
  * @param observabilityOptions Additional configuration options for the SDK.
+ * @param useRemoteCaptureSettings Whether to follow the settings published in LaunchDarkly.
  */
 class ObservabilityService(
     private val application: Application,
@@ -107,6 +116,9 @@ class ObservabilityService(
     // Optional session id to adopt (e.g. forwarded from another LaunchDarkly SDK on the device) so
     // all signals share one `session.id`. Null lets the manager generate its own.
     private val customSessionId: String? = null,
+    // Follow the Android settings published in LaunchDarkly. Off for the standalone init, whose
+    // embedders (Flutter, React Native, .NET MAUI) have settings of their own.
+    useRemoteCaptureSettings: Boolean = false,
 ) : Observe, TrackEmitting {
     private val otelRUM: OpenTelemetryRum
 
@@ -251,6 +263,27 @@ class ObservabilityService(
 
     //TODO: Evaluate if this class should have a close/shutdown method to close this scope
     private val scope = CoroutineScope(DispatcherProviderHolder.current.io + SupervisorJob())
+
+    internal val remoteCaptureSettings: RemoteCaptureSettings? = if (useRemoteCaptureSettings) {
+        val captureSettingsApiService = CaptureSettingsApiService(graphqlClient)
+        RemoteCaptureSettings(
+            store = CaptureSettingsStore(
+                prefs = application.getSharedPreferences(AppLaunchTracker.PREFS_NAME, AndroidContext.MODE_PRIVATE),
+                sdkKey = sdkKey,
+            ),
+            scope = scope,
+            logger = logger,
+        ) { contextKeys -> captureSettingsApiService.fetch(sdkKey, contextKeys) }
+    } else {
+        null
+    }
+    private val captureSettings: CaptureSettings
+        get() = remoteCaptureSettings?.settings?.value ?: CaptureSettings.LOCAL
+    private val sessionCapture = SessionCapture(
+        settings = { captureSettings },
+        sessionId = { ldSessionManager.currentSessionId.ifEmpty { ldSessionManager.getSessionId() } },
+    )
+    private val exportSampler = SessionCaptureSampler(customSampler, sessionCapture)
 
     init {
         requireMainThread { "ObservabilityService must be initialized on the main thread" }
@@ -533,7 +566,7 @@ class ObservabilityService(
 
         val otlpProcessor = SamplingLogProcessor(
             delegate = LogRecordProcessor.composite(delegates),
-            sampler = customSampler,
+            sampler = exportSampler,
         )
         // Globals must be applied before sampling and export so exported records carry them.
         sdkLoggerProviderBuilder.addLogRecordProcessor(GlobalAttributesLogRecordProcessor())
@@ -562,7 +595,7 @@ class ObservabilityService(
 
         val otlpProcessor = EventSpanProcessor(
             eventQueue = eventQueue,
-            sampler = customSampler,
+            sampler = exportSampler,
             delegateExporter = delegateExporter,
             batchWorker = batchWorker,
         )
@@ -593,7 +626,7 @@ class ObservabilityService(
             eventExporter
         }
 
-        val metricReader = createPeriodicMetricReader(finalExporter)
+        val metricReader = createPeriodicMetricReader(SessionCaptureMetricExporter(finalExporter, sessionCapture))
         metricsReader = metricReader
         return sdkMeterProviderBuilder
             .setResource(resources)
@@ -669,7 +702,8 @@ class ObservabilityService(
         attributes: Attributes,
         spanContext: io.opentelemetry.api.trace.SpanContext?
     ) {
-        if (observabilityOptions.logsApiLevel.level > severity.severityNumber) return
+        val minimumLevel = captureSettings.minimumLogLevel ?: observabilityOptions.logsApiLevel
+        if (minimumLevel.level > severity.severityNumber) return
         otelLogger.emitLog(message, severity, attributes, spanContext)
     }
 
@@ -823,6 +857,7 @@ class ObservabilityService(
      * The click broadcast (Session Replay `Click`) always fires; the `click` span is gated by
      * [ObservabilityOptions.Analytics.taps], mirroring the navigation/track/lifecycle emitters.
      *
+     * @param click The click. Its text is dropped when the published settings mask tap labels.
      * @param spanStartTimeMs Span start, when the caller knows the gesture began earlier than
      *   [ClickEvent.timestamp] (automatic detection times the span from ACTION_DOWN to ACTION_UP).
      *   Defaults to [ClickEvent.timestamp] so `trackClick(timestampMillis=...)` backdates the
@@ -836,9 +871,11 @@ class ObservabilityService(
         spanStartTimeMs: Long? = null,
         spanEndTimeMs: Long? = null,
     ) {
+        val emitted = if (captureSettings.maskTapLabels == true) click.copy(text = null) else click
+
         // Broadcast so Session Replay can record a `Click` event for every click path, independent
         // of the span flags below (mirrors the `Navigate` broadcast in emitScreenView).
-        _clickFlow.tryEmit(click)
+        _clickFlow.tryEmit(emitted)
 
         if (!observabilityOptions.analytics.taps) return
         if (!observabilityOptions.tracesApi.includeSpans) return
@@ -846,7 +883,7 @@ class ObservabilityService(
         // Reserved `event.*` fields take precedence over caller properties, matching the
         // `screen_view`/`track` precedence model.
         val attrs = ClickAttributes.build(
-            click = click,
+            click = emitted,
             contextKeyAttributes = cachedContextKeyAttributes,
             properties = properties,
         )
@@ -918,7 +955,10 @@ class ObservabilityService(
     private fun handleAppLifecycleSignal(signal: AppLifecycleSignal) {
         // Drive the session manager's background-inactivity timeout from the same lifecycle source.
         when (signal.kind) {
-            AppLifecycleSignal.Kind.FOREGROUND -> ldSessionManager.onApplicationForegrounded()
+            AppLifecycleSignal.Kind.FOREGROUND -> {
+                ldSessionManager.onApplicationForegrounded()
+                remoteCaptureSettings?.onForeground()
+            }
             AppLifecycleSignal.Kind.BACKGROUND -> ldSessionManager.onApplicationBackgrounded()
         }
 
@@ -1020,6 +1060,7 @@ class ObservabilityService(
             builder.put(AttributeKey.stringKey(k), v)
         }
         cachedContextKeyAttributes = builder.build()
+        remoteCaptureSettings?.onIdentify(contextKeys)
     }
 
     /**

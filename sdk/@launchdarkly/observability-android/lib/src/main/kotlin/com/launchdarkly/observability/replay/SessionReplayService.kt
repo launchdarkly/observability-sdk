@@ -28,7 +28,9 @@ import com.launchdarkly.observability.replay.transport.EventQueue
 import com.launchdarkly.observability.context.LDObserveContext
 import com.launchdarkly.observability.sdk.SessionReplayServicing
 import com.launchdarkly.observability.util.requireMainThread
+import io.opentelemetry.android.session.Session
 import io.opentelemetry.android.session.SessionManager
+import io.opentelemetry.android.session.SessionObserver
 import io.opentelemetry.api.common.Attributes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -97,8 +99,10 @@ class SessionReplayService(
     private val isScreenCaptureAllowed = MutableStateFlow(true)
     private val _isEnabled = MutableStateFlow(options.enabled)
     private val _isRunning = MutableStateFlow(false)
-    private val sampleRate = options.sampleRate
-    private val samplingSession = SessionReplaySamplingSession()
+
+    /** Guards starting and stopping, which published settings and session changes also trigger. */
+    private val recordingLock = Any()
+    private val selection = SessionReplaySelection(options.sampleRate) { observabilityContext.captureSettings?.value }
     private var processLifecycleObserver: DefaultLifecycleObserver? = null
     private var isInstalled: Boolean = false
     private var exporter: SessionReplayExporter? = null
@@ -200,12 +204,48 @@ class SessionReplayService(
         startCaptureStateObserver()
         startProcessLifecycleObserver()
 
+        observabilityContext.captureSettings?.let { captureManager?.update(it.value.applyTo(options)) }
         if (_isEnabled.value) {
             attemptStart(ignoreSampling = false)
         }
 
         isInstalled = true
+        followCaptureSettings()
         return true
+    }
+
+    /**
+     * Applies published settings as they change, and decides again for every session. They never enable
+     * replay in an app that has it disabled.
+     */
+    private fun followCaptureSettings() {
+        val settingsFlow = observabilityContext.captureSettings ?: return
+        sessionManager.addObserver(object : SessionObserver {
+            override fun onSessionStarted(newSession: Session, previousSession: Session) {
+                reviewRecording(newSession.getId())
+            }
+
+            override fun onSessionEnded(session: Session) {}
+        })
+        instrumentationScope.launch {
+            settingsFlow.collect { settings ->
+                captureManager?.update(settings.applyTo(options))
+                reviewRecording(sessionManager.getSessionId())
+            }
+        }
+    }
+
+    /** Starts or stops recording [sessionId] when the published settings call for a change. */
+    private fun reviewRecording(sessionId: String) {
+        synchronized(recordingLock) {
+            if (!_isEnabled.value) return
+            if (selection.selects(sessionId)) {
+                if (!_isRunning.value) attemptStart(ignoreSampling = false)
+            } else if (_isRunning.value) {
+                logger.info("Session replay stopped by the settings published in LaunchDarkly.")
+                _isRunning.value = false
+            }
+        }
     }
 
     private fun startCollectors() {
@@ -445,7 +485,8 @@ class SessionReplayService(
     internal val isRunning: Boolean
         get() = _isRunning.value
 
-    private fun attemptStart(ignoreSampling: Boolean): SessionReplayStartResult {
+    private fun attemptStart(ignoreSampling: Boolean): SessionReplayStartResult = synchronized(recordingLock) {
+        if (ignoreSampling) selection.ignoreSampling()
         if (_isRunning.value) return SessionReplayStartResult.ALREADY_STARTED
         // The exporter stops talking to the backend after an unrecoverable refusal, so starting would only
         // collect events that can never be pushed.
@@ -453,7 +494,7 @@ class SessionReplayService(
             logger.info("Session replay cannot start, the backend refused this launch.")
             return SessionReplayStartResult.UNRECOVERABLE_ERROR
         }
-        if (!samplingSession.shouldStartCapture(ignoreSampling, sampleRate)) {
+        if (!selection.selects(sessionManager.getSessionId())) {
             logger.info("Session replay skipped by sampling.")
             return SessionReplayStartResult.SAMPLED_OUT
         }
@@ -475,8 +516,10 @@ class SessionReplayService(
     }
 
     private fun stopRecording() {
-        samplingSession.reset()
-        _isRunning.value = false
+        synchronized(recordingLock) {
+            selection.reset()
+            _isRunning.value = false
+        }
     }
 
     /**
@@ -608,7 +651,7 @@ class SessionReplayService(
     }
 
     /**
-     * Sends the most recent identify cached while replay was disabled.
+     * Sends the most recent identify cached while replay was not recording.
      *
      * Clears the pending identify atomically to avoid races with concurrent identify calls,
      * and updates its sessionId to the current session before sending.
@@ -648,17 +691,13 @@ class SessionReplayService(
             canonicalKeyOverride = canonicalKeyOverride
         )
 
-        // When replay is disabled, cache the identify payload for later session init without sending it now.
-        if (!_isEnabled.value) {
+        // Not recording, whether disabled or left out by sampling: keep the identify for when recording
+        // starts, so that replay is still attributed to the user.
+        if (!_isRunning.value) {
             synchronized(pendingIdentifyLock) {
                 pendingIdentify = event
             }
             exporter?.cacheIdentify(event)
-            return
-        }
-
-        // Sampled-out sessions are enabled but not recording; skip identify like tracks/collectors.
-        if (!_isRunning.value) {
             return
         }
 

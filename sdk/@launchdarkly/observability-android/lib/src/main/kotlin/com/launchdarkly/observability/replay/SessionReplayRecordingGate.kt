@@ -4,7 +4,7 @@ package com.launchdarkly.observability.replay
  * Decides whether Session Replay may take screenshots, from the recording verdicts seen during this
  * launch and the unrecoverable failure cached from a previous one.
  *
- * Kept separate from the service (like [SessionReplaySamplingSession]) so the orderings that matter — a
+ * Kept separate from the service (like [SessionReplaySelection]) so the orderings that matter — a
  * refusal arriving before start, a launch that begins with screenshots withheld, a refusal after a
  * recovery — are testable without a live service. Not thread-safe: the owner serializes access.
  *

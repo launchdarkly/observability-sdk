@@ -125,7 +125,7 @@ class Observability @JvmOverloads constructor(
         LDObserve.context?.resourceAttributes = resource.attributes
 
         val observabilityService = ObservabilityService(
-            application, sdkKey, resource, logger, options, customSessionId,
+            application, sdkKey, resource, logger, options, customSessionId, useRemoteCaptureSettings = true,
         )
         observabilityClient = observabilityService
         LDObserve.context?.sessionManager = observabilityService.sessionManager
@@ -136,6 +136,7 @@ class Observability @JvmOverloads constructor(
         LDObserve.context?.trackFlow = observabilityService.trackFlow
         LDObserve.context?.appLifecycleFlow = observabilityService.appLifecycleFlow
         LDObserve.context?.appLaunchSignal = observabilityService.appLaunchSignal
+        LDObserve.context?.captureSettings = observabilityService.remoteCaptureSettings?.settings
         LDObserve.init(observabilityService)
 
         observabilityHook.delegate = observabilityService.hookExporter

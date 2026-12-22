@@ -1,11 +1,15 @@
 package com.example.androidobservability
 
 import com.launchdarkly.observability.testing.InMemoryTelemetryInspector
+import com.launchdarkly.observability.sdk.LDReplay
 import com.launchdarkly.sdk.android.LDClient
 import io.opentelemetry.android.features.diskbuffering.SignalFromDiskExporter
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import java.net.InetAddress
+import java.util.zip.GZIPInputStream
 
 class TestApplication : BaseApplication() {
 
@@ -19,15 +23,32 @@ class TestApplication : BaseApplication() {
         // everything we need in a test before calling super.onCreate().
     }
 
+    /** The published SDK settings the server answers with: `data` of the `GetCaptureSettings` response. */
+    @Volatile
+    var captureSettings = """{"defaults":null,"current":null}"""
+
     private fun setupMockServer() {
-        val responseBody = getSamplingConfigResponseBody()
-        val response = MockResponse()
-            .setResponseCode(200)
-            .setBody(responseBody)
-            .setHeader("Content-Type", "application/json")
+        val samplingConfig = getSamplingConfigResponseBody()
 
         mockWebServer = MockWebServer().apply {
-            enqueue(response)
+            // Answers by operation, since the SDK sends its requests in no fixed order.
+            dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val body = request.body.clone().readByteArray()
+                    val text = if (request.getHeader("Content-Encoding") == "gzip") {
+                        GZIPInputStream(body.inputStream()).readBytes().decodeToString()
+                    } else {
+                        body.decodeToString()
+                    }
+                    return MockResponse().setHeader("Content-Type", "application/json").setBody(
+                        when {
+                            "GetCaptureSettings" in text -> """{"data":$captureSettings}"""
+                            "GetSamplingConfig" in text -> samplingConfig
+                            else -> "{}"
+                        }
+                    )
+                }
+            }
             start(InetAddress.getByName(host), 0)
         }
 
@@ -71,7 +92,19 @@ class TestApplication : BaseApplication() {
             mockWebServer = null
         }
         telemetryInspector = null
+        resetSessionReplay()
         SignalFromDiskExporter.resetForTesting()
+    }
+
+    /**
+     * `LDReplay` keeps the first replay service it is given for the life of the process, so later tests would
+     * talk to a service from an earlier one. Its reset is internal to the SDK, hence the reflection.
+     */
+    private fun resetSessionReplay() {
+        LDReplay::class.java.declaredMethods
+            .single { it.name.startsWith("resetForTest") && it.parameterCount == 0 }
+            .apply { isAccessible = true }
+            .invoke(LDReplay)
     }
 
     override fun onTerminate() {

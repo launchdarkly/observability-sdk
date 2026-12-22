@@ -2,8 +2,8 @@ package com.launchdarkly.observability.replay
 
 import android.content.SharedPreferences
 import com.launchdarkly.observability.json.JsonByteWriter
+import com.launchdarkly.observability.util.fingerprint
 import org.json.JSONObject
-import java.security.MessageDigest
 
 /**
  * Outcome of a Session Replay request as far as recording is concerned. Any of them can refuse the launch,
@@ -95,15 +95,5 @@ internal class SessionReplayInitializationStore(
          */
         fun failureKey(sdkKey: String): String =
             "$KEY_PREFIX_LAST_UNRECOVERABLE_FAILURE.${fingerprint(sdkKey)}"
-
-        /**
-         * Distinguishes environments without writing the SDK key itself to disk. Only equality matters,
-         * so a truncated digest is enough.
-         */
-        private fun fingerprint(sdkKey: String): String =
-            MessageDigest.getInstance("SHA-256")
-                .digest(sdkKey.toByteArray())
-                .take(8)
-                .joinToString("") { "%02x".format(it) }
     }
 }

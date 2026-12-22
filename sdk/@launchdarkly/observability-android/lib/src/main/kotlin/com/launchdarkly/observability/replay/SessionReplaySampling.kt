@@ -1,5 +1,6 @@
 package com.launchdarkly.observability.replay
 
+import com.launchdarkly.observability.remote.CaptureSettings
 import kotlin.random.Random
 
 internal object SessionReplaySampling {
@@ -14,26 +15,33 @@ internal object SessionReplaySampling {
 }
 
 /**
- * Tracks whether sampling has been decided for the current enable cycle.
- * Mirrors `SessionReplaySamplingSession` in the Swift session replay SDK.
+ * Decides which sessions replay records during one enable cycle, from the app's own sample rate and the
+ * settings published in LaunchDarkly. Not thread safe.
+ *
+ * @param captureSettings the published settings, or null when only [sampleRate] applies
  */
-internal class SessionReplaySamplingSession {
-    private var decisionMade = false
+internal class SessionReplaySelection(
+    private val sampleRate: Double,
+    private val randomValue: () -> Double = { Random.nextDouble() },
+    private val captureSettings: () -> CaptureSettings?,
+) {
+    private var ignoresSampling = false
+    private var localDecision: Boolean? = null
 
-    @Synchronized
-    fun shouldStartCapture(
-        ignoreSampling: Boolean,
-        sampleRate: Double,
-        randomValue: () -> Double = { Random.nextDouble() },
-    ): Boolean {
-        if (ignoreSampling) return true
-        if (decisionMade) return false
-        decisionMade = true
-        return SessionReplaySampling.shouldSample(sampleRate, randomValue)
+    /** Selects every session for the rest of the enable cycle, unless replay is turned off in LaunchDarkly. */
+    fun ignoreSampling() {
+        ignoresSampling = true
     }
 
-    @Synchronized
+    fun selects(sessionId: String): Boolean =
+        (captureSettings() ?: CaptureSettings.LOCAL).capturesReplay(sessionId, ignoresSampling) {
+            // Drawn once: asking again must not give a session left out another chance.
+            localDecision ?: SessionReplaySampling.shouldSample(sampleRate, randomValue).also { localDecision = it }
+        }
+
+    /** Ends the enable cycle. */
     fun reset() {
-        decisionMade = false
+        ignoresSampling = false
+        localDecision = null
     }
 }

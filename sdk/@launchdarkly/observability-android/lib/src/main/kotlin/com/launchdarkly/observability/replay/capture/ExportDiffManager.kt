@@ -19,10 +19,16 @@ class ExportDiffManager(
     private val currentImages = mutableListOf<ExportFrame.RemoveImage>()
     private val currentImagesIndex = mutableMapOf<ImageSignature, Int>()
     private val lock = Any()
-    private val format = ExportFrame.ExportFormat.Jpeg(quality = imageQuality.toFloat())
+
+    @Volatile
+    private var format = ExportFrame.ExportFormat.Jpeg(quality = imageQuality.toFloat())
     private val compressedImageStream = CompressedImageStream()
 
     private var keyFrameId = 0
+
+    fun setImageQuality(imageQuality: Double) {
+        format = ExportFrame.ExportFormat.Jpeg(quality = imageQuality.toFloat())
+    }
 
     fun createCaptureEvent(
         rawFrame: RawFrame,

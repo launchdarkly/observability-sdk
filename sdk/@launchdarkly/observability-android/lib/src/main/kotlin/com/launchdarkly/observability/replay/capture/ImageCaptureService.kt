@@ -18,6 +18,7 @@ import androidx.annotation.RequiresApi
 import androidx.core.graphics.withTranslation
 import com.launchdarkly.observability.context.ObserveLogger
 import com.launchdarkly.observability.coroutines.DispatcherProviderHolder
+import com.launchdarkly.observability.replay.PrivacyProfile
 import com.launchdarkly.observability.replay.ReplayOptions
 import com.launchdarkly.observability.replay.calculateScaleFactor
 import com.launchdarkly.observability.replay.masking.Mask
@@ -49,10 +50,13 @@ class ImageCaptureService(
     private val maskCollector = MaskCollector(logger)
     private val maskApplier = MaskApplier()
     private val frameSynchronizer = FrameSynchronizer(logger)
-    private val explicitMaskMatchers = options.privacyProfile.explicitMaskMatchers
-    private val explicitUnmaskMatchers = options.privacyProfile.explicitUnmaskMatchers
-    private val globalMaskMatchers = options.privacyProfile.globalMaskMatchers
-    private val minimumAlpha = options.privacyProfile.minimumAlpha
+
+    @Volatile
+    private var privacyProfile = options.privacyProfile
+
+    override fun setPrivacyProfile(privacyProfile: PrivacyProfile) {
+        this.privacyProfile = privacyProfile
+    }
 
     override suspend fun captureRawFrame(): RawFrame? =
         withContext(DispatcherProviderHolder.current.main) {
@@ -183,26 +187,28 @@ class ImageCaptureService(
     }
 
     private fun collectMasks(capturingWindowEntries: List<WindowEntry>): MutableList<List<Mask>?> {
+        val profile = privacyProfile
         return capturingWindowEntries.map {
             maskCollector.collectMasks(
                 it.rootView,
-                explicitMaskMatchers,
-                explicitUnmaskMatchers,
-                globalMaskMatchers,
-                minimumAlpha,
+                profile.explicitMaskMatchers,
+                profile.explicitUnmaskMatchers,
+                profile.globalMaskMatchers,
+                profile.minimumAlpha,
             )
         }.toMutableList()
     }
 
     private fun collectMasksFromResults(captureResults: List<CaptureResult?>): MutableList<List<Mask>?> {
+        val profile = privacyProfile
         return captureResults.map { result ->
             result?.windowEntry?.rootView?.let { rv ->
                 maskCollector.collectMasks(
                     rv,
-                    explicitMaskMatchers,
-                    explicitUnmaskMatchers,
-                    globalMaskMatchers,
-                    minimumAlpha,
+                    profile.explicitMaskMatchers,
+                    profile.explicitUnmaskMatchers,
+                    profile.globalMaskMatchers,
+                    profile.minimumAlpha,
                 )
             }
         }.toMutableList()

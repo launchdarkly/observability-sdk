@@ -5,9 +5,11 @@ import com.launchdarkly.observability.api.ObservabilityOptions
 import com.launchdarkly.observability.client.screen.ScreenViewEvent
 import com.launchdarkly.observability.client.screen.ScreenViewManager
 import com.launchdarkly.observability.context.ObserveLogger
+import com.launchdarkly.observability.remote.CaptureSettings
 import io.opentelemetry.android.session.SessionManager
 import io.opentelemetry.api.common.Attributes
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Shared information between plugins.
@@ -62,4 +64,11 @@ data class ObservabilityContext(
      */
 
     var appLaunchSignal: AppLaunchSignal? = null,
-)
+) {
+    /**
+     * The settings published in LaunchDarkly, owned by Observability. Null when this instance does not
+     * use them, as in the standalone init behind the Flutter, React Native and .NET MAUI SDKs, which have
+     * settings of their own.
+     */
+    internal var captureSettings: StateFlow<CaptureSettings>? = null
+}

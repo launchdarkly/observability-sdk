@@ -29,8 +29,20 @@ class CaptureManager(
         imageQuality = options.imageQuality,
         bitmapPool = bitmapPool,
     )
-    val captureDelayMillis: Long = if (options.frameRate > 0) {
-        (1000.0 / options.frameRate).toLong().coerceAtLeast(1L)
+
+    @Volatile
+    var captureDelayMillis: Long = delayMillis(options.frameRate)
+        private set
+
+    /** Applies the options that can change while recording: privacy, frame rate and image quality. */
+    fun update(options: ReplayOptions) {
+        imageCaptureService.setPrivacyProfile(options.privacyProfile)
+        exportDiffManager.setImageQuality(options.imageQuality)
+        captureDelayMillis = delayMillis(options.frameRate)
+    }
+
+    private fun delayMillis(frameRate: Double): Long = if (frameRate > 0) {
+        (1000.0 / frameRate).toLong().coerceAtLeast(1L)
     } else {
         Long.MAX_VALUE
     }

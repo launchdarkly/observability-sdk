@@ -109,6 +109,13 @@ internal class LDSessionManager(
         return newSession.getId()
     }
 
+    /**
+     * The current session id, without counting as activity or rotating the session. Background work
+     * must use this: a periodic [getSessionId] would keep a backgrounded session alive.
+     */
+    val currentSessionId: String
+        get() = synchronized(lock) { session.getId() }
+
     /** Marks the app as transitioning to the foreground; the next event settles it to foreground. */
     fun onApplicationForegrounded() {
         state = State.TRANSITIONING_TO_FOREGROUND
