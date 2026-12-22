@@ -152,6 +152,7 @@ dependencies {
     testImplementation(libs.core.ktx)
     testImplementation(libs.robolectric)
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    testImplementation("androidx.startup:startup-runtime:1.1.1")
     testImplementation("io.opentelemetry:opentelemetry-sdk-testing:1.51.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     testImplementation(testFixtures(project(":observability-android")))

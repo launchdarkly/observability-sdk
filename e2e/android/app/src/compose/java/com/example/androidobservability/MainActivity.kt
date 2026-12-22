@@ -126,6 +126,8 @@ private fun MainScreen(viewModel: MainActivityViewModel, innerPadding: PaddingVa
         SessionReplayHeader()
         HorizontalDivider(modifier = Modifier.padding(bottom = 16.dp))
 
+        ViewHierarchySwitch()
+
         MaskingButtons()
 
         Text(
@@ -183,6 +185,40 @@ private fun PersistenceSwitch() {
                 TestAppSettings.setEventPersistenceEnabled(context, enabled)
             },
             modifier = Modifier.testTag("observability.persistence_switch")
+        )
+    }
+}
+
+@Composable
+private fun ViewHierarchySwitch() {
+    val context = LocalContext.current
+    var isEnabled by remember { mutableStateOf(TestAppSettings.isViewHierarchyEnabled(context)) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column {
+            Text(
+                text = "View hierarchy replay",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+            )
+            Text(
+                text = "Takes effect at next launch",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = isEnabled,
+            onCheckedChange = { enabled ->
+                isEnabled = enabled
+                TestAppSettings.setViewHierarchyEnabled(context, enabled)
+            },
+            modifier = Modifier.testTag("session_replay.view_hierarchy_switch")
         )
     }
 }
