@@ -12,8 +12,6 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
-import android.view.WindowManager.LayoutParams.TYPE_APPLICATION
-import android.view.WindowManager.LayoutParams.TYPE_BASE_APPLICATION
 import androidx.annotation.RequiresApi
 import androidx.core.graphics.withTranslation
 import com.launchdarkly.observability.context.ObserveLogger
@@ -65,7 +63,7 @@ class ImageCaptureService(
                 return@withContext null
             }
 
-            val baseIndex = pickBaseWindow(windowsEntries) ?: return@withContext null
+            val baseIndex = windowsEntries.baseWindowIndex() ?: return@withContext null
             val baseWindowEntry = windowsEntries[baseIndex]
             val rect = baseWindowEntry.rect()
 
@@ -206,23 +204,6 @@ class ImageCaptureService(
                 )
             }
         }.toMutableList()
-    }
-
-    private fun pickBaseWindow(windowsEntries: List<WindowEntry>): Int? {
-        val appIdx = windowsEntries.indexOfFirst {
-            val wmType = it.layoutParams?.type ?: 0
-            wmType == TYPE_APPLICATION || wmType == TYPE_BASE_APPLICATION
-        }
-        if (appIdx >= 0) return appIdx
-
-        val activityIdx = windowsEntries.indexOfFirst { it.type == WindowType.ACTIVITY }
-        if (activityIdx >= 0) return activityIdx
-
-        val dialogIdx = windowsEntries.indexOfFirst { it.type == WindowType.DIALOG }
-        if (dialogIdx >= 0) return dialogIdx
-
-        // Fallback to the first available
-        return if (windowsEntries.isNotEmpty()) 0 else null
     }
 
     private suspend fun captureViewResult(windowEntry: WindowEntry, scaleFactor: Double): CaptureResult? {

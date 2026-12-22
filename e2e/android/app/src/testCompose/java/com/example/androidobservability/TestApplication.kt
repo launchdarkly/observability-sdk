@@ -3,6 +3,7 @@ package com.example.androidobservability
 import com.launchdarkly.observability.testing.InMemoryTelemetryInspector
 import com.launchdarkly.sdk.android.LDClient
 import io.opentelemetry.android.features.diskbuffering.SignalFromDiskExporter
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import java.net.InetAddress
@@ -19,7 +20,7 @@ class TestApplication : BaseApplication() {
         // everything we need in a test before calling super.onCreate().
     }
 
-    private fun setupMockServer() {
+    private fun setupMockServer(backend: Dispatcher?) {
         val responseBody = getSamplingConfigResponseBody()
         val response = MockResponse()
             .setResponseCode(200)
@@ -27,7 +28,7 @@ class TestApplication : BaseApplication() {
             .setHeader("Content-Type", "application/json")
 
         mockWebServer = MockWebServer().apply {
-            enqueue(response)
+            if (backend == null) enqueue(response) else dispatcher = backend
             start(InetAddress.getByName(host), 0)
         }
 
@@ -41,8 +42,9 @@ class TestApplication : BaseApplication() {
             .use { it.readText() }
     }
 
-    fun initForTest() {
-        setupMockServer()
+    /** @param backend answers every request, for tests that need more than the sampling configuration. */
+    fun initForTest(backend: Dispatcher? = null) {
+        setupMockServer(backend)
         val inspector = InMemoryTelemetryInspector()
         telemetryInspector = inspector
         observabilityOptions = observabilityOptions.copy(telemetryInspector = inspector)

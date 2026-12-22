@@ -59,21 +59,25 @@ open class BaseApplication : Application() {
         ),
     )
 
-    val sessionReplayPlugin = SessionReplay(
-        options = ReplayOptions(
-            enabled = false,
-            privacyProfile = PrivacyProfile(
-                maskText = false,
-                maskWebViews = true,
-                maskViews = listOf(
-                    view(ImageView::class.java),
+    // Lazy, because the capture mode is read from the preferences, which need a context.
+    val sessionReplayPlugin by lazy {
+        SessionReplay(
+            options = ReplayOptions(
+                enabled = false,
+                privacyProfile = PrivacyProfile(
+                    maskText = false,
+                    maskWebViews = true,
+                    maskViews = listOf(
+                        view(ImageView::class.java),
+                    ),
+                    maskXMLViewIds = listOf("smoothieTitle")
                 ),
-                maskXMLViewIds = listOf("smoothieTitle")
-            ),
-            sampleRate = 1.0,
-            frameRate = 1.0
+                sampleRate = 1.0,
+                frameRate = 1.0,
+                captureMode = TestAppSettings.captureMode(this)
+            )
         )
-    )
+    }
 
     var testUrl: String? = null
 
@@ -147,7 +151,8 @@ open class BaseApplication : Application() {
                             view(ImageView::class.java),
                         ),
                         maskXMLViewIds = listOf("smoothieTitle")
-                    )
+                    ),
+                    captureMode = TestAppSettings.captureMode(this@BaseApplication)
                 )
             )
 

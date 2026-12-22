@@ -35,7 +35,12 @@ private fun JsonByteWriter.write(data: EventData) {
     data.type?.let { name("type").value(it.value) }
     data.texts?.let { texts ->
         name("texts").beginArray()
-        for (text in texts) value(text)
+        for (text in texts) {
+            beginObject()
+            name("id").value(text.id)
+            name("value").value(text.value)
+            endObject()
+        }
         endArray()
     }
     data.attributes?.let { attributes ->
@@ -91,6 +96,8 @@ private fun JsonByteWriter.write(node: EventNode) {
         }
         endObject()
     }
+    optional("textContent", node.textContent)
+    optional("isSVG", node.isSVG)
     name("childNodes").beginArray()
     for (child in node.childNodes) write(child)
     endArray()
@@ -106,7 +113,7 @@ private fun JsonByteWriter.write(attributes: Attributes) {
     endObject()
 }
 
-private fun JsonByteWriter.stringMap(name: String, map: Map<String, String>) {
+private fun JsonByteWriter.stringMap(name: String, map: Map<String, String?>) {
     name(name).beginObject()
     for ((key, value) in map) name(key).value(value)
     endObject()

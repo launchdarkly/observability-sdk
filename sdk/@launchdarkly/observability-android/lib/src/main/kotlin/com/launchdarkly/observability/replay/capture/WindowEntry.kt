@@ -3,7 +3,9 @@ package com.launchdarkly.observability.replay.capture
 import android.graphics.Rect
 import android.view.View
 import android.view.WindowManager
+import android.view.WindowManager.LayoutParams.TYPE_APPLICATION
 import android.view.WindowManager.LayoutParams.TYPE_APPLICATION_STARTING
+import android.view.WindowManager.LayoutParams.TYPE_BASE_APPLICATION
 
 
 enum class WindowType {
@@ -43,4 +45,20 @@ data class WindowEntry(
     }
 }
 
+/** The window the recording is as large as. Anything below it is left out. */
+internal fun List<WindowEntry>.baseWindowIndex(): Int? {
+    val appIdx = indexOfFirst {
+        val wmType = it.layoutParams?.type ?: 0
+        wmType == TYPE_APPLICATION || wmType == TYPE_BASE_APPLICATION
+    }
+    if (appIdx >= 0) return appIdx
 
+    val activityIdx = indexOfFirst { it.type == WindowType.ACTIVITY }
+    if (activityIdx >= 0) return activityIdx
+
+    val dialogIdx = indexOfFirst { it.type == WindowType.DIALOG }
+    if (dialogIdx >= 0) return dialogIdx
+
+    // Fallback to the first available
+    return if (isNotEmpty()) 0 else null
+}

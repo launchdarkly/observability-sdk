@@ -99,6 +99,8 @@ public class BaseApplication extends Application {
                         .addMaskXMLViewId("smoothieTitle")
                         .build())
                 .frameRate(2.0)
+                // Or image(), to record screenshots.
+                .captureMode(ReplayOptions.CaptureMode.viewHierarchy())
                 .build();
     }
 

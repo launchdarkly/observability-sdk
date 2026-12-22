@@ -1,34 +1,25 @@
 package com.launchdarkly.observability.replay.capture
 
-import com.launchdarkly.observability.context.ObserveLogger
 import com.launchdarkly.observability.replay.ReplayOptions
+import com.launchdarkly.observability.replay.transport.EventQueueItemPayload
 import io.opentelemetry.android.session.SessionManager
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 
 /**
- * A source of [ExportFrame]s taken from the lowest visible window. Captures
- * are emitted on the [captureFlow] property of this class.
+ * Takes frames from [frameSource] and emits them, ready to be queued, on [captureFlow].
  *
- * @param sessionManager Used to get current session for tagging [ExportFrame] with session id
+ * @param sessionManager Used to get current session for tagging frames with session id
  */
-class CaptureManager(
+internal class CaptureManager(
     private val sessionManager: SessionManager,
-    private val options: ReplayOptions,
-    private val logger: ObserveLogger,
-    private val imageCaptureService: ImageCaptureServicing = ImageCaptureService(options, logger),
+    options: ReplayOptions,
+    private val frameSource: FrameSource,
     // TODO: O11Y-628 - add captureQuality options
 ) {
-    private val _captureEventFlow = MutableSharedFlow<ExportFrame>()
-    val captureFlow: SharedFlow<ExportFrame> = _captureEventFlow.asSharedFlow()
-    private val bitmapPool = imageCaptureService.bitmapPool ?: BitmapPool()
-    private val exportDiffManager = ExportDiffManager(
-        compression = options.compression,
-        scale = options.scale ?: 1.0,
-        imageQuality = options.imageQuality,
-        bitmapPool = bitmapPool,
-    )
+    private val _captureEventFlow = MutableSharedFlow<EventQueueItemPayload>()
+    val captureFlow: SharedFlow<EventQueueItemPayload> = _captureEventFlow.asSharedFlow()
     val captureDelayMillis: Long = if (options.frameRate > 0) {
         (1000.0 / options.frameRate).toLong().coerceAtLeast(1L)
     } else {
@@ -36,14 +27,11 @@ class CaptureManager(
     }
 
     /**
-     * Requests a [ExportFrame] be taken now.
+     * Requests a frame be taken now.
      */
     suspend fun captureNow() {
-        val rawFrame = imageCaptureService.captureRawFrame() ?: return
-
-        val session = sessionManager.getSessionId()
-        val exportFrame = exportDiffManager.createCaptureEvent(rawFrame, session) ?: return
-        _captureEventFlow.emit(exportFrame)
+        val payload = frameSource.captureFrame(sessionId = sessionManager::getSessionId) ?: return
+        _captureEventFlow.emit(payload)
     }
 
     /**
@@ -51,6 +39,6 @@ class CaptureManager(
      * capture allocates them again.
      */
     fun releaseCachedBitmaps() {
-        bitmapPool.clear()
+        frameSource.releaseCachedBitmaps()
     }
 }

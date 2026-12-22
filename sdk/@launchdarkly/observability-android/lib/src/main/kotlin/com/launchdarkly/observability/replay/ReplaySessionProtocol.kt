@@ -118,6 +118,10 @@ data class EventNode(
     val tagName: String? = null,
     /** Values are text; an image's `src` is a [Base64DataUrl], whose base64 stays in bytes. */
     val attributes: Map<String, CharSequence>? = null,
+    /** Set on [NodeType.TEXT] nodes only. */
+    val textContent: String? = null,
+    /** Set on SVG elements, which the player has to create in their own namespace. */
+    val isSVG: Boolean? = null,
     /** Always written, even when empty: rrweb replay expects every node to carry it. */
     val childNodes: List<EventNode> = emptyList(),
     val rootId: Int? = null,
@@ -126,7 +130,13 @@ data class EventNode(
 
 data class Attributes(
     val id: Int? = null,
-    val attributes: Map<String, String>? = null
+    /** New values by name; `null` removes the attribute. */
+    val attributes: Map<String, String?>? = null
+)
+
+data class TextMutation(
+    val id: Int,
+    val value: String
 )
 
 data class Removal(
@@ -143,7 +153,7 @@ data class Addition(
 data class EventData(
     val source: IncrementalSource? = null,
     val type: MouseInteractions? = null,
-    val texts: List<String>? = null,
+    val texts: List<TextMutation>? = null,
     val attributes: List<Attributes>? = null,
     val href: String? = null,
     val width: Int? = null,
