@@ -114,17 +114,7 @@ final class MaskCollector {
         // Caller is responsible for the `hasMarkerAreas` short-circuit;
         // this function is only invoked when at least one area exists.
         func markerOverride(forFrameInRoot frameInRoot: CGRect) -> MarkerScanner.MarkerOverride? {
-            guard frameInRoot.width > 0, frameInRoot.height > 0 else {
-                return nil
-            }
-            var override: MarkerScanner.MarkerOverride?
-            for area in markerAreas {
-                if MaskGeometry.frameContains(area.frameInRoot, frameInRoot, tolerance: 1.0) {
-                    if override == nil { override = MarkerScanner.MarkerOverride() }
-                    override?.combine(mask: area.mask, ignore: area.ignore)
-                }
-            }
-            return override
+            markerAreas.override(forFrameInRoot: frameInRoot)
         }
 
         // Returns `true` if a mask was emitted for this view (the caller should stop recursing).
@@ -309,7 +299,7 @@ final class MaskCollector {
     /// sublayers are read, so the scan itself never asks for a presentation
     /// copy. The per-class memo keeps this to one `NSStringFromClass` per
     /// distinct layer class instead of one per layer.
-    private func containsUnsafeLayer(_ root: CALayer) -> Bool {
+    func containsUnsafeLayer(_ root: CALayer) -> Bool {
         var unsafeByClass: [ObjectIdentifier: Bool] = [:]
         var stack: [CALayer] = [root.model()]
         stack.reserveCapacity(64)

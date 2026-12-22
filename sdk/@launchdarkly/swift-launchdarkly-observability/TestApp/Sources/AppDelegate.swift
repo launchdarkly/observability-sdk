@@ -13,6 +13,14 @@ enum TestAppSettings {
     static var isEventPersistenceEnabled: Bool {
         UserDefaults.standard.object(forKey: eventPersistenceKey) as? Bool ?? true
     }
+
+    /// Whether Session Replay records the view hierarchy instead of screenshots. On unless switched off, unlike in the
+    /// SDK, where screenshots are the default.
+    static let viewHierarchyReplayKey = "testApp.viewHierarchyReplay"
+
+    static var isViewHierarchyReplayEnabled: Bool {
+        UserDefaults.standard.object(forKey: viewHierarchyReplayKey) as? Bool ?? true
+    }
 }
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
@@ -50,7 +58,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                         maskLabels: false,
                         maskImages: false,
                         maskAccessibilityIdentifiers: ["email-field", "password-field", "card-brand-chip", "10"],
-                    )
+                    ),
+                    captureMode: TestAppSettings.isViewHierarchyReplayEnabled ? .viewHierarchy() : .image
                 ))
             ]
             

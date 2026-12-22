@@ -31,6 +31,7 @@ struct MainMenuView: View {
     @State private var numberPadOpacity: Double = 1
     @State private var isSessionReplayEnabled: Bool = true
     @AppStorage(TestAppSettings.eventPersistenceKey) private var isEventPersistenceEnabled = true
+    @AppStorage(TestAppSettings.viewHierarchyReplayKey) private var isViewHierarchyReplayEnabled = true
     @State private var selectedScenario: CrashScenario = .throwingError
 
     @ViewBuilder
@@ -111,6 +112,17 @@ struct MainMenuView: View {
 
     private var sessionReplaySection: some View {
         Section {
+            Toggle(isOn: $isViewHierarchyReplayEnabled) {
+                VStack(alignment: .leading) {
+                    Text("View hierarchy capture")
+                        .fontWeight(.bold)
+                    Text("Off records screenshots. Takes effect at next launch")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityIdentifier("session_replay.view_hierarchy_toggle")
+
             MaskingGridRow(title: "One TextField", uikitAction: {
                 activeSheet = .maskingOneFieldUIKit
             }, swiftUIAction: nil).ldMask()

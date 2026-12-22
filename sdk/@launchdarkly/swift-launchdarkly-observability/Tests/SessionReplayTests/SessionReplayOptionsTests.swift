@@ -28,4 +28,12 @@ struct SessionReplayOptionsTests {
     func imageQualityIsConfigurable() {
         #expect(SessionReplayOptions(imageQuality: 0.75).imageQuality == 0.75)
     }
+
+    @Test("captureMode defaults to screenshots")
+    func captureModeDefaultsToImage() {
+        guard case .image = SessionReplayOptions().captureMode else {
+            Issue.record("Recording the view hierarchy has to be opted into")
+            return
+        }
+    }
 }

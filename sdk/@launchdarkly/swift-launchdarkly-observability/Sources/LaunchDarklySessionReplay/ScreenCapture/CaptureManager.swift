@@ -4,8 +4,7 @@ import LaunchDarklyObservability
 import UIKit
 
 final class CaptureManager: EventSource {
-    private let captureService: ImageCaptureServicing
-    private let exportDiffManager: ExportDiffManager
+    private let frameSource: FrameSource
     private let appLifecycleManager: AppLifecycleManaging
     @MainActor
     private var displayLink: CADisplayLink?
@@ -19,8 +18,6 @@ final class CaptureManager: EventSource {
     private var isCapturingInFlight: Bool = false
     private let sessionExporterId = ObjectIdentifier(SessionReplayExporter.self)
     private var cancellables = Set<AnyCancellable>()
-    private let debugFrameWriter = false
-    private let rawFrameWriter: RawFrameWriter?
     private let sessionIdProvider: @Sendable () -> String
 
     @MainActor
@@ -35,20 +32,15 @@ final class CaptureManager: EventSource {
         }
     }
     
-    init(captureService: ImageCaptureServicing,
-         compression: SessionReplayOptions.CompressionMethod,
+    init(frameSource: FrameSource,
          frameRate: Double,
-         scale: CGFloat,
-         imageQuality: CGFloat,
          appLifecycleManager: AppLifecycleManaging,
          eventQueue: EventQueue,
          sessionIdProvider: @Sendable @escaping () -> String) {
-        self.captureService = captureService
+        self.frameSource = frameSource
         self.frameInterval = frameRate > 0 ? 1.0 / frameRate : .infinity
-        self.exportDiffManager = ExportDiffManager(compression: compression, scale: scale, imageQuality: imageQuality)
         self.eventQueue = eventQueue
         self.appLifecycleManager = appLifecycleManager
-        self.rawFrameWriter = debugFrameWriter ? (try? RawFrameWriter()) : nil
         self.sessionIdProvider = sessionIdProvider
         
         let sessionExporterId = self.sessionExporterId
@@ -103,7 +95,7 @@ final class CaptureManager: EventSource {
     @MainActor
     private func internalStop() {
         // to indicate stopping captureUIImage process in the middle
-        captureService.interuptCapture()
+        frameSource.interruptCapture()
         displayLink?.invalidate()
         displayLink = nil
         // An interrupted capture may never invoke its yield closure, so clear the
@@ -142,24 +134,17 @@ final class CaptureManager: EventSource {
         self.lastFrameDispatchTime = now
         self.isCapturingInFlight = true
 
-        captureService.captureRawFrame { rawFrame in
+        frameSource.captureFrame { encodeFrame in
             // The capture has produced (or dropped) a frame; release the gate so
             // the next display-link tick can start the following capture.
             await MainActor.run { self.isCapturingInFlight = false }
 
-            guard let rawFrame else {
-                // dropped frame
+            guard let payload = await encodeFrame?(self.sessionIdProvider()) else {
+                // dropped frame, or nothing new in it
                 return
             }
             
-            try? self.rawFrameWriter?.write(rawFrame: rawFrame)
-
-            guard let exportFrame = self.exportDiffManager.exportFrame(from: rawFrame) else {
-                // dropped frame
-                return
-            }
-            
-            await self.eventQueue.send(ImageItemPayload(exportFrame: exportFrame, sessionId: self.sessionIdProvider()))
+            await self.eventQueue.send(payload)
         }
     }
 }

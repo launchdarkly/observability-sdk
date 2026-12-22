@@ -24,6 +24,8 @@ actor RRWebEventGenerator {
         static let en = "en"
         static let style = "style"
         static let bodyStyle = "position:relative;"
+        /// Without the margin browsers give a page, so that elements are where touches are recorded.
+        static let hierarchyBodyStyle = "position:relative;margin:0;"
     }
 
     private var title: String
@@ -51,6 +53,8 @@ actor RRWebEventGenerator {
     private var nodeIds: [ImageSignature: Int] = [:]
     /// Set while the page the player shows is behind the captured one, until a keyframe can redraw all of it.
     private var isAwaitingKeyframe = false
+    /// The recorded views as the player has them. Only used in view hierarchy mode.
+    private var hierarchyPage: ReplayPage?
     
     init(log: OSLog, title: String, method _: SessionReplayOptions.CompressionMethod) {
         if isDebug {
@@ -77,8 +81,9 @@ actor RRWebEventGenerator {
         imageId = nil
         knownKeyFrameId = nil
         nodeIds.removeAll()
+        hierarchyPage = nil
     }
-    
+
     func generateWakeUpEvents(items: [EventQueueItem], appLaunchSignal: AppLaunchSignal? = nil, appLifecycleSignal: AppLifecycleSignal? = nil) -> [Event] {
         var events = [Event]()
         if let imageId, let firstItem = items.first {
@@ -160,6 +165,9 @@ actor RRWebEventGenerator {
                 // if screen changed size we send fullSnapshot as canvas resizing might take to many hours on the server
                 appendFullSnapshotEvents(exportFrame, timestamp, &events)
             }
+            
+        case let payload as HierarchyItemPayload:
+            appendHierarchyEvents(payload.frame, events: &events)
             
         case let interaction as TouchInteraction:
             appendTouchInteraction(interaction: interaction, events: &events)
@@ -384,14 +392,14 @@ actor RRWebEventGenerator {
         return event
     }
 
-    func viewPortEvent(exportFrame: ExportFrame, timestamp: TimeInterval) -> Event {
-        let payload = ViewportPayload(width: Int(exportFrame.originalSize.width),
-                                      height: Int(exportFrame.originalSize.height),
-                                      availWidth: Int(exportFrame.originalSize.width),
-                                      availHeight: Int(exportFrame.originalSize.height),
+    func viewPortEvent(size: CGSize, orientation: Int, timestamp: TimeInterval) -> Event {
+        let payload = ViewportPayload(width: Int(size.width),
+                                      height: Int(size.height),
+                                      availWidth: Int(size.width),
+                                      availHeight: Int(size.height),
                                       colorDepth: 30,
                                       pixelDepth: 30,
-                                      orientation: exportFrame.orientation)
+                                      orientation: orientation)
         let eventData = CustomEventData(tag: .viewport, payload: payload)
         let event = Event(type: .Custom,
                           data: AnyEventData(eventData),
@@ -494,7 +502,62 @@ actor RRWebEventGenerator {
     private func appendFullSnapshotEvents(_ exportFrame: ExportFrame, _ timestamp: TimeInterval, _ events: inout [Event]) {
         events.append(windowEvent(href: "", originalSize: exportFrame.originalSize, timestamp: timestamp))
         events.append(fullSnapshotEvent(exportFrame: exportFrame, timestamp: timestamp))
-        events.append(viewPortEvent(exportFrame: exportFrame, timestamp: timestamp))
+        events.append(viewPortEvent(size: exportFrame.originalSize,
+                                    orientation: exportFrame.orientation,
+                                    timestamp: timestamp))
+    }
+
+    // MARK: - View hierarchy
+
+    private func appendHierarchyEvents(_ frame: HierarchyFrame, events: inout [Event]) {
+        // Every frame is complete in itself, so any of them can redraw the whole screen.
+        isAwaitingKeyframe = false
+
+        // The same limit image mode has on how much the player accumulates between full snapshots.
+        if lastImageSize == frame.size, generatingCanvasSize < RRWebPlayerConstants.canvasBufferLimit,
+           let changes = hierarchyPage?.update(to: frame.root, nextId: { nextId }) {
+            guard !changes.isEmpty else { return }
+
+            let mutation = MutationData(adds: changes.adds,
+                                        removes: changes.removes,
+                                        texts: changes.texts,
+                                        attributes: changes.attributes,
+                                        canvasSize: changes.estimatedByteCount)
+            generatingCanvasSize += changes.estimatedByteCount
+            events.append(Event(type: .IncrementalSnapshot,
+                                data: AnyEventData(mutation),
+                                timestamp: frame.timestamp,
+                                _sid: nextSid))
+            return
+        }
+
+        lastImageSize = frame.size
+        events.append(windowEvent(href: "", originalSize: frame.size, timestamp: frame.timestamp))
+        events.append(hierarchySnapshotEvent(frame))
+        events.append(viewPortEvent(size: frame.size, orientation: frame.orientation, timestamp: frame.timestamp))
+    }
+
+    private func hierarchySnapshotEvent(_ frame: HierarchyFrame) -> Event {
+        id = 0
+        let documentId = nextId
+        let headNode = EventNode(id: nextId, type: .Element, tagName: Dom.head, attributes: [:])
+        let currentBodyId = nextId
+        let (page, screenNode, byteCount) = ReplayPage.make(frame.root) { nextId }
+        let bodyNode = EventNode(id: currentBodyId, type: .Element, tagName: Dom.body,
+                                 attributes: [Dom.style: .text(Dom.hierarchyBodyStyle)],
+                                 childNodes: [screenNode])
+        let htmlNode = EventNode(id: nextId, type: .Element, tagName: Dom.html,
+                                 attributes: [Dom.lang: .text(Dom.en)],
+                                 childNodes: [headNode, bodyNode])
+        hierarchyPage = page
+        imageId = page.rootId
+        bodyId = currentBodyId
+        generatingCanvasSize = byteCount
+        return Event(type: .FullSnapshot,
+                     data: AnyEventData(DomData(node: EventNode(id: documentId, type: .Document, childNodes: [htmlNode]),
+                                                canvasSize: byteCount)),
+                     timestamp: frame.timestamp,
+                     _sid: nextSid)
     }
     
     func updatePushedCanvasSize() {

@@ -158,3 +158,17 @@ final class MarkerScanner {
         }
     }
 }
+
+extension [MarkerScanner.MarkerArea] {
+    /// Combines the markers whose areas contain `frameInRoot`, or returns `nil` when none does.
+    func override(forFrameInRoot frameInRoot: CGRect) -> MarkerScanner.MarkerOverride? {
+        guard !isEmpty, frameInRoot.width > 0, frameInRoot.height > 0 else { return nil }
+
+        var override: MarkerScanner.MarkerOverride?
+        for area in self where MaskGeometry.frameContains(area.frameInRoot, frameInRoot, tolerance: 1.0) {
+            if override == nil { override = MarkerScanner.MarkerOverride() }
+            override?.combine(mask: area.mask, ignore: area.ignore)
+        }
+        return override
+    }
+}
