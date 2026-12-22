@@ -594,7 +594,9 @@ This sends the shapes, text and images on the screen once, and after that only w
 Jetpack Compose, and follows the same masking rules. Before turning it on, note that:
 
 - Text your masking rules leave visible is stored as readable text rather than as pixels.
-- Masked content is never read. Passwords are not recorded, even in a view marked with `ldUnmask()`.
+- Masked content is never read. Passwords are not recorded, even in a view marked with `ldUnmask()`. In Compose, a field
+  is only known to be a password while it has a `PasswordVisualTransformation` or `password()` semantics. If your app
+  takes that away to reveal the password, do not mark the field with `ldUnmask()`.
 - Content that only exists as pixels shows as a gray placeholder: views with their own `onDraw`, web pages, maps and
   video. So do Compose layouts whose text is drawn by hand.
 - What a Compose `drawWithContent` or `drawWithCache` modifier draws around other content is left out.
