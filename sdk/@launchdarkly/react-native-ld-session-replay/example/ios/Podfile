@@ -7,6 +7,8 @@ require Pod::Executable.execute_command('node', ['-p',
     {paths: [process.argv[1]]},
   )', __dir__]).strip
 
+require_relative '../../scripts/local_swift_sdk'
+
 platform :ios, min_ios_version_supported
 prepare_react_native_project!
 
@@ -32,5 +34,10 @@ target 'SessionReplayReactNativeExample' do
       :mac_catalyst_enabled => false,
       # :ccache_enabled => true
     )
+
+    # LD_USE_LOCAL_NATIVE builds against the in-repo iOS SDK instead of the released Swift package.
+    if %w[1 true yes].include?(ENV['LD_USE_LOCAL_NATIVE'].to_s.downcase)
+      use_local_swift_sdk(installer, File.expand_path('../../../swift-launchdarkly-observability', __dir__))
+    end
   end
 end
