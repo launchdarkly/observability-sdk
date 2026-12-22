@@ -273,7 +273,7 @@ class ObservabilityService(
             ),
             scope = scope,
             logger = logger,
-        ) { contextKeys -> captureSettingsApiService.fetch(sdkKey, contextKeys) }
+        ) { contextKeys, attributes -> captureSettingsApiService.fetch(sdkKey, contextKeys, attributes) }
     } else {
         null
     }
@@ -1060,7 +1060,6 @@ class ObservabilityService(
             builder.put(AttributeKey.stringKey(k), v)
         }
         cachedContextKeyAttributes = builder.build()
-        remoteCaptureSettings?.onIdentify(contextKeys)
     }
 
     /**

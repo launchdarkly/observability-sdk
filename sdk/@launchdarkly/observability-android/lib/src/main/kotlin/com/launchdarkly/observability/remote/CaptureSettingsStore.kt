@@ -10,11 +10,13 @@ import org.json.JSONObject
  *
  * @property defaults settings for contexts nobody has targeted
  * @property current settings for the contexts identified by [audience]
+ * @property requestedAttributes attributes that targeting rules check
  */
 internal data class SavedCaptureSettings(
     val audience: String,
     val defaults: CaptureSettings,
     val current: CaptureSettings,
+    val requestedAttributes: List<AttributeName>,
 )
 
 /**
@@ -54,6 +56,13 @@ internal class CaptureSettingsStore(
             audience = audience,
             defaults = data.objectOrNull("defaults", CaptureSettings::fromJson) ?: CaptureSettings.LOCAL,
             current = data.objectOrNull("current", CaptureSettings::fromJson) ?: CaptureSettings.LOCAL,
+            requestedAttributes = requestedAttributes(data),
         )
+
+        fun requestedAttributes(data: JSONObject): List<AttributeName> {
+            val requested = data.objectOrNull("current")?.optJSONArray("requested_attributes") ?: return emptyList()
+            return (0 until requested.length()).map { requested.getJSONObject(it) }
+                .map { AttributeName(it.getString("kind"), it.getString("name")) }
+        }
     }
 }

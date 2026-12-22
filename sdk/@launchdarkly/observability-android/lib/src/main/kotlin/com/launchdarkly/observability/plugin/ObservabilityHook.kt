@@ -2,6 +2,7 @@ package com.launchdarkly.observability.plugin
 
 import com.launchdarkly.observability.bridge.toAttributes
 import com.launchdarkly.sdk.EvaluationDetail
+import com.launchdarkly.sdk.LDContext
 import com.launchdarkly.sdk.LDValue
 import com.launchdarkly.sdk.android.integrations.EvaluationSeriesContext
 import com.launchdarkly.sdk.android.integrations.Hook
@@ -46,6 +47,9 @@ interface TrackEmitting {
 class ObservabilityHook internal constructor() : Hook(HOOK_NAME) {
     @Volatile
     var delegate: ObservabilityHookExporting? = null
+
+    /** Called with the whole context, before [delegate] records the identify. */
+    internal var onIdentified: ((LDContext) -> Unit)? = null
 
     override fun beforeEvaluation(
         seriesContext: EvaluationSeriesContext,
@@ -99,10 +103,12 @@ class ObservabilityHook internal constructor() : Hook(HOOK_NAME) {
         result: IdentifySeriesResult
     ): Map<String, Any> {
         val context = seriesContext.context
+        val completed = result.status == IdentifySeriesResult.IdentifySeriesStatus.COMPLETED
+        if (completed) onIdentified?.invoke(context)
         delegate?.afterIdentify(
             contextKeys = buildContextKeys(context),
             canonicalKey = context.fullyQualifiedKey,
-            completed = result.status == IdentifySeriesResult.IdentifySeriesStatus.COMPLETED
+            completed = completed
         )
         return seriesData
     }
@@ -117,7 +123,7 @@ class ObservabilityHook internal constructor() : Hook(HOOK_NAME) {
         )
     }
 
-    private fun buildContextKeys(context: com.launchdarkly.sdk.LDContext): Map<String, String> {
+    private fun buildContextKeys(context: LDContext): Map<String, String> {
         val contextKeys = mutableMapOf<String, String>()
         if (context.isMultiple) {
             for (i in 0 until context.individualContextCount) {

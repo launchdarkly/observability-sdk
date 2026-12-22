@@ -9,6 +9,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import java.net.InetAddress
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.zip.GZIPInputStream
 
 class TestApplication : BaseApplication() {
@@ -27,6 +28,9 @@ class TestApplication : BaseApplication() {
     @Volatile
     var captureSettings = """{"defaults":null,"current":null}"""
 
+    /** Bodies of the `GetCaptureSettings` requests. */
+    val captureSettingsRequests = CopyOnWriteArrayList<String>()
+
     private fun setupMockServer() {
         val samplingConfig = getSamplingConfigResponseBody()
 
@@ -40,6 +44,7 @@ class TestApplication : BaseApplication() {
                     } else {
                         body.decodeToString()
                     }
+                    if ("GetCaptureSettings" in text) captureSettingsRequests += text
                     return MockResponse().setHeader("Content-Type", "application/json").setBody(
                         when {
                             "GetCaptureSettings" in text -> """{"data":$captureSettings}"""

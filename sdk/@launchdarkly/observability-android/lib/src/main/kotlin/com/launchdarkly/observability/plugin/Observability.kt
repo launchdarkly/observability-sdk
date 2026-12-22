@@ -10,6 +10,7 @@ import com.launchdarkly.observability.client.ObservabilityContext
 import com.launchdarkly.observability.client.TelemetryInspector
 import com.launchdarkly.observability.client.buildObservabilityResource
 import com.launchdarkly.observability.client.readInjectedSymbolsId
+import com.launchdarkly.observability.remote.IdentifiedContexts
 import com.launchdarkly.observability.sdk.LDObserve
 import com.launchdarkly.sdk.android.LDClient
 import com.launchdarkly.sdk.android.integrations.DedupingHook
@@ -139,6 +140,9 @@ class Observability @JvmOverloads constructor(
         LDObserve.context?.captureSettings = observabilityService.remoteCaptureSettings?.settings
         LDObserve.init(observabilityService)
 
+        observabilityHook.onIdentified = { context ->
+            observabilityService.remoteCaptureSettings?.onIdentify(IdentifiedContexts.of(context))
+        }
         observabilityHook.delegate = observabilityService.hookExporter
     }
 

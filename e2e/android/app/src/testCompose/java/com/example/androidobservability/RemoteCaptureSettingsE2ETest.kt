@@ -6,6 +6,8 @@ import com.launchdarkly.observability.api.ObservabilityOptions
 import com.launchdarkly.observability.replay.SessionReplayStartResult
 import com.launchdarkly.observability.sdk.LDObserve
 import com.launchdarkly.observability.sdk.LDReplay
+import com.launchdarkly.sdk.LDContext
+import com.launchdarkly.sdk.android.LDClient
 import io.opentelemetry.api.common.Attributes
 import io.opentelemetry.api.logs.Severity
 import junit.framework.TestCase.assertEquals
@@ -63,6 +65,20 @@ class RemoteCaptureSettingsE2ETest {
         assertTrue(exports("warning", Severity.WARN))
     }
 
+    @Test
+    fun `only the attributes that rules check are sent`() {
+        launch(published(requested = """[{"kind":"user","name":"email"}]"""))
+        assertTrue(waitUntil { application.captureSettingsRequests.isNotEmpty() })
+
+        LDClient.get().identify(
+            LDContext.builder("ann").set("email", "ann@launchdarkly.com").set("plan", "pro").build()
+        )
+
+        val sent = """"attributes":[{"name":"email","value":"ann@launchdarkly.com"}]"""
+        assertTrue(waitUntil { application.captureSettingsRequests.any { sent in it.replace("\\/", "/") } })
+        assertTrue(application.captureSettingsRequests.none { "\"pro\"" in it })
+    }
+
     private fun launch(settings: String) {
         application.observabilityOptions = ObservabilityOptions(debug = true)
         application.captureSettings = settings
@@ -74,9 +90,10 @@ class RemoteCaptureSettingsE2ETest {
         replay: String = """{"mode":"sdk"}""",
         included: Boolean = false,
         advanced: String = "{}",
+        requested: String = "[]",
     ): String {
         val settings = """{"version":1,"observability":$observability,"replay":$replay,
-            "replay_included":$included,"advanced":$advanced,"expires_at":null}"""
+            "replay_included":$included,"advanced":$advanced,"expires_at":null,"requested_attributes":$requested}"""
         return """{"defaults":$settings,"current":$settings}"""
     }
 

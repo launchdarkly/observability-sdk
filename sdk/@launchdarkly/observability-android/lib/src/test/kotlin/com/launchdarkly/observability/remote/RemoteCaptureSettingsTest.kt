@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -22,6 +23,7 @@ class RemoteCaptureSettingsTest {
     private val ann = mapOf("user" to "ann")
     private val bob = mapOf("user" to "bob")
     private val fetched = mutableListOf<Map<String, String>>()
+    private val sent = mutableListOf<Map<AttributeName, Any>>()
     private var respond: suspend (Map<String, String>) -> JSONObject = { response() }
 
     private fun settings(replay: Int, included: Boolean = false, expiresAt: Long? = null) = JSONObject()
@@ -38,7 +40,11 @@ class RemoteCaptureSettingsTest {
         scope = backgroundScope,
         logger = mockk(relaxed = true),
         now = { currentTime },
-    ) { contextKeys -> fetched += contextKeys; respond(contextKeys) }
+    ) { contextKeys, attributes ->
+        fetched += contextKeys
+        sent += attributes
+        respond(contextKeys)
+    }
 
     private val RemoteCaptureSettings.replayPercent get() = (settings.value.replay as? CaptureMode.On)?.percent
 
@@ -47,7 +53,7 @@ class RemoteCaptureSettingsTest {
         val remote = remote()
         assertEquals(CaptureSettings.LOCAL, remote.settings.value)
 
-        remote.onIdentify(ann)
+        remote.onIdentify(IdentifiedContexts(ann))
         assertEquals(CaptureSettings.LOCAL, remote.settings.value)
         runCurrent()
 
@@ -58,7 +64,7 @@ class RemoteCaptureSettingsTest {
     @Test
     fun `the next launch starts from the saved settings`() = runTest {
         respond = { response(settings(100, included = true)) }
-        remote().onIdentify(ann)
+        remote().onIdentify(IdentifiedContexts(ann))
         runCurrent()
 
         assertEquals(100.0, remote().replayPercent)
@@ -69,12 +75,12 @@ class RemoteCaptureSettingsTest {
     @Test
     fun `settings targeted at one user do not reach the next`() = runTest {
         respond = { response(settings(100, included = true)) }
-        remote().onIdentify(ann)
+        remote().onIdentify(IdentifiedContexts(ann))
         runCurrent()
 
         respond = { error("offline") }
         val remote = remote()
-        remote.onIdentify(bob)
+        remote.onIdentify(IdentifiedContexts(bob))
         assertEquals(10.0, remote.replayPercent)
         assertFalse(remote.settings.value.replayIncluded)
         runCurrent()
@@ -86,9 +92,9 @@ class RemoteCaptureSettingsTest {
         val annAnswer = CompletableDeferred<JSONObject>()
         respond = { if (it == ann) annAnswer.await() else response(settings(20)) }
         val remote = remote()
-        remote.onIdentify(ann)
+        remote.onIdentify(IdentifiedContexts(ann))
         runCurrent()
-        remote.onIdentify(bob)
+        remote.onIdentify(IdentifiedContexts(bob))
         runCurrent()
         annAnswer.complete(response(settings(100, included = true)))
         runCurrent()
@@ -99,16 +105,16 @@ class RemoteCaptureSettingsTest {
     @Test
     fun `failures and unreadable answers keep the current settings`() = runTest {
         val remote = remote()
-        remote.onIdentify(ann)
+        remote.onIdentify(IdentifiedContexts(ann))
         runCurrent()
 
         respond = { error("offline") }
-        remote.onIdentify(ann)
+        remote.onIdentify(IdentifiedContexts(ann))
         runCurrent()
         assertEquals(10.0, remote.replayPercent)
 
         respond = { response(JSONObject().put("replay", "?")) }
-        remote.onIdentify(ann)
+        remote.onIdentify(IdentifiedContexts(ann))
         runCurrent()
         assertEquals(10.0, remote.replayPercent)
         assertEquals(10.0, remote().replayPercent)
@@ -117,11 +123,11 @@ class RemoteCaptureSettingsTest {
     @Test
     fun `nothing published returns to the app's options`() = runTest {
         val remote = remote()
-        remote.onIdentify(ann)
+        remote.onIdentify(IdentifiedContexts(ann))
         runCurrent()
 
         respond = { JSONObject().put("defaults", JSONObject.NULL).put("current", JSONObject.NULL) }
-        remote.onIdentify(ann)
+        remote.onIdentify(IdentifiedContexts(ann))
         runCurrent()
         assertEquals(CaptureSettings.LOCAL, remote.settings.value)
     }
@@ -130,7 +136,7 @@ class RemoteCaptureSettingsTest {
     fun `returning to the foreground refreshes only old settings`() = runTest {
         val remote = remote()
         remote.onForeground()
-        remote.onIdentify(ann)
+        remote.onIdentify(IdentifiedContexts(ann))
         runCurrent()
         remote.onForeground()
         runCurrent()
@@ -146,7 +152,7 @@ class RemoteCaptureSettingsTest {
     fun `a rule that ends is fetched again, and dropped even while offline`() = runTest {
         respond = { response(settings(100, included = true, expiresAt = 60_000)) }
         val remote = remote()
-        remote.onIdentify(ann)
+        remote.onIdentify(IdentifiedContexts(ann))
         runCurrent()
         assertEquals(100.0, remote.replayPercent)
 
@@ -156,6 +162,31 @@ class RemoteCaptureSettingsTest {
         assertEquals(2, fetched.size)
         assertEquals(10.0, remote.replayPercent)
         assertEquals(10.0, remote().replayPercent)
+    }
+
+    @Test
+    fun `sends the attributes that rules check, and remembers which for the next time`() = runTest {
+        val email = AttributeName("user", "email")
+        val requested = JSONArray()
+            .put(JSONObject().put("kind", "user").put("name", "email"))
+            .put(JSONObject().put("kind", "user").put("name", "plan"))
+        respond = {
+            val replay = if (sent.last()[email] == "ann@launchdarkly.com") 100 else 10
+            response(settings(replay).put("requested_attributes", requested))
+        }
+        val contexts = IdentifiedContexts(ann) { if (it == email) "ann@launchdarkly.com" else null }
+
+        val remote = remote()
+        remote.onIdentify(contexts)
+        runCurrent()
+        assertEquals(100.0, remote.replayPercent)
+        assertEquals(listOf(emptyMap(), mapOf(email to "ann@launchdarkly.com")), sent)
+
+        remote().onIdentify(contexts)
+        runCurrent()
+        assertEquals(3, sent.size)
+        assertEquals(mapOf(email to "ann@launchdarkly.com"), sent.last())
+        assertFalse(stored.toString().contains("launchdarkly.com"))
     }
 
     private fun prefs(): SharedPreferences = mockk {

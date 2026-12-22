@@ -23,10 +23,10 @@ internal class RemoteCaptureSettings(
     private val scope: CoroutineScope,
     private val logger: ObserveLogger,
     private val now: () -> Long = System::currentTimeMillis,
-    private val fetch: suspend (contextKeys: Map<String, String>) -> JSONObject,
+    private val fetch: suspend (contextKeys: Map<String, String>, attributes: Map<AttributeName, Any>) -> JSONObject,
 ) {
     private val lock = Any()
-    private var contextKeys: Map<String, String>? = null
+    private var contexts: IdentifiedContexts? = null
     private var saved: SavedCaptureSettings? = store.load()
     private var fetchedAtMillis: Long? = null
     private var fetchJob: Job? = null
@@ -35,11 +35,11 @@ internal class RemoteCaptureSettings(
     private val _settings = MutableStateFlow(effective())
     val settings: StateFlow<CaptureSettings> = _settings.asStateFlow()
 
-    fun onIdentify(contextKeys: Map<String, String>) {
+    fun onIdentify(contexts: IdentifiedContexts) {
         synchronized(lock) {
-            this.contextKeys = contextKeys
+            this.contexts = contexts
             // Settings targeted at the previous contexts must not carry over to these.
-            val audience = CaptureSettingsStore.audience(contextKeys)
+            val audience = CaptureSettingsStore.audience(contexts.keys)
             saved = saved?.let { if (it.audience == audience) it else it.copy(audience = audience, current = it.defaults) }
             publish()
             refresh()
@@ -55,11 +55,13 @@ internal class RemoteCaptureSettings(
 
     // Must be called with [lock] held, like the other private functions that change state.
     private fun refresh() {
-        val requested = contextKeys ?: return
+        val requested = contexts ?: return
+        // What the last answer asked for, so that one request is usually enough.
+        val expected = saved?.requestedAttributes.orEmpty()
         fetchJob?.cancel()
         fetchJob = scope.launch {
             val data = try {
-                fetch(requested)
+                load(requested, expected)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -68,10 +70,10 @@ internal class RemoteCaptureSettings(
             }
             synchronized(lock) {
                 // A newer identify owns the settings now.
-                if (contextKeys !== requested) return@launch
+                if (contexts !== requested) return@launch
                 if (data != null) {
                     try {
-                        saved = store.save(CaptureSettingsStore.audience(requested), data)
+                        saved = store.save(CaptureSettingsStore.audience(requested.keys), data)
                         fetchedAtMillis = now()
                     } catch (e: Exception) {
                         logger.warn("Ignoring Observability SDK settings that could not be read: ${e.message}")
@@ -80,6 +82,14 @@ internal class RemoteCaptureSettings(
                 publish()
             }
         }
+    }
+
+    /** Asks again when the answer depends on attributes that were not sent, as the first answer ignores those rules. */
+    private suspend fun load(contexts: IdentifiedContexts, expected: List<AttributeName>): JSONObject {
+        val sent = contexts.attributes(expected)
+        val data = fetch(contexts.keys, sent)
+        val needed = contexts.attributes(CaptureSettingsStore.requestedAttributes(data))
+        return if (sent.keys.containsAll(needed.keys)) data else fetch(contexts.keys, needed)
     }
 
     private fun publish() {
@@ -92,7 +102,7 @@ internal class RemoteCaptureSettings(
             synchronized(lock) {
                 refresh()
                 // Not identified yet, so there is nothing to fetch with.
-                if (contextKeys == null) publish()
+                if (contexts == null) publish()
             }
         }
     }
