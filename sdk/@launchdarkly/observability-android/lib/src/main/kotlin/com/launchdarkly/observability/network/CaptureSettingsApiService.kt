@@ -49,7 +49,8 @@ internal class CaptureSettingsApiService(private val graphqlClient: GraphQLClien
                     text_labels
                     images
                     web_views
-                    tap_labels
+                    mask_ids
+                    mask_classes
                     minimum_log_level
                     frame_rate
                     image_quality

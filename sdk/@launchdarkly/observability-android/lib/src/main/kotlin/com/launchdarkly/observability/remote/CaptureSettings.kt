@@ -36,7 +36,9 @@ internal data class CaptureSettings(
     val maskText: Boolean? = null,
     val maskImages: Boolean? = null,
     val maskWebViews: Boolean? = null,
-    val maskTapLabels: Boolean? = null,
+    /** Masked in addition to the elements the app masks itself. */
+    val maskIds: List<String> = emptyList(),
+    val maskClassNames: List<String> = emptyList(),
     val minimumLogLevel: LogLevel? = null,
     val frameRate: Int? = null,
     /** From 0 to 100. */
@@ -74,6 +76,8 @@ internal data class CaptureSettings(
                 maskText = maskText ?: privacy.maskText,
                 maskImageViews = maskImages ?: privacy.maskImageViews,
                 maskWebViews = maskWebViews ?: privacy.maskWebViews,
+                maskXMLViewIds = privacy.maskXMLViewIds + maskIds,
+                maskClassNames = privacy.maskClassNames + maskClassNames,
             ),
             frameRate = frameRate?.toDouble() ?: options.frameRate,
             imageQuality = imageQuality?.let { it / 100.0 } ?: options.imageQuality,
@@ -97,7 +101,8 @@ internal data class CaptureSettings(
                 maskText = mask(advanced, "text_labels"),
                 maskImages = mask(advanced, "images"),
                 maskWebViews = mask(advanced, "web_views"),
-                maskTapLabels = mask(advanced, "tap_labels"),
+                maskIds = strings(advanced, "mask_ids"),
+                maskClassNames = strings(advanced, "mask_classes"),
                 minimumLogLevel = when (advanced.stringOrNull("minimum_log_level")) {
                     "debug" -> LogLevel.DEBUG
                     "info" -> LogLevel.INFO
@@ -121,6 +126,11 @@ internal data class CaptureSettings(
             "mask" -> true
             "unmask" -> false
             else -> null
+        }
+
+        private fun strings(json: JSONObject, name: String): List<String> {
+            val values = json.optJSONArray(name) ?: return emptyList()
+            return (0 until values.length()).map(values::getString)
         }
 
         /**

@@ -33,7 +33,8 @@ private fun List<String>.normalizeXmlIds(): Set<String> = map {
  * @param maskXMLViewIds Additional Views to mask by resource entry name (see [xmlViewIdsMatcher]).
  * accepts `"@+id/foo"`, `"@id/foo"`, or `"foo"`. When the React Native library is on the runtime
  * classpath, this list is also matched against the React Native `testID` prop, which RN stores in
- * `com.facebook.react.R.id.react_test_id` on each view.
+ * `com.facebook.react.R.id.react_test_id` on each view. Elements whose `ldId` or Compose `testTag`
+ * is in this list are masked too.
  * @param unmaskXMLViewIds Views whose resource entry name appears in this list are explicitly
  * *unmasked* (see [unmaskXMLViewIdsMatcher]). Same id format and same React Native `testID`
  * support as [maskXMLViewIds]. Takes precedence over global masking rules — see `MaskCollector`
@@ -42,6 +43,9 @@ private fun List<String>.normalizeXmlIds(): Set<String> = map {
  * (e.g., "android.webkit.WebView", "org.mozilla.geckoview.GeckoView", etc).
  * @param maskBySemanticsKeywords Set to true to enable masking of "sensitive" targets detected by
  * semantic keywords (password + keyword heuristics).
+ * @param maskClassNames Additional Views to mask by fully-qualified class name, including
+ * subclasses (see [classNamesMatcher]). Unlike [maskViews] this needs no reference to the class.
+ * Names are compared at runtime, so a class that R8 renames has to be kept.
  **/
 data class PrivacyProfile(
     val maskTextInputs: Boolean = true,
@@ -60,12 +64,15 @@ data class PrivacyProfile(
      * participates.
      */
     val minimumAlpha: Float = DEFAULT_MINIMUM_ALPHA,
+    val maskClassNames: List<String> = emptyList(),
 ) {
     private val viewClassSet = buildSet {
         addAll(maskViews.map { it.clazz })
     }
 
     private val webViewClassNameSet = if (maskWebViews) webViewClassNames.toSet() else emptySet()
+
+    private val maskClassNameSet = maskClassNames.toSet()
 
     private val maskXMLViewIdSet = maskXMLViewIds.normalizeXmlIds()
     private val unmaskXMLViewIdSet = unmaskXMLViewIds.normalizeXmlIds()
@@ -94,13 +101,21 @@ data class PrivacyProfile(
      * Matches targets whose underlying Android View is a subclass (or implements an interface)
      * with a class name included in [webViewClassNames] when [maskWebViews] is enabled.
      */
-    internal val webViewClassHierarchyMatcher: MaskMatcher = object : MaskMatcher {
+    internal val webViewClassHierarchyMatcher: MaskMatcher = classHierarchyMatcher(webViewClassNameSet)
+
+    /**
+     * Matches targets whose underlying Android View is, or is a subclass of, a class in
+     * [maskClassNames].
+     */
+    internal val classNamesMatcher: MaskMatcher = classHierarchyMatcher(maskClassNameSet)
+
+    private fun classHierarchyMatcher(classNameSet: Set<String>): MaskMatcher = object : MaskMatcher {
         private val cache = HashMap<Class<*>, Boolean>()
 
         override fun isMatch(target: MaskTarget): Boolean {
             val viewClass = target.view.javaClass
             return cache.getOrPut(viewClass) {
-                matchesClassHierarchy(viewClass, webViewClassNameSet)
+                matchesClassHierarchy(viewClass, classNameSet)
             }
         }
     }
@@ -114,12 +129,20 @@ data class PrivacyProfile(
      *    that resolves to a resource entry.
      *  - The value stored in `com.facebook.react.R.id.react_test_id` on the View, if React Native
      *    is on the runtime classpath. RN's framework writes the JS `testID` prop into that tag.
+     *
+     * The target's `ldId` and Compose `testTag` are checked as well. [unmaskXMLViewIdsMatcher] does
+     * not check them, so an id already in use there cannot start to reveal more elements.
      */
-    internal val xmlViewIdsMatcher: MaskMatcher = xmlIdMatcher(maskXMLViewIdSet)
+    internal val xmlViewIdsMatcher: MaskMatcher = object : MaskMatcher {
+        private val resourceIds = xmlIdMatcher(maskXMLViewIdSet)
+
+        override fun isMatch(target: MaskTarget): Boolean =
+            target.hasId(maskXMLViewIdSet) || resourceIds.isMatch(target)
+    }
 
     /**
      * Matches targets whose underlying Android View has an id (or React Native `testID`) included
-     * in [unmaskXMLViewIds]. Counterpart to [xmlViewIdsMatcher] — same lookup, different set.
+     * in [unmaskXMLViewIds].
      */
     internal val unmaskXMLViewIdsMatcher: MaskMatcher = xmlIdMatcher(unmaskXMLViewIdSet)
 
@@ -222,6 +245,7 @@ data class PrivacyProfile(
         if (viewClassSet.isNotEmpty()) add(viewsMatcher)
         if (maskBySemanticsKeywords) add(sensitiveMatcher)
         if (webViewClassNameSet.isNotEmpty()) add(webViewClassHierarchyMatcher)
+        if (maskClassNameSet.isNotEmpty()) add(classNamesMatcher)
     }
 
     // this list of sensitive keywords is used to detect sensitive content descriptions
@@ -318,6 +342,9 @@ data class PrivacyProfile(
 
         fun maskXMLViewIds(maskXMLViewIds: List<String>) = apply { profile = profile.copy(maskXMLViewIds = maskXMLViewIds.toList()) }
         fun addMaskXMLViewId(maskXMLViewId: String) = apply { profile = profile.copy(maskXMLViewIds = profile.maskXMLViewIds + maskXMLViewId) }
+
+        fun maskClassNames(maskClassNames: List<String>) = apply { profile = profile.copy(maskClassNames = maskClassNames.toList()) }
+        fun addMaskClassName(maskClassName: String) = apply { profile = profile.copy(maskClassNames = profile.maskClassNames + maskClassName) }
 
         fun unmaskXMLViewIds(unmaskXMLViewIds: List<String>) = apply { profile = profile.copy(unmaskXMLViewIds = unmaskXMLViewIds.toList()) }
         fun addUnmaskXMLViewId(unmaskXMLViewId: String) = apply { profile = profile.copy(unmaskXMLViewIds = profile.unmaskXMLViewIds + unmaskXMLViewId) }

@@ -1,5 +1,12 @@
 package com.launchdarkly.observability.replay
 
+import android.view.View
+import android.widget.Button
+import android.widget.ImageView
+import android.widget.TextView
+import com.launchdarkly.observability.replay.masking.NativeMaskTarget
+import io.mockk.every
+import io.mockk.mockk
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -127,6 +134,38 @@ class PrivacyProfileTest {
         assertTrue(message.contains("PrivacyProfile.maskViews"))
         assertTrue(message.contains(fqcn))
         assertTrue(ex.cause is ClassNotFoundException)
+    }
+
+    @Test
+    fun `maskXMLViewIds also matches ldId and testTag`() {
+        val profile = PrivacyProfile(maskXMLViewIds = listOf("card"), unmaskXMLViewIds = listOf("card"))
+        val target = mockk<NativeMaskTarget>(relaxed = true)
+        every { target.hasId(setOf("card")) } returns true
+
+        assertTrue(profile.xmlViewIdsMatcher.isMatch(target))
+        assertFalse(profile.unmaskXMLViewIdsMatcher.isMatch(target))
+    }
+
+    @Test
+    fun `maskClassNames matches the class and its subclasses`() {
+        val profile = PrivacyProfile(maskClassNames = listOf("android.widget.TextView"))
+        fun matches(view: View): Boolean {
+            val target = mockk<NativeMaskTarget>()
+            every { target.view } returns view
+            return profile.globalMaskMatchers.any { it === profile.classNamesMatcher && it.isMatch(target) }
+        }
+
+        assertTrue(matches(mockk<TextView>()))
+        assertTrue(matches(mockk<Button>()))
+        assertFalse(matches(mockk<ImageView>()))
+    }
+
+    @Test
+    fun `an unknown maskClassNames entry matches nothing`() {
+        val target = mockk<NativeMaskTarget>()
+        every { target.view } returns mockk<TextView>()
+
+        assertFalse(PrivacyProfile(maskClassNames = listOf("com.example.Missing")).classNamesMatcher.isMatch(target))
     }
 
     private fun PrivacyProfile.getPrivateSet(fieldName: String): Set<Any?> {

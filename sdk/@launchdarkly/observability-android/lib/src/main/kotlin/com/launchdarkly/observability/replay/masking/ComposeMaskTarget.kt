@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import com.launchdarkly.observability.api.LdIdSemanticsKey
 import com.launchdarkly.observability.api.LdMaskSemanticsKey
 import androidx.compose.ui.geometry.Rect as MaskRect
 import androidx.core.view.isNotEmpty
@@ -75,6 +76,9 @@ data class ComposeMaskTarget(
     override fun isText(): Boolean {
         return config.contains(SemanticsProperties.Text)
     }
+
+    override fun hasId(ids: Set<String>): Boolean =
+        config.getOrNull(LdIdSemanticsKey) in ids || config.getOrNull(SemanticsProperties.TestTag) in ids
 
     override fun mask(context: MaskContext): Mask? {
         val rect = boundsInWindow.toAndroidRectF()

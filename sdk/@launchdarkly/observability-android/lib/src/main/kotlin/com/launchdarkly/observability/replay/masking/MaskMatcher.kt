@@ -11,6 +11,8 @@ sealed interface MaskTarget {
     fun isTextInput(): Boolean
     fun isText(): Boolean
     fun isSensitive(sensitiveKeywords: List<String>): Boolean
+    /** Returns true when the `ldId` or Compose `testTag` of this target is one of [ids]. */
+    fun hasId(ids: Set<String>): Boolean
     fun mask(context: MaskContext): Mask?
     /** Returns true when this target carries an explicit "mask" marker (e.g. `View.ldMask()`). */
     fun hasLDMask(): Boolean

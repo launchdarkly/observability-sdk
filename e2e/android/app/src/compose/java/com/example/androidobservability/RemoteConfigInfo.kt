@@ -5,6 +5,7 @@ import com.launchdarkly.sdk.LDContext
 import com.launchdarkly.sdk.android.integrations.Hook
 import com.launchdarkly.sdk.android.integrations.IdentifySeriesContext
 import com.launchdarkly.sdk.android.integrations.IdentifySeriesResult
+import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
 
@@ -88,13 +89,18 @@ data class RemoteConfigInfo(
             settings.optJSONObject("advanced")?.let { advanced ->
                 advanced.keys().asSequence()
                     .filterNot { advanced.isNull(it) }
-                    .forEach { add(it.replace('_', ' ').replaceFirstChar(Char::uppercase) to advanced.get(it).toString()) }
+                    .forEach { add(it.replace('_', ' ').replaceFirstChar(Char::uppercase) to describe(advanced.get(it))) }
             }
             if (!settings.isNull("expires_at")) add("Targeting ends" to settings.getString("expires_at"))
             settings.optJSONArray("requested_attributes")?.takeIf { it.length() > 0 }?.let { requested ->
                 val names = (0 until requested.length()).map { requested.getJSONObject(it) }
                 add("Attributes in rules" to names.joinToString { "${it.getString("kind")}.${it.getString("name")}" })
             }
+        }
+
+        private fun describe(value: Any): String = when (value) {
+            is JSONArray -> (0 until value.length()).joinToString { value.getString(it) }
+            else -> value.toString()
         }
 
         private fun mode(product: JSONObject): String = when (product.getString("mode")) {

@@ -21,7 +21,8 @@ class CaptureSettingsTest {
             JSONObject(
                 """{"version":3,"observability":{"mode":"on","rate":20},"replay":{"mode":"off","rate":null},
                 "replay_included":false,"expires_at":"2027-01-01T00:00:00Z","advanced":{"text_inputs":"unmask",
-                "text_labels":"mask","images":null,"minimum_log_level":"warn","frame_rate":2,"image_quality":40}}"""
+                "text_labels":"mask","images":null,"minimum_log_level":"warn","frame_rate":2,"image_quality":40,
+                "mask_ids":["card_number"],"mask_classes":["com.example.CardView"]}}"""
             )
         )
 
@@ -34,6 +35,8 @@ class CaptureSettingsTest {
                 minimumLogLevel = LogLevel.WARN,
                 frameRate = 2,
                 imageQuality = 40,
+                maskIds = listOf("card_number"),
+                maskClassNames = listOf("com.example.CardView"),
                 expiresAtMillis = 1798761600000L,
             ),
             settings,
@@ -106,6 +109,22 @@ class CaptureSettingsTest {
                 privacyProfile = options.privacyProfile.copy(maskText = false, maskImageViews = true),
             ),
             CaptureSettings(maskText = false, maskImages = true, frameRate = 1, imageQuality = 20).applyTo(options),
+        )
+    }
+
+    @Test
+    fun `published elements are masked along with the app's`() {
+        val options = ReplayOptions(
+            privacyProfile = PrivacyProfile(maskXMLViewIds = listOf("card"), maskClassNames = listOf("com.example.Card")),
+        )
+
+        assertEquals(
+            PrivacyProfile(
+                maskXMLViewIds = listOf("card", "balance"),
+                maskClassNames = listOf("com.example.Card", "com.example.Balance"),
+            ),
+            CaptureSettings(maskIds = listOf("balance"), maskClassNames = listOf("com.example.Balance"))
+                .applyTo(options).privacyProfile,
         )
     }
 }

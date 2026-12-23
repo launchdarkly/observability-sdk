@@ -49,6 +49,8 @@ data class NativeMaskTarget(
         return !lowerDesc.isNullOrEmpty() && sensitiveKeywords.any { keyword -> lowerDesc.contains(keyword) }
     }
 
+    override fun hasId(ids: Set<String>): Boolean = view.getTag(R.id.ld_id_tag) in ids
+
     override fun mask(context: MaskContext): Mask? {
         if (view.width <= 0 || view.height <= 0) {
             return null

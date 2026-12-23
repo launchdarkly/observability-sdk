@@ -641,6 +641,8 @@ val sessionReplay = SessionReplay(
                 "@+id/password",
                 "credit_card_number",
             ),
+            // Masks by fully-qualified class name, including subclasses.
+            maskClassNames = listOf("com.example.CardView"),
             unmaskXMLViewIds = listOf(
                 // Unmasks views matching these ids. Same id format as maskXMLViewIds. Takes
                 // precedence over global rules like `maskText`/`maskTextInputs`, but an explicit
@@ -656,6 +658,8 @@ Notes:
 - `maskViews` matches on `target.view.javaClass` equality (exact class only).
 - `maskWebViews` uses a default list of WebView class names for masking (and still allows subclasses), including AndroidView-hosted views inside Compose.
 - `maskXMLViewIds` and `unmaskXMLViewIds` apply to Views with a non-`View.NO_ID` id that resolves to a resource entry name. When the React Native library is on the runtime classpath, they also match the value of the `react_test_id` tag — i.e. the JS `testID` prop on RN-rendered views.
+- `maskXMLViewIds` also matches an element's `ldId` and its Compose `testTag`. `unmaskXMLViewIds` does not.
+- `maskClassNames` compares names at runtime, so keep the class name if R8 would rename it. An explicit unmask on the same view or any of its ancestors wins over it.
 
 ##### XML Views
 

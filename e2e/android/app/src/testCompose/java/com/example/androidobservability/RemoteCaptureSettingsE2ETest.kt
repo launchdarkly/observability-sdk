@@ -91,7 +91,7 @@ class RemoteCaptureSettingsE2ETest {
             observability = """{"mode":"on","rate":20}""",
             replay = """{"mode":"on","rate":100}""",
             included = true,
-            advanced = """{"minimum_log_level":"warn","images":null}""",
+            advanced = """{"minimum_log_level":"warn","images":null,"mask_ids":["card","balance"]}""",
         )
         LDClient.get().identify(LDContext.builder("ann").set("email", "ann@launchdarkly.com").build())
 
@@ -104,6 +104,7 @@ class RemoteCaptureSettingsE2ETest {
                 "Observability" to "On, 20%",
                 "Session Replay" to "On, 100% (included by targeting)",
                 "Minimum log level" to "warn",
+                "Mask ids" to "card, balance",
             ),
             info().settings,
         )
