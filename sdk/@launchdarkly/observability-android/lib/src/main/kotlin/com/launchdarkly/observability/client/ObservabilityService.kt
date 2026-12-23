@@ -822,6 +822,7 @@ class ObservabilityService(
      *
      * The click broadcast (Session Replay `Click`) always fires; the `click` span is gated by
      * [ObservabilityOptions.Analytics.taps], mirroring the navigation/track/lifecycle emitters.
+     * [ObservabilityOptions.Analytics.maskClickText] drops the element's text from both.
      *
      * @param spanStartTimeMs Span start, when the caller knows the gesture began earlier than
      *   [ClickEvent.timestamp] (automatic detection times the span from ACTION_DOWN to ACTION_UP).
@@ -836,9 +837,11 @@ class ObservabilityService(
         spanStartTimeMs: Long? = null,
         spanEndTimeMs: Long? = null,
     ) {
+        val reported = if (observabilityOptions.analytics.maskClickText) click.copy(text = null) else click
+
         // Broadcast so Session Replay can record a `Click` event for every click path, independent
         // of the span flags below (mirrors the `Navigate` broadcast in emitScreenView).
-        _clickFlow.tryEmit(click)
+        _clickFlow.tryEmit(reported)
 
         if (!observabilityOptions.analytics.taps) return
         if (!observabilityOptions.tracesApi.includeSpans) return
@@ -846,7 +849,7 @@ class ObservabilityService(
         // Reserved `event.*` fields take precedence over caller properties, matching the
         // `screen_view`/`track` precedence model.
         val attrs = ClickAttributes.build(
-            click = click,
+            click = reported,
             contextKeyAttributes = cachedContextKeyAttributes,
             properties = properties,
         )

@@ -162,6 +162,10 @@ data class ObservabilityOptions(
      *   the foreground, and `app_background` (with `event.lifecycle_state = background`) when it
      *   enters the background. This flag only gates the span; the matching Session Replay
      *   `Foreground` / `Background` breadcrumbs are emitted regardless. Defaults to `true`.
+     * @property maskClickText If `true`, clicks are reported without the text of the tapped element,
+     *   both in the `click` span (`event.text`) and in the Session Replay `Click` event. Its type and
+     *   identifier are still reported. Turn it on when labels themselves are sensitive. This does not
+     *   change what is masked in the recorded frames. Defaults to `false`.
      */
     data class Analytics(
         val taps: Boolean = true,
@@ -169,6 +173,7 @@ data class ObservabilityOptions(
         val screenViews: Boolean = true,
         val appLifecycle: Boolean = true,
         val appLaunch: Boolean = true,
+        val maskClickText: Boolean = false,
     ) {
         /**
          * Java-friendly fluent builder for [Analytics].
@@ -181,6 +186,7 @@ data class ObservabilityOptions(
             fun screenViews(screenViews: Boolean) = apply { value = value.copy(screenViews = screenViews) }
             fun appLifecycle(appLifecycle: Boolean) = apply { value = value.copy(appLifecycle = appLifecycle) }
             fun appLaunch(appLaunch: Boolean) = apply { value = value.copy(appLaunch = appLaunch) }
+            fun maskClickText(maskClickText: Boolean) = apply { value = value.copy(maskClickText = maskClickText) }
 
             fun build() = value
         }
