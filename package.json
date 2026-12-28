@@ -243,7 +243,7 @@
 		"brace-expansion@^2.0.1": "^2.1.7",
 		"ws": "8.23.0",
 		"terser": "5.51.3",
-		"semver": "^7.5.2",
+		"semver": "7.8.6",
 		"path-to-regexp@^3": "^3.3.0",
 		"path-to-regexp@^6": "^6.3.0",
 		"path-to-regexp@6.1.0": "6.3.0",
