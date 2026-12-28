@@ -99,8 +99,8 @@ data class NativeMaskTarget(
         )
         matrix.mapPoints(pts)
         for (i in pts.indices step 2) {
-            pts[i] -= context.rootX
-            pts[i + 1] -= context.rootY
+            pts[i] -= context.windowX
+            pts[i + 1] -= context.windowY
         }
 
         return pts

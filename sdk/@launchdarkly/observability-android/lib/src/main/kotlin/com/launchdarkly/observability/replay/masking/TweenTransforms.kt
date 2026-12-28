@@ -54,10 +54,11 @@ class TweenTransforms internal constructor(
     }
 
     /**
-     * Maps [view]'s local coordinates into its root view's, in the renderer's order: position
+     * Maps [view]'s local coordinates into window coordinates, in the renderer's order: position
      * in the parent less the parent's scroll, then the view's tween, then its own property
-     * transform (`translationX`, `scaleX`, `rotation`, …). The root itself is taken as the
-     * origin, as for a window's decor view.
+     * transform (`translationX`, `scaleX`, `rotation`, …). The root is placed at its location in
+     * the window, which carries the window's `adjustPan` shift, the same space as
+     * `getLocationInWindow`.
      *
      * @param includeTweens `false` reproduces the framework's tween-blind geometry.
      */
@@ -69,7 +70,9 @@ class TweenTransforms internal constructor(
             current = current.parent as? View
         }
 
-        var transform = Transform3.IDENTITY
+        val rootInWindow = IntArray(2)
+        chain.last().getLocationInWindow(rootInWindow)
+        var transform = Transform3.translate(rootInWindow[0].toFloat(), rootInWindow[1].toFloat())
         for (i in chain.size - 2 downTo 0) {
             val child = chain[i]
             val parent = chain[i + 1]

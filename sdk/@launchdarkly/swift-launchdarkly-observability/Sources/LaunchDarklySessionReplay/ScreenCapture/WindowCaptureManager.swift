@@ -2,14 +2,6 @@ import Foundation
 import UIKit
 
 final class WindowCaptureManager {
-    func makeRenderer(size: CGSize, scale: CGFloat) -> UIGraphicsImageRenderer {
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = scale
-        format.opaque = false
-        format.preferredRange = .standard
-        return UIGraphicsImageRenderer(size: size, format: format)
-    }
-
     func allWindowsInZOrder() -> [UIWindow] {
         let scenes = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
