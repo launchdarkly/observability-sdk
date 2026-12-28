@@ -44,7 +44,7 @@ final class TileDiffManager {
     }
 
     func computeTiledFrame(frame: RawFrame) -> TiledFrame? {
-        guard let imageSignature = self.tileSignatureManager.compute(image: frame.image) else {
+        guard let imageSignature = self.tileSignatureManager.compute(frame: frame) else {
             return nil
         }
 

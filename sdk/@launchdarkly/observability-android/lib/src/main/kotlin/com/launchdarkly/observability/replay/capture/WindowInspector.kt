@@ -10,7 +10,7 @@ import android.view.View
 import android.view.Window
 import android.view.WindowManager
 import com.launchdarkly.observability.context.ObserveLogger
-import com.launchdarkly.observability.replay.utils.locationOnScreen
+import com.launchdarkly.observability.replay.utils.windowOriginOnScreen
 import kotlin.jvm.javaClass
 
 class WindowInspector(private val logger: ObserveLogger) {
@@ -31,7 +31,7 @@ class WindowInspector(private val logger: ObserveLogger) {
             if (!view.getGlobalVisibleRect(visibleRect)) return@mapNotNull null
             if (visibleRect.width() == 0 || visibleRect.height() == 0) return@mapNotNull null
 
-            val (screenX, screenY) = view.locationOnScreen()
+            val (screenX, screenY) = view.windowOriginOnScreen()
 
             val layoutParams = view.layoutParams as? WindowManager.LayoutParams
             val wmType = layoutParams?.type ?: 0

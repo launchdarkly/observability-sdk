@@ -348,27 +348,33 @@ class SessionReplayService(
         captureJob?.cancelAndJoin()
         captureJob = instrumentationScope.launch {
             logger.debug("Session replay capture running")
-            while (isActive) {
-                // Backpressure: when the event queue is saturated a captured frame
-                // would just be dropped at send time, so skip the expensive capture
-                // work entirely and re-check after the normal cadence. Mirrors iOS's
-                // `isEventQueueAvailable` gate on `queueSnapshot`.
-                if (eventQueue.isFull()) {
+            try {
+                while (isActive) {
+                    // Backpressure: when the event queue is saturated a captured frame
+                    // would just be dropped at send time, so skip the expensive capture
+                    // work entirely and re-check after the normal cadence. Mirrors iOS's
+                    // `isEventQueueAvailable` gate on `queueSnapshot`.
+                    if (eventQueue.isFull()) {
+                        delay(captureManager?.captureDelayMillis ?: Long.MAX_VALUE)
+                        continue
+                    }
+                    try {
+                        captureManager?.captureNow()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: OutOfMemoryError) {
+                        logger.error("Capture paused due to OOM", e)
+                        shouldCapture.value = false
+                        return@launch
+                    } catch (e: Exception) {
+                        logger.error("Capture failed", e)
+                    }
                     delay(captureManager?.captureDelayMillis ?: Long.MAX_VALUE)
-                    continue
                 }
-                try {
-                    captureManager?.captureNow()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: OutOfMemoryError) {
-                    logger.error("Capture paused due to OOM", e)
-                    shouldCapture.value = false
-                    return@launch
-                } catch (e: Exception) {
-                    logger.error("Capture failed", e)
-                }
-                delay(captureManager?.captureDelayMillis ?: Long.MAX_VALUE)
+            } finally {
+                // Here rather than in doPauseCapture, which is skipped when the loop ends itself
+                // after running out of memory.
+                captureManager?.releaseCachedBitmaps()
             }
         }
     }
